@@ -3,8 +3,10 @@
  *   node Dashboard/collect.mjs
  *
  * Writes Dashboard/data.json, and builds Dashboard/dashboard.build.html with
- * those numbers baked in. That file is what gets published, and the same data
- * is pushed into the published page's database.
+ * those numbers baked in. That file is what gets published. data.json also
+ * carries `snapshot`, one row of headline numbers that Claude writes into the
+ * page's database as history/<date> (see README), so the page can draw how
+ * they change over time.
  *
  * Why both: a published artifact cannot fetch anything. Its content security
  * policy blocks every outbound request, so the page has to be handed its data
@@ -84,11 +86,37 @@ for (const [key, label, run] of SOURCES) {
       (result.ok ? "" : `  ${result.reason}`));
 }
 
+/* One row of headline numbers for the history in the page's database, keyed by
+ * day (a later run on the same day replaces it). These are the numbers no API
+ * keeps a history of for us, plus a few Play ones for comparison. A source
+ * that failed gives null, never a zero that would draw a fake dip. */
+{
+  const s = data.sources, ok = k => s[k]?.ok ? s[k] : null;
+  const gh = ok("github"), pl = ok("play"), cf = ok("cloudflare"), ct = ok("counter");
+  const today = data.collectedAt.slice(0, 10);
+  const opens = (ct?.days ?? []).filter(d => d.date < today).slice(-7).map(d => d.android?.open ?? 0);
+  const site = gh?.publicDownloads ?? null, playAll = pl?.installs?.allTime ?? null;
+  data.snapshot = {
+    date: today,
+    at: data.collectedAt,
+    playActive: pl?.installs?.activeDevices ?? null,
+    playAllTime: playAll,
+    playThrough: pl?.installs?.through ?? null,
+    siteDownloads: site,
+    totalDownloads: site != null && playAll != null ? site + playAll : null,
+    testDownloads: gh?.total ?? null,
+    reviews: pl?.reviews?.count ?? null,
+    rating: pl?.reviews?.average ?? null,
+    opensPerDay: opens.length ? Math.round(opens.reduce((a, b) => a + b, 0) / opens.length) : null,
+    siteVisitors7: cf?.traffic?.last7?.uniques ?? null,
+  };
+}
+
 writeFileSync(OUT, JSON.stringify(data, null, 2));
 
 /* The page is published with the latest numbers already in it, so it is never
  * blank on the first frame and still reads correctly if the database cannot
- * be reached. The live copy in the database wins whenever it is newer.
+ * be reached. Only the history comes from the database.
  *
  * A review or a commit message containing a closing script tag would end the
  * script early and spill the rest of the page out as text, so `<` is escaped.

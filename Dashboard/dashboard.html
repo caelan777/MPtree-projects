@@ -483,7 +483,70 @@ const SECTIONS = [
       <div class="card s12"><h2>Downloads per testbuild, laatste 12<span class="src">GitHub</span></h2>
         ${recent.length ? barChart(recent) : `<p class="note">Geen testbuilds.</p>`}</div>`;
     } },
+  { id: "geschiedenis", name: "Geschiedenis", icon: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2", desc: "Hoe de cijfers veranderen. Elke keer dat Claude de cijfers ophaalt, komt er een meetpunt bij, een per dag.",
+    tiles: () => [ kpi("Meetpunten", fmt(histRows().length), HIST.state === "ok" ? "geschiedenis" : "alleen deze publicatie") ],
+    render: () => historyView() },
 ];
+
+// ── History: one row per day in the page's database (history/<date>), written by
+// Claude after collect.mjs. The row baked into this publish is merged in, so the
+// page shows at least today when the database cannot be reached.
+const HIST = { rows: [], state: "laden" };
+const HIST_KEYS = ["playActive", "playAllTime", "siteDownloads", "totalDownloads", "testDownloads", "reviews", "rating", "opensPerDay", "siteVisitors7"];
+function cleanRow(r) {
+  if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date))) return null;
+  const out = { date: String(r.date) };
+  for (const k of HIST_KEYS) { const v = Number(r[k]); out[k] = r[k] != null && Number.isFinite(v) ? v : null; }
+  return out;
+}
+function histRows() {
+  const by = {};
+  for (const r of [DATA.snapshot, ...HIST.rows].map(cleanRow).filter(Boolean)) by[r.date] = r;
+  return Object.values(by).sort((a, b) => a.date < b.date ? -1 : 1);
+}
+const HIST_SERIES = [
+  ["totalDownloads", "Downloads totaal", "website plus Play, het getal op de tv"],
+  ["playActive", "Actieve apparaten op Play", "Play loopt een paar dagen achter"],
+  ["siteDownloads", "Downloads via de website", "publieke GitHub-releases"],
+  ["reviews", "Reviews op Play", "aantal met tekst"],
+  ["opensPerDay", "Telefoons die MPTree openden", "per dag, gemiddelde van 7 dagen"],
+  ["siteVisitors7", "Bezoekers van de website", "laatste 7 dagen"],
+  ["testDownloads", "Downloads van testbuilds", "alle GitHub-releases"],
+];
+function historyView() {
+  const rows = histRows();
+  const state = {
+    laden: "De geschiedenis wordt geladen.",
+    traag: "De database reageert nog niet. Je ziet alleen het meetpunt van deze publicatie.",
+    geen: "De database is hier niet bereikbaar. Je ziet alleen het meetpunt van deze publicatie.",
+    fout: "De geschiedenis kon niet worden geladen. Je ziet alleen het meetpunt van deze publicatie.",
+    ok: rows.length < 2 ? "Nog een meetpunt. De lijnen verschijnen na de volgende verversing." : `${fmt(rows.length)} meetpunten, van ${dayLabel(rows[0].date)} tot ${dayLabel(rows.at(-1).date)}.`,
+  }[HIST.state];
+  return `<div class="card s12"><p class="note">${esc(state)}</p></div>` + HIST_SERIES.map(([k, name, hint]) => {
+    const pts = rows.filter(r => r[k] != null), last = pts.at(-1)?.[k], first = pts[0]?.[k];
+    return `<div class="card s6"><h2>${name}<span class="src">${hint}</span></h2>
+      <div class="big">${fmt(last)}</div>
+      <div class="sub">${pts.length > 1 ? `${delta(last, first)} <span>sinds ${dayLabel(pts[0].date)}</span>` : `<span>${pts.length ? "eerste meetpunt" : "geen gegevens"}</span>`}</div>
+      ${pts.length ? lineChart(pts, { y: r => r[k], h: 130, label: name }) : ""}</div>`;
+  }).join("");
+}
+function refreshHist() {
+  const v = location.hash.slice(1) || "overzicht";
+  if (v !== "geschiedenis" && v !== "overzicht") return;
+  const main = document.getElementById("main"), top = main.scrollTop;
+  render(); main.scrollTop = top;
+}
+(async () => {
+  if (!window.claude?.use) { HIST.state = "geen"; return; }
+  const timer = setTimeout(() => { if (HIST.state === "laden") { HIST.state = "traag"; refreshHist(); } }, 10000);
+  const db = await window.claude.use("db");
+  if (!db) { clearTimeout(timer); HIST.state = "geen"; refreshHist(); return; }
+  db.collection("history").onSnapshot(snap => {
+    HIST.rows = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!snap.metadata.fromCache) { clearTimeout(timer); HIST.state = "ok"; }
+    refreshHist();
+  }, () => { clearTimeout(timer); HIST.state = "fout"; refreshHist(); });
+})();
 
 function barChart(rows) {
   const W = 640, h = 170, P = { l: 30, r: 6, t: 10, b: 26 }, iw = W - P.l - P.r, ih = h - P.t - P.b;

@@ -15,12 +15,12 @@ or Google itself. So:
 
 - **`collect.mjs` runs here.** It holds the credentials, calls every API, and
   writes `data.json`.
-- **The page holds nothing.** It calls nothing and renders whatever is in its
-  own small database.
+- **The page holds no keys.** It calls nothing outside itself. The latest
+  numbers are baked into it at build time, and its own small database holds
+  the history: one row per day under `history/<date>`.
 
-Claude pushes `data.json` into that database. The upside of being forced into
-this shape: no key ever leaves this machine, and the published page is safe to
-open anywhere.
+The upside of being forced into this shape: no key ever leaves this machine,
+and the published page is safe to open anywhere.
 
 ## Refreshing it
 
@@ -28,8 +28,19 @@ open anywhere.
 node Dashboard/collect.mjs
 ```
 
-Then ask Claude to push it to the dashboard. That is one call, pointed straight
-at `data.json`, so the numbers never pass through the chat.
+Then ask Claude to refresh the dashboard. That is two steps:
+
+1. Republish `dashboard.build.html` to the artifact (the latest numbers).
+2. Write `snapshot` from `data.json` into the artifact's database as
+   `history/<snapshot.date>`. The Geschiedenis section draws its lines from
+   those rows. A second refresh on the same day replaces that day's row.
+
+The database rules let only the owner write (`write: "owner"` on the root), so
+nobody the page is shared with can change the history. Step 2 can run without
+step 1; the history then grows while the baked numbers stay as they were.
+
+Note: the "MPTree TV numbers" task runs `collect.mjs` every hour, so
+`data.json` is usually fresh already. It does not write to the database.
 
 The page shows the time of the last refresh, and says so plainly when that is
 more than two days old. A dashboard quietly showing last week's numbers is
