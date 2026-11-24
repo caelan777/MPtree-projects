@@ -146,14 +146,14 @@ export function MusicCard({ m, shuffle, now, onOpen, className }: { m: Music | n
   );
 }
 
-/** MPTree's downloads in one quiet line: the mark, then "133 MPTree downloads".
+/** MPTree's downloads in one quiet line: the mark, then "1,900 total downloads".
  *  Nothing when the number is not there. */
 export function Downloads({ stats, className = "" }: { stats: MptreeStats | null; className?: string }) {
   if (!stats) return null;
   return (
     <div className={"dls " + className}>
       <Logo size={30} />
-      <span><b>{short(stats.total)}</b> MPTree downloads</span>
+      <span><b>{short(stats.total)}</b> total downloads</span>
     </div>
   );
 }

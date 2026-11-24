@@ -39,7 +39,18 @@ export async function github() {
     return { ok: false, reason: "The GitHub CLI was not found. Install it, or add its path to GH_CANDIDATES." };
   }
 
-  const releases = ghApi(gh, `repos/${REPO}/releases?per_page=100`);
+  // Every page, because test builds alone fill the first hundred and the public
+  // releases would drop out of the count.
+  const allReleases = [];
+  for (let page = 1; ; page++) {
+    const batch = ghApi(gh, `repos/${REPO}/releases?per_page=100&page=${page}`);
+    allReleases.push(...batch);
+    if (batch.length < 100) break;
+  }
+  const releases = allReleases.slice(0, 100);
+  const publicDownloads = allReleases
+    .filter(rel => !/pro-test/i.test(rel.tag_name ?? ""))
+    .reduce((n, rel) => n + rel.assets.reduce((m, a) => m + a.download_count, 0), 0);
   const repo     = ghApi(gh, `repos/${REPO}`);
   const commits  = ghApi(gh, `repos/${REPO}/commits?per_page=5`);
 
@@ -65,6 +76,7 @@ export async function github() {
   return {
     ok: true,
     total: button + versionsPage,
+    publicDownloads,
     byDoor: { downloadButton: button, versionsPage },
     releases: perRelease,
     repo: {

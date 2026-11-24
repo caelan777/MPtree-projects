@@ -8,7 +8,9 @@
  * Runs collect.mjs (keys stay on this PC) and writes the result to a secret
  * GitHub gist through the gh CLI's own login. Downloads are the website's
  * public releases (GitHub; the pro-test builds left out, since those are mostly
- * testers updating) plus Play installs once Play is set up. The TV reads the gist's raw
+ * testers updating) plus every Play install since the start, added up per day
+ * (so someone who reinstalls counts again). The Microsoft Store has no source yet.
+ * If either source is missing the gist stays as it was. The TV reads the gist's raw
  * address, STATS_URL in TV/src/homeConfig.ts (TV/src/stats.ts reads it). Windows
  * Task Scheduler runs this every hour ("MPTree TV numbers").
  */
@@ -29,19 +31,16 @@ if (!process.argv.includes("--no-collect")) {
 
 const data = JSON.parse(readFileSync(join(HERE, "data.json"), "utf8"));
 const s = data.sources ?? {};
-const site = s.github?.ok
-  ? (s.github.releases ?? []).filter(r => !/pro-test/i.test(r.tag ?? ""))
-    .reduce((n, r) => n + (r.assets ?? []).reduce((m, a) => m + (a.downloads ?? 0), 0), 0)
-  : null;
-const play = s.play?.ok ? s.play.installs?.totalUsers ?? null : null;
-if (site === null && play === null) {
-  console.error("No download numbers this time; the gist is left as it was.");
+const site = s.github?.ok ? s.github.publicDownloads ?? null : null;
+const play = s.play?.ok ? s.play.installs?.allTime ?? null : null;
+if (site === null || play === null) {
+  console.error("A download source is missing this time; the gist is left as it was.");
   process.exit(1);
 }
-const total = (site ?? 0) + (play ?? 0);
+const total = site + play;
 
 const out = { collectedAt: data.collectedAt, total };
 const body = JSON.stringify({ files: { [FILE]: { content: JSON.stringify(out, null, 2) } } });
 const r = spawnSync("gh", ["api", "-X", "PATCH", `gists/${GIST}`, "--input", "-", "--silent"], { input: body, stdio: ["pipe", "inherit", "inherit"], shell: process.platform === "win32" });
 if (r.status !== 0) process.exit(r.status ?? 1);
-console.log(`TV numbers updated: ${total} downloads`);
+console.log(`TV numbers updated: ${total} downloads (website ${site}, Play ${play})`);

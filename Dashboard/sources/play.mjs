@@ -169,9 +169,10 @@ export async function play(env, dashboardDir) {
       return out;
     }
 
-    // The last three months, so the chart covers more than the days of this one.
+    // Every month: the chart shows the last 90 days, and allTime adds up all of
+    // them because Google leaves "Total User Installs" at 0 for this app.
     const rows = [];
-    for (const o of overviews.slice(-3)) rows.push(...await readCsv(o));
+    for (const o of overviews) rows.push(...await readCsv(o));
     const newest = overviews[overviews.length - 1];
     const last = rows[rows.length - 1] ?? {};
 
@@ -179,6 +180,7 @@ export async function play(env, dashboardDir) {
       report:        newest.name.split("/").pop(),
       through:       last.Date ?? null,
       totalUsers:    n(last["Total User Installs"]),
+      allTime:       rows.reduce((t, r) => t + n(r["Daily User Installs"]), 0),
       activeDevices: n(last["Active Device Installs"]),
       dailyInstalls: n(last["Daily User Installs"]),
       dailyUninstalls: n(last["Daily User Uninstalls"]),

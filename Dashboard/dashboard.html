@@ -213,10 +213,8 @@ const DATA = __SNAPSHOT__;
 
 /* What is out and what waits on Caelan. Not in any API, so kept here by hand. */
 const RELEASES = [
-  { what: "Android, Google Play", ver: "1.3.8", code: 143, state: "live", note: "Live sinds 9 november" },
-  { what: "Android, Google Play", ver: "1.3.9", code: 144, state: "klaar", note: "AAB gebouwd 9 november, nog uploaden of overslaan" },
-  { what: "Android, Google Play", ver: "1.4.0", code: 145, state: "klaar", note: "AAB gebouwd 10 november: Russisch, Pro-dag zonder reclame, hoes op de plaat" },
-  { what: "Android, testbuild", ver: "112", code: 145, state: "test", note: "mp-tree.net/test.html" },
+  { what: "Android, Google Play", ver: "1.7.0", code: 175, state: "live", note: "Live sinds 22 november: eigen audio-engine, sync-fix, menu's blijven open" },
+  { what: "Android, testbuild", ver: "141", code: 175, state: "test", note: "mp-tree.net/test.html" },
   { what: "Windows, Microsoft Store", ver: "0.1.3", code: null, state: "live", note: "Live sinds 15 oktober" },
   { what: "Windows, Pro-winkel", ver: "", code: null, state: "wacht", note: "Lemon Squeezy-checkout nog in review" },
   { what: "iPhone", ver: "", code: null, state: "wacht", note: "Branch ios, sideloaden geblokkeerd door Apple" },
@@ -618,7 +616,7 @@ document.getElementById("view").addEventListener("change", e => {
   const el = document.getElementById("stamp");
   el.classList.toggle("old", !!old);
   el.innerHTML = `<b>${old ? "Cijfers zijn oud" : "Cijfers opgehaald"}</b>${at ? new Date(at).toLocaleString("nl-NL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "nog nooit"}. ${ok} van ${all} bronnen gaven antwoord.<br>Vernieuwen: <code>node Dashboard/collect.mjs</code> en Claude laten publiceren.`;
-  document.getElementById("ver").textContent = "1.4.0";
+  document.getElementById("ver").textContent = "1.7.0";
 })();
 
 sideNav();

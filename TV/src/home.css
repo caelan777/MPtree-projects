@@ -37,7 +37,7 @@
 .cover { display: block; flex-shrink: 0; object-fit: cover; }
 .songline { display: block; height: 4px; border-radius: 2px; background: var(--border); position: relative; overflow: hidden; }
 .songline i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--text); border-radius: 2px; }
-/* MPTree's downloads: one quiet line, the mark then "133 MPTree downloads" */
+/* MPTree's downloads: one quiet line, the mark then "1,900 total downloads" */
 .dls { display: flex; align-items: center; gap: 14px; font-size: 28px; color: var(--textSub); white-space: nowrap; }
 .dls svg { color: var(--text); flex-shrink: 0; }
 .dls b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
