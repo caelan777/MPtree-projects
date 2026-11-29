@@ -49,7 +49,11 @@ import java.util.concurrent.atomic.AtomicInteger;
         requestCodes = { 51234, 51235 },
         permissions = {
                 @Permission(strings = { Manifest.permission.READ_MEDIA_AUDIO }, alias = "audio33"),
-                @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "audioLegacy")
+                @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "audioLegacy"),
+                // Android 9 and older: writing a backup, a restored song or a
+                // Discover download into Download/ and Music/ needs this too.
+                // Asked together with reading, so no second question.
+                @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE }, alias = "audio28")
         }
 )
 public class MusicScannerPlugin extends Plugin {
@@ -59,7 +63,8 @@ public class MusicScannerPlugin extends Plugin {
     // manifest and will never report granted — bundling both into one
     // alias would make the alias permanently "denied" on new Android.
     private String currentAlias() {
-        return Build.VERSION.SDK_INT >= 33 ? "audio33" : "audioLegacy";
+        if (Build.VERSION.SDK_INT >= 33) return "audio33";
+        return Build.VERSION.SDK_INT <= 28 ? "audio28" : "audioLegacy";
     }
 
     // ── hasAccess ─────────────────────────────────────────────────────────
@@ -72,7 +77,10 @@ public class MusicScannerPlugin extends Plugin {
     @PluginMethod
     public void hasAccess(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("granted", getPermissionState(currentAlias()) == PermissionState.GRANTED);
+        // Reading is what counts here. On Android 9 and older the scan also
+        // asks for writing, which Android then gives without a question.
+        String read = Build.VERSION.SDK_INT >= 33 ? "audio33" : "audioLegacy";
+        ret.put("granted", getPermissionState(read) == PermissionState.GRANTED);
         call.resolve(ret);
     }
 
@@ -188,7 +196,9 @@ public class MusicScannerPlugin extends Plugin {
 
         // Scale the timeout with the number of files, capped so a huge library
         // can't wedge the UI. ~40ms/file, floor 4s, ceiling 30s.
-        final long timeoutMs = Math.min(30_000L, Math.max(4_000L, pathsArray.length * 40L));
+        // A restore can ask for longer (maxWaitMs), up to five minutes.
+        final long cap = Math.min(300_000L, Math.max(30_000L, call.getLong("maxWaitMs", 30_000L)));
+        final long timeoutMs = Math.min(cap, Math.max(4_000L, pathsArray.length * 40L));
 
         final Runnable timeoutRunnable = () -> {
             if (resolved.compareAndSet(false, true)) {
@@ -731,7 +741,18 @@ public class MusicScannerPlugin extends Plugin {
             resolver.update(item, values, null, null);
 
             // Resolve the real on-disk path for the app's file-path-based player.
+            // Where the DATA column is empty, the path is where it was put:
+            // without one the download counted as failed though the file was
+            // there, and trying again made a second copy.
             String realPath = queryPathForUri(ctx, item);
+            if (realPath == null) {
+                String shown = fileName;
+                try (android.database.Cursor c = resolver.query(item, new String[]{ MediaStore.MediaColumns.DISPLAY_NAME }, null, null, null)) {
+                    if (c != null && c.moveToFirst() && c.getString(0) != null) shown = c.getString(0);
+                } catch (Exception ignored) {}
+                File guess = new File(new File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_MUSIC + "/MPTree"), shown);
+                if (guess.isFile()) realPath = guess.getAbsolutePath();
+            }
             JSObject out = new JSObject();
             out.put("uri", realPath != null ? realPath : item.toString());
             out.put("path", realPath);

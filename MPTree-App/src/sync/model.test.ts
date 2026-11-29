@@ -301,3 +301,104 @@ describe("Pro in the account after a refund", () => {
     expect(noteOrphaned("A", [])).toBe(false);
   });
 });
+
+describe("playlists with songs the account cannot name yet", () => {
+  it("keeps them where they were instead of dropping them", () => {
+    // A restore just unpacked /a/new.mp3: no fingerprint for it yet.
+    const a = phoneA();
+    a.playlists = [{ id: "p1", name: "Mix", createdAt: 5, songIds: ["/a/new.mp3", "/a/one.mp3", "/a/later.mp3", "/a/two.mp3"] }];
+    const { next } = round(a, "/a/", null, null);
+    expect(next.playlists[0].songIds).toEqual(["/a/new.mp3", "/a/one.mp3", "/a/later.mp3", "/a/two.mp3"]);
+  });
+});
+
+describe("a song this phone got on purpose", () => {
+  // A Discover download whose file the account knows: downloaded before,
+  // then thrown away. New on this phone, so it is "fresh".
+  const setup = () => {
+    const a = phoneA();
+    a.meta = { "/a/three.mp3": { customName: "From Discover", customPhoto: "data:image/webp;base64,abc" } };
+    const remote: LibDoc = { v: 1, songs: { fp3: { bin: true } }, playlists: {}, cuts: {}, settings: {} } as unknown as LibDoc;
+    const base: LibDoc = { v: 1, songs: { fp3: { bin: true } }, playlists: {}, cuts: {}, settings: {} } as unknown as LibDoc;
+    return { a, remote, base, local: buildLocal({ ...a, fpOf }) };
+  };
+
+  it("lost its name and went back in the bin when taken as new", () => {
+    const { a, remote, base, local } = setup();
+    const merged = merge(base, local, remote, { fresh: new Set(["fp3"]) });
+    const out = apply(merged, { ...a, fpOf, pathOf: pathOn("/a/"), coverOf: () => undefined });
+    expect(out.removed.map(s => s.id)).toContain("/a/three.mp3");
+  });
+
+  it("keeps its name and stays out of the bin when claimed", () => {
+    const { a, remote, base, local } = setup();
+    markRestored(local, remote, ["fp3"]);
+    const merged = merge(base, local, remote, { fresh: new Set() });
+    const out = apply(merged, { ...a, fpOf, pathOf: pathOn("/a/"), coverOf: h => (h ? "data:image/webp;base64,abc" : undefined) });
+    expect(out.removed.map(s => s.id)).not.toContain("/a/three.mp3");
+    expect(out.meta["/a/three.mp3"]?.customName).toBe("From Discover");
+  });
+});
+
+describe("one song as two files on this phone", () => {
+  // A 1.7.0/1.7.1 restore put /a/one.mp3 in a second time: same bytes, so
+  // the same fingerprint. The copy is newer, so it comes first in Songs.
+  const COPY = "/a/MPTree/MPTree_Backup_1/one.mp3";
+  const fpTwin = (p: string) => (p === COPY ? "fp1" : fpOf(p));
+  const twins = (): Phone => {
+    const a = phoneA();
+    a.songs = [song(COPY), ...a.songs];
+    return a;
+  };
+  const roundTwin = (p: Phone, base: LibDoc | null, remote: LibDoc | null) => {
+    const local = buildLocal({ ...p, fpOf: fpTwin, base });
+    const merged = merge(base, local, remote);
+    const out = apply(merged, { ...p, fpOf: fpTwin, pathOf: pathOn("/a/"), coverOf: h => (h ? "data:image/webp;base64,abc" : undefined) });
+    return { merged, out };
+  };
+
+  it("keeps what the restored copy brought back (L, 29 Nov)", () => {
+    const acc: LibDoc = { v: 1, songs: { fp1: { playCount: 4 } }, playlists: {}, cuts: {}, settings: {} };
+    const a = twins();
+    a.meta = { [COPY]: { customName: "Edited", customArtist: "Me", playCount: 4 }, "/a/one.mp3": { playCount: 4 } };
+    const { merged, out } = roundTwin(a, acc, acc);
+    expect(merged.songs.fp1?.customName).toBe("Edited");
+    expect(out.meta["/a/one.mp3"]?.customName).toBe("Edited");
+    expect(out.meta[COPY]?.customArtist).toBe("Me");
+    expect(merged.songs.fp1?.playCount).toBe(4);
+  });
+
+  it("keeps an edit made on either file, and an unlike", () => {
+    const acc: LibDoc = { v: 1, songs: { fp1: { liked: true, customName: "Old" } }, playlists: {}, cuts: {}, settings: {} };
+    const a = twins();
+    a.meta = { [COPY]: { liked: true, customName: "Old" }, "/a/one.mp3": { customName: "New" } };
+    const { merged } = roundTwin(a, acc, acc);
+    expect(merged.songs.fp1?.customName).toBe("New");
+    expect(merged.songs.fp1?.liked).toBeUndefined();
+  });
+
+  it("adds up plays on both files since the last round", () => {
+    const acc: LibDoc = { v: 1, songs: { fp1: { playCount: 4 } }, playlists: {}, cuts: {}, settings: {} };
+    const a = twins();
+    a.meta = { [COPY]: { playCount: 6 }, "/a/one.mp3": { playCount: 5 } };
+    expect(roundTwin(a, acc, acc).merged.songs.fp1?.playCount).toBe(7);
+  });
+
+  it("without a base, keeps the most plays and any name", () => {
+    const a = twins();
+    a.meta = { [COPY]: { playCount: 3, customName: "Edited" }, "/a/one.mp3": { playCount: 3 } };
+    const { merged } = roundTwin(a, null, null);
+    expect(merged.songs.fp1).toEqual({ playCount: 3, customName: "Edited" });
+  });
+
+  it("binning one file leaves the song in Songs and the file in the bin", () => {
+    const acc: LibDoc = { v: 1, songs: {}, playlists: {}, cuts: {}, settings: {} };
+    const a = twins();
+    const copy = a.songs.shift()!;
+    a.removed = [copy];
+    const { merged, out } = roundTwin(a, acc, acc);
+    expect(merged.songs.fp1?.bin).toBeUndefined();
+    expect(out.songs.map(s => s.id)).toContain("/a/one.mp3");
+    expect(out.removed.map(s => s.id)).toEqual([COPY]);
+  });
+});

@@ -52,7 +52,7 @@ import { LANTERN_GREEN, lanternAccent } from "./lantern";
 import { CleanupSheet } from "./components/CleanupSheet";
 import { AccountSheet } from "./components/AccountSheet";
 import {
-  prepareSync, initSync, syncChanged, useSync, beforeDeleteForever, deleteWarnings, restoreDeleted, ROOM_MARGIN, type Host,
+  prepareSync, initSync, syncChanged, useSync, beforeDeleteForever, deleteWarnings, restoreDeleted, claimSongs, ROOM_MARGIN, type Host,
 } from "./sync/engine";
 import { findSuspects } from "./cleanup";
 import { startReview, reviewSongPlayed } from "./review";
@@ -68,7 +68,7 @@ import { DiscoverView, DiscoverIcon, NewBadge, WALL_MS } from "./components/Disc
 import { artDataUrl, forgetSaved, baseName, type FreeTrack } from "./discover";
 import { Capacitor } from "@capacitor/core";
 import { BackupPage } from "./components/BackupPage";
-import { restoreOf, songIdsFor, bytesOf, backOf, pickText, CLOUD_NAME, type BackupPick, type BackupStep } from "./backupPick";
+import { restoreOf, songIdsFor, backupBytes, backOf, pickText, entryNames, nameInBackup, CLOUD_NAME, restoreCopies, foldCopies, inRestoreFolder, fileOf as fileOfId, type BackupPick, type BackupStep } from "./backupPick";
 import type { Playlist, SmartPlaylist } from "./types";
 import { useMultiSelect } from "./hooks/useMultiSelect";
 import { usePageSwipe } from "./hooks/usePageSwipe";
@@ -77,13 +77,13 @@ import {
   loadCutTracks, saveCutTracksToStorage,
   loadRemovedTracks, saveRemovedTracksToStorage,
   loadSession, saveSession,
-  loadMeta, saveMeta, saveMetaNow,
+  loadMeta, saveMeta, saveMetaNow, metaHeld,
   loadPlaylists, savePlaylists,
   parseBackup, importBackup, scanBackupFolder, collectSettings,
 } from "./storage";
 import type { BackupData } from "./storage";
 
-import { MusicScanner, AudioPlayer, System, BackupNative, type CloudApp, type BackupPicked } from "./plugins";
+import { MusicScanner, AudioPlayer, System, BackupNative, Sync, type CloudApp, type BackupPlace, type BackupPicked } from "./plugins";
 import { checkForUpdate, checkForPlayUpdate, dismissUpdate, NOTICES_KEY, type UpdateInfo } from "./updateCheck";
 import { TvView } from "./tv/TvView";
 import { isTvDevice } from "./tv/tvNav";
@@ -775,7 +775,11 @@ export default function App() {
   const backupCancelRef = useRef(false);
   // Which cloud apps are on the phone, and the last backup made.
   const [backupClouds, setBackupClouds] = useState<Record<CloudApp, boolean> | null>(null);
-  const [lastBackup, setLastBackup] = useState<{ at: number; app: CloudApp } | null>(null);
+  const [lastBackup, setLastBackup] = useState<{ at: number; app: BackupPlace } | null>(null);
+  // Each song file's real size, read when Backup opens, and the extra copies
+  // a restore in 1.7.0 or 1.7.1 put on this phone (backupPick restoreCopies).
+  const [backupSizes, setBackupSizes] = useState<Map<string, number> | null>(null);
+  const [backupCopies, setBackupCopies] = useState<{ copy: string; keep: string }[]>([]);
   // A backup picked to restore from, between reading it and restoring it.
   const pickedBackupRef = useRef<{ data: BackupData; picked: BackupPicked } | null>(null);
 
@@ -1281,6 +1285,8 @@ export default function App() {
         setRemovedSongs(storedBin);
         const storedMeta = await loadMeta();
         metaRef.current = storedMeta; setMeta(storedMeta);
+        // Not read: they are still stored, and nothing writes over them.
+        if (metaHeld()) showToast(t("Your song names and covers could not be read. Close MPTree and open it again."));
 
         const storedPlaylists = await loadPlaylists();
         storedPlaylistsRef.current = storedPlaylists;
@@ -2310,13 +2316,14 @@ export default function App() {
   // ── BACKUP ────────────────────────────────────────────────────────────────
   // ─────────────────────────────────────────────────────────────────────────
   // BackupPage draws the steps; the work is here.
-  // Make: the songs picked are copied into Download/<name>/music next to a
-  // JSON with everything else (storage.ts exportBackup), packed into
-  // Download/<name>.zip, and handed to the cloud app, which asks where in it
-  // to save it (BackupNative.sendTo). The folder goes once the zip is made.
+  // Make: the songs picked are packed with a JSON of everything else into
+  // <cache>/backups/<name>.zip (BackupNative.pack), each under a name of its
+  // own (entryNames), and the zip is handed to the cloud app, which asks
+  // where in it to save it (BackupNative.sendTo). It is cleared an hour on.
   // Restore: the backup is picked in the cloud app or anywhere on the phone,
-  // copied here and read (BackupNative.pick); only what was picked comes back,
-  // its songs unpacked into Music/MPTree/<backup> (BackupNative.unpack).
+  // copied here and read (BackupNative.pick); only what was picked comes back.
+  // A song still on this phone stays where it is; the others are unpacked
+  // into Music/MPTree/<backup> (BackupNative.unpack).
 
   const LAST_BACKUP_KEY = "mptree_last_backup";
   // Restored settings (theme, size, language, look) are read once at start,
@@ -2326,11 +2333,41 @@ export default function App() {
   const openBackup = useCallback(() => {
     backupCancelRef.current = false;
     setBackupStep({ kind: "home" });
+    BackupNative.tidy().catch(() => {});
     BackupNative.clouds().then(setBackupClouds).catch(() => setBackupClouds(null));
     Preferences.get({ key: LAST_BACKUP_KEY })
-      .then(r => setLastBackup(r.value ? JSON.parse(r.value) as { at: number; app: CloudApp } : null))
+      .then(r => setLastBackup(r.value ? JSON.parse(r.value) as { at: number; app: BackupPlace } : null))
       .catch(() => {});
+    // The real size of every song, for "about 3.2 GB", and the copies an
+    // earlier restore made (same name, same size).
+    const list = songsRef.current;
+    const paths = [...new Set(list.map(s => fileOfId(s.uri)))];
+    BackupNative.sizes({ paths }).then(({ sizes }) => {
+      const map = new Map(paths.map((p, i) => [p, sizes[i] ?? -1] as const));
+      setBackupSizes(map);
+      setBackupCopies(restoreCopies(list, map));
+    }).catch(() => { setBackupSizes(null); setBackupCopies([]); });
   }, []);
+
+  /** Deletes the copies a 1.7.0/1.7.1 restore made, with one question from
+   *  Android, after moving their names, covers, likes, playlists and cuts to
+   *  the songs they are copies of. The song that is playing is left. */
+  const removeBackupCopies = async () => {
+    const playing = curRef.current?.uri;
+    const pairs = backupCopies.filter(p => p.copy !== playing);
+    if (!pairs.length) return;
+    const gone = await deleteFilesAtUris(pairs.map(p => p.copy));
+    const done = pairs.filter(p => gone.has(p.copy));
+    if (!done.length) { showToast(t("Delete cancelled")); return; }
+    void forgetSaved([...gone]);
+    const next = foldCopies(done, { meta: metaRef.current, playlists: playlistsRef.current, songs: songsRef.current, removed: removedRef.current });
+    songsRef.current = next.songs; setSongs(next.songs); await saveCutTracksToStorage(next.songs.filter(x => x.isCut));
+    removedRef.current = next.removed; setRemovedSongs(next.removed); await saveRemovedTracksToStorage(next.removed);
+    metaRef.current = next.meta; setMeta(next.meta); await saveMetaNow(next.meta);
+    playlistsRef.current = next.playlists; setPlaylists(next.playlists); await savePlaylists(next.playlists);
+    setBackupCopies(prev => prev.filter(p => !gone.has(p.copy)));
+    showToast(tn(done.length, "{n} extra copy removed", "{n} extra copies removed"));
+  };
 
   const closeBackup = useCallback(() => {
     backupCancelRef.current = true;
@@ -2341,7 +2378,7 @@ export default function App() {
   }, []);
 
   /** Makes a backup of what was picked and hands it to `app`. */
-  const doBackup = useCallback(async (pick: BackupPick, app: CloudApp) => {
+  const doBackup = useCallback(async (pick: BackupPick, app: BackupPlace) => {
     backupCancelRef.current = false;
     const now = Date.now();
     const name = `MPTree_Backup_${makeDateTag()}`;
@@ -2378,20 +2415,28 @@ export default function App() {
     };
     const songPaths = [...new Set(inBackup.map(s => s.uri))];
     // The same fields storage.ts exportBackup wrote, so a restore reads the
-    // songs' old places the way it always did.
+    // songs' old places the way it always did, and each song's own name in
+    // the zip: two songs called "01 Intro.mp3" are both in it.
+    const names = entryNames(songPaths);
     data.includeMusic = songPaths.length > 0;
     data.musicDir     = songPaths.length > 0 ? `Download/${name}` : undefined;
     data.musicFiles   = songPaths.length > 0 ? songPaths : undefined;
+    data.musicNames   = songPaths.length > 0 ? names : undefined;
     const making = (done: number, total: number) => setBackupStep({
       kind: "busy", title: t("Making your backup"), unit: "songs", done, total, stop: true,
-      line: t("When it is packed, {app} opens so you can save it.", { app: CLOUD_NAME[app] }),
+      line: app === "phone" ? t("When it is packed, you choose where on this phone to save it.")
+        : app === "share" ? t("When it is packed, you choose the app to send it to.")
+        : t("When it is packed, {app} opens so you can save it.", { app: CLOUD_NAME[app] }),
     });
     // Too little room is about this phone, never the cloud: the zip is made
     // here first, and the cloud app looks at its own room when it gets it.
     // So the message says which, and how much (Caelan, 21 Nov).
-    const phoneFull = (need: number, free: number) => t(
-      "This phone is full, not {app}. The backup is made on the phone first and needs {need}; {free} is free. Free up {short}, or pick fewer songs or playlists.",
-      { app: CLOUD_NAME[app], need: fmtBytes(need), free: fmtBytes(Math.max(0, free)), short: fmtBytes(Math.max(0, need - free)) });
+    const phoneFull = (need: number, free: number) => {
+      const v = { need: fmtBytes(need), free: fmtBytes(Math.max(0, free)), short: fmtBytes(Math.max(0, need - free)) };
+      return app === "phone" || app === "share"
+        ? t("This phone is too full. The backup is made on the phone first and needs {need}; {free} is free. Free up {short}, or pick fewer songs or playlists.", v)
+        : t("This phone is full, not {app}. The backup is made on the phone first and needs {need}; {free} is free. Free up {short}, or pick fewer songs or playlists.", { app: CLOUD_NAME[app], ...v });
+    };
     making(0, songPaths.length);
     const room = await BackupNative.room({ paths: songPaths }).catch(() => null);
     if (room && room.need > room.free) {
@@ -2399,24 +2444,34 @@ export default function App() {
       return;
     }
     const sub = await BackupNative.addListener("progress", p => {
-      if (p.phase === "pack" && !backupCancelRef.current) making(p.done, p.total);
+      if (backupCancelRef.current) return;
+      if (p.phase === "pack") making(p.done, p.total);
+      // Copied to the place on the phone that was chosen.
+      if (p.phase === "save") setBackupStep({ kind: "busy", title: t("Saving your backup"), unit: "bytes", done: p.done, total: p.total, stop: true, line: t("Copying it to the place you chose") });
     });
     try {
       // Straight into the zip: no copies of the songs in a folder first, so
       // a backup needs its own size free, not twice that (BackupPlugin.pack).
-      const packed = await BackupNative.pack({ name, at: String(now), json: JSON.stringify(data, null, 2), paths: songPaths });
+      // Not indented: the covers make this text big enough as it is.
+      const packed = await BackupNative.pack({ name, at: String(now), json: JSON.stringify(data), paths: songPaths, names: songPaths.map(p => names[p]) });
       if (packed.stopped || backupCancelRef.current) {
         if (backupStepRef.current) setBackupStep({ kind: "where", pick });
         showToast(t("Backup cancelled"));
         return;
       }
-      const size = packed.size ?? bytesOf(inBackup.map(s => s.duration));
+      const size = packed.size ?? backupBytes(inBackup, backupSizes);
       const sent = await BackupNative.sendTo({ path: packed.uri ?? "", app });
-      if (!sent.sent) { setBackupStep({ kind: "where", pick }); return; }
+      if (!sent.sent) {
+        setBackupStep({ kind: "where", pick });
+        if (sent.stopped) showToast(t("Backup cancelled"));
+        return;
+      }
       const last = { at: now, app };
       setLastBackup(last);
       Preferences.set({ key: LAST_BACKUP_KEY, value: JSON.stringify(last) }).catch(() => {});
-      setBackupStep({ kind: "made", app, what: `${pickText(pick, playlists.length)}, ${fmtBytes(size)}` });
+      // A song that could not be read (gone, or the card it was on is out)
+      // is said, instead of a backup that quietly lacks it.
+      setBackupStep({ kind: "made", app, what: `${pickText(pick, playlists.length)}, ${fmtBytes(size)}`, failed: packed.failed ?? 0 });
     } catch (e: any) {
       const full = e?.code === "full" || String(e?.message ?? e).includes("full");
       setBackupStep({
@@ -2429,18 +2484,24 @@ export default function App() {
       sub.remove();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [songs, playlists]);
+  }, [songs, playlists, backupSizes]);
 
   /** Lets the person pick a backup in `from`, then shows what is in it. */
   const doPickBackup = useCallback(async (from: CloudApp | "phone") => {
+    backupCancelRef.current = false;
     setBackupStep({ kind: "busy", title: t("Getting your backup"), unit: "none", done: 0, total: 0, line: t("Choose your backup in the window that opens.") });
     const sub = await BackupNative.addListener("progress", p => {
-      if (p.phase === "read") setBackupStep({ kind: "busy", title: t("Getting your backup"), unit: p.total > 0 ? "bytes" : "none", done: p.done, total: p.total, line: t("Reading the backup") });
+      // A big backup from a cloud app takes a while to come in: it can be stopped.
+      if (p.phase === "read" && !backupCancelRef.current) setBackupStep({ kind: "busy", title: t("Getting your backup"), unit: p.total > 0 ? "bytes" : "none", done: p.done, total: p.total, stop: true, line: t("Reading the backup") });
     });
     const unknown = () => setBackupStep({ kind: "error", back: "from", message: t("File not recognized. This doesn't look like an MPTree backup.") });
     try {
       const picked = await BackupNative.pick(from === "phone" ? {} : { app: from });
-      if (picked.cancelled || !picked.json) { setBackupStep({ kind: "from" }); return; }
+      if (picked.cancelled || !picked.json) {
+        if (backupStepRef.current) setBackupStep({ kind: "from" });
+        if (picked.stopped) showToast(t("Stopped"));
+        return;
+      }
       let data: BackupData;
       try { data = parseBackup(picked.json); } catch { BackupNative.discard().catch(() => {}); unknown(); return; }
       if (data.version > 2) {
@@ -2468,41 +2529,89 @@ export default function App() {
     const held = pickedBackupRef.current;
     if (!held) { setBackupStep({ kind: "from" }); return; }
     const { data, files } = restoreOf(held.data, pick);
+    // Songs come back only with music access. After the app's data is
+    // cleared (or a reinstall) Android has taken it away, and without it
+    // MPTree cannot see the songs that are still on the phone: it would put
+    // them all in again, or fail on the files an earlier restore left. So it
+    // is asked first, the way the welcome page asks (L, 29 Nov).
+    if (files.length) {
+      const granted = await MusicScanner.hasAccess().then(r => r.granted).catch(() => true);
+      if (!granted) {
+        setBackupStep({ kind: "busy", title: t("Restoring"), unit: "none", done: 0, total: 0, line: t("MPTree needs access to your music first.") });
+        const allowed = await MusicScanner.scan().then(() => true).catch(() => false);
+        if (!allowed) {
+          setBackupStep({
+            kind: "error", back: "from", retry: held.data, settings: true,
+            message: t("MPTree needs access to your music to put the songs back. Tap \"Open app settings\", then Permissions > Music and audio > Allow, and try again."),
+          });
+          return;
+        }
+        setPermissionDenied(false);
+      }
+    }
+    backupCancelRef.current = false;
     const sub = await BackupNative.addListener("progress", p => {
-      if (p.phase === "unpack") setBackupStep({ kind: "busy", title: t("Restoring"), unit: "songs", done: p.done, total: p.total, line: t("Unpacking songs") });
+      if (p.phase === "unpack" && !backupCancelRef.current) setBackupStep({ kind: "busy", title: t("Restoring"), unit: "songs", done: p.done, total: p.total, stop: true, line: t("Unpacking songs") });
     });
     try {
-      let musicAbsDir: string | null = null;
+      // Where each song of the backup is on this phone, by its old path. A
+      // song that is not in the backup is counted, not pointed at a file
+      // that is not there; it used to be, and the playlist showed it empty.
+      const pathRemap = new Map<string, string>();
+      const placedPaths: string[] = [];
+      let missing = 0;
       if (held.picked.kind === "zip" && held.picked.zip && files.length) {
         const inZip = new Set(held.picked.names ?? []);
-        const names = [...new Set(files.map(f => f.split(/[\\/]/).pop() ?? f))].filter(n => inZip.has(n));
-        setBackupStep({ kind: "busy", title: t("Restoring"), unit: "songs", done: 0, total: names.length, line: t("Unpacking songs") });
+        const nameOf = new Map(files.map(f => [f, nameInBackup(held.data, f)] as const));
+        const names = [...new Set(nameOf.values())].filter(n => inZip.has(n));
+        // A song still where it was (same size) stays there: restoring on the
+        // same phone used to put every song in a second time.
+        const keep: Record<string, string> = {};
+        for (const [f, n] of nameOf) if (inZip.has(n) && !(n in keep)) keep[n] = f;
+        setBackupStep({ kind: "busy", title: t("Restoring"), unit: "songs", done: 0, total: names.length, stop: true, line: t("Unpacking songs") });
         const folder = (held.data.musicDir?.split("/").pop() || `MPTree_Backup_${held.data.exportedAt}`).replace(/[\\/:*?"<>|]/g, "_");
-        musicAbsDir = (await BackupNative.unpack({ zip: held.picked.zip, names, to: `Music/MPTree/${folder}` })).folder;
-      } else if (held.picked.kind === "json" && data.includeMusic && data.musicDir) {
-        // A backup from before 1.6.3: its songs are in its folder on this phone.
-        const { uri } = await Filesystem.getUri({ directory: Directory.ExternalStorage, path: `${data.musicDir}/music` });
-        musicAbsDir = uri.replace(/^file:\/\//, "");
-      }
-      let pathRemap: Map<string, string> | undefined;
-      if (musicAbsDir) {
-        pathRemap = new Map();
-        for (const orig of files) {
-          const file = orig.split(/[\\/]/).pop();
-          if (file) pathRemap.set(orig, `${musicAbsDir}/${file}`);
+        const out = await BackupNative.unpack({ zip: held.picked.zip, names, to: `Music/MPTree/${folder}`, keep });
+        // From here on it is quick, and half of it cannot be taken back.
+        setBackupStep({ kind: "busy", title: t("Restoring"), unit: "none", done: 0, total: 0, line: t("Getting the songs ready") });
+        const placed = out.placed ?? {};
+        for (const f of files) {
+          const at = placed[nameOf.get(f) ?? ""];
+          if (!at) { missing++; continue; }
+          placedPaths.push(at);
+          if (at !== f) pathRemap.set(f, at);
         }
-        await scanBackupFolder(musicAbsDir);
+        // Every new file read by Android before the list is made again, given
+        // the time a big restore needs.
+        if (out.files > 0) await scanBackupFolder(out.folder, Math.max(30_000, out.files * 150));
+      } else if (held.picked.kind === "json" && data.includeMusic && data.musicDir && files.length) {
+        // A backup from before 1.6.3: its songs are in its folder on this
+        // phone, if anywhere. A song still in its own place stays there.
+        const { uri } = await Filesystem.getUri({ directory: Directory.ExternalStorage, path: `${data.musicDir}/music` });
+        const dir = uri.replace(/^file:\/\//, "");
+        // That folder has a .nomedia, which keeps Android from listing its songs.
+        await Filesystem.deleteFile({ directory: Directory.ExternalStorage, path: `${data.musicDir}/music/.nomedia` }).catch(() => {});
+        const copies = files.map(f => `${dir}/${f.split(/[\\/]/).pop()}`);
+        const { states } = await Sync.pathStates({ paths: [...files, ...copies] }).catch(() => ({ states: [] as string[] }));
+        files.forEach((f, i) => {
+          if (states[i] === "here") { placedPaths.push(f); return; }
+          if (states[files.length + i] === "here") { placedPaths.push(copies[i]); pathRemap.set(f, copies[i]); return; }
+          missing++;
+        });
+        if (pathRemap.size) await scanBackupFolder(dir, Math.max(30_000, pathRemap.size * 150));
       }
 
       setBackupStep({ kind: "busy", title: t("Restoring"), unit: "none", done: 0, total: 0, line: t("Restoring playlists…") });
-      const { playlists: pl, meta: m, removedSongs: rs, cutTracks: ct } = await importBackup(data, pathRemap, {
+      const { playlists: pl, meta: m, removedSongs: rs, cutTracks: ct } = await importBackup(data, pathRemap.size ? pathRemap : undefined, {
         playlists: playlistsRef.current, meta: metaRef.current, removedSongs: removedRef.current,
         cutTracks: songsRef.current.filter(s => s.isCut),
       }, { mergePlaylists: true });
       playlistsRef.current = pl; setPlaylists(pl);
       metaRef.current = m; setMeta(m);
       removedRef.current = rs; setRemovedSongs(rs);
-      if (musicAbsDir) await scanMusic(rs);
+      if (placedPaths.length) await scanMusic(rs);
+      // Put back on purpose: the account takes their names, covers and
+      // likes from here, and takes them out of its bin (sync/engine.ts).
+      void claimSongs([...new Set(placedPaths)]);
       if (ct.length > 0) {
         setSongs(prev => {
           const cutIds = new Set(ct.map(s => s.id));
@@ -2512,19 +2621,33 @@ export default function App() {
       if (data.settings) reloadAfterRestoreRef.current = true;
       pickedBackupRef.current = null;
       BackupNative.discard().catch(() => {});
-      const songCount = files.length || new Set(data.playlists.flatMap(p => p.songs.map(s => s.path))).size;
-      setBackupStep({ kind: "restored", songs: songCount, playlists: data.playlists.length });
+      const songCount = files.length ? files.length - missing : new Set(data.playlists.flatMap(p => p.songs.map(s => s.path))).size;
+      // Done starts the app again for the settings: it says so first.
+      setBackupStep({ kind: "restored", songs: songCount, playlists: data.playlists.length, missing, restart: !!data.settings });
     } catch (e) {
       const msg = String((e as { message?: string })?.message ?? e);
+      const code = (e as { code?: string })?.code;
+      // Stop while unpacking: what was unpacked is gone again, nothing else
+      // was changed, and the same backup can be restored once more.
+      if (msg.includes("stopped") || code === "stopped") {
+        if (backupStepRef.current) setBackupStep({ kind: "restorePick", data: held.data });
+        showToast(t("Restore stopped"));
+        return;
+      }
       // Unpacking checks the room first and says how much (BackupPlugin.unpack).
       const room = (e as { data?: { need?: number; free?: number } })?.data;
+      // Not allowed to write a song even under a name of its own (BackupPlugin
+      // unpack): that is not about the permission, which was asked above.
+      const denied = code !== "WRITE" && /permission/i.test(msg);
       setBackupStep({
-        kind: "error", back: "from",
+        kind: "error", back: "from", retry: pickedBackupRef.current?.data, settings: denied,
         message: msg.includes("full")
           ? (room?.need
             ? t("This phone has no room for these songs. They need {need}; {free} is free. Free up {short}, or pick fewer.", { need: fmtBytes(room.need), free: fmtBytes(Math.max(0, room.free ?? 0)), short: fmtBytes(Math.max(0, room.need - (room.free ?? 0))) })
             : t("Not enough storage space. Free up space and try again."))
-          : /permission/i.test(msg) ? t("Storage permission needed. Please grant file access and try again.")
+          : code === "WRITE" ? t("The songs could not be saved in the Music folder of this phone. Try again; if it keeps happening, restart the phone first.")
+          : denied ? t("Storage permission needed. Please grant file access and try again.")
+          : msg.includes("details not saved") ? t("The names and covers could not be saved. Close MPTree, open it again and restore once more.")
           : t("Restore failed. The backup may be incomplete or corrupted."),
       });
     } finally {
@@ -2610,6 +2733,30 @@ export default function App() {
     }, 15000);
     return () => window.clearTimeout(timer);
   }, [isInitializing, libraryReady]);
+  // A restore in 1.7.0 or 1.7.1 put songs that were still on the phone in a
+  // second time. Once, a while after start, MPTree says so when it finds such
+  // copies (same name and size, one in a restore's folder); Backup's first
+  // page then offers to remove them (removeBackupCopies).
+  const copiesCheckedRef = useRef(false);
+  useEffect(() => {
+    if (isInitializing || !libraryReady || copiesCheckedRef.current) return;
+    copiesCheckedRef.current = true;
+    const timer = window.setTimeout(async () => {
+      const list = songsRef.current.filter(s => !s.isCut);
+      const names = new Set(list.filter(s => inRestoreFolder(s.uri)).map(s => baseName(s.uri).toLowerCase()));
+      if (!names.size) return;
+      const maybe = list.filter(s => names.has(baseName(s.uri).toLowerCase()));
+      const told = await Preferences.get({ key: "mptree_copies_told" }).then(r => r.value).catch(() => null);
+      const { sizes } = await BackupNative.sizes({ paths: maybe.map(s => s.uri) }).catch(() => ({ sizes: [] as number[] }));
+      const found = restoreCopies(maybe, new Map(maybe.map((s, i) => [s.uri, sizes[i] ?? -1] as const)));
+      if (!found.length || told === String(found.length)) return;
+      Preferences.set({ key: "mptree_copies_told", value: String(found.length) }).catch(() => {});
+      showToast(tn(found.length, "{n} song is on this phone twice", "{n} songs are on this phone twice"), { label: t("Open"), onClick: () => openBackup() });
+    }, 20000);
+    return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInitializing, libraryReady]);
+
   const syncHostRef = useRef<Host | null>(null);
   // Refreshed after every render, so the engine always calls this render's
   // functions.
@@ -3247,15 +3394,23 @@ export default function App() {
   const discoverSaved = async (track: FreeTrack, path: string) => {
     const song: Song = { id: path, uri: path, title: track.title, artist: track.artist, duration: track.duration * 1000, dateAdded: Date.now(), isCut: false };
     setSongs(prev => prev.some(s => s.uri === path) ? prev : [song, ...prev]);
-    const photo = await artDataUrl(track);
+    // Downloaded on purpose, so not in the bin: an old bin entry for a file
+    // of this name (deleted outside MPTree) kept the new one out of Songs.
+    if (removedRef.current.some(s => s.uri === path)) {
+      const rs = removedRef.current.filter(s => s.uri !== path);
+      removedRef.current = rs; setRemovedSongs(rs); void saveRemovedTracksToStorage(rs);
+    }
+    // The names at once; the cover when it has come.
     setMeta(prev => ({ ...prev, [path]: {
       ...prev[path],
       customName: track.title,
       ...(track.artist ? { customArtist: track.artist } : {}),
       ...(track.genre ? { customGenre: track.genre } : {}),
-      ...(photo ? { customPhoto: photo } : {}),
     } }));
-    if (photo) AudioPlayer.setTrackArt({ path, dataUrl: photo }).catch(() => {});
+    // Signed in, the account took a new song's details from its own side
+    // only: the name and cover went, and a song it had in its bin went back
+    // in there (Caelan, 29 Nov). Claimed, they are this phone's.
+    void claimSongs([path]);
     setNewSongs(n => n + 1);
     showToast(t("\"{name}\" is in your Songs", { name: track.title }), {
       label: t("Play"),
@@ -3265,6 +3420,11 @@ export default function App() {
         void playSong(all.find(s => s.uri === path) ?? song, all);
       },
     });
+    const photo = await artDataUrl(track);
+    if (photo) {
+      setMeta(prev => ({ ...prev, [path]: { ...prev[path], customPhoto: photo } }));
+      AudioPlayer.setTrackArt({ path, dataUrl: photo }).catch(() => {});
+    }
   };
 
   const libraryNames = useMemo(() => {
@@ -3274,17 +3434,47 @@ export default function App() {
     for (const x of removedSongs) n.add(baseName(x.uri));
     return n;
   }, [songs, removedSongs, libraryReady, isInitializing]);
+  // The names of those that are only in the bin: Discover says "In the bin"
+  // for them, and its button brings them back. It used to say "In your
+  // Songs", and they could not be had again.
+  const binNames = useMemo(() => {
+    if (!libraryReady || isInitializing) return null;
+    const inSongs = new Set(songs.filter(x => !x.isCut).map(x => baseName(x.uri)));
+    const n = new Set<string>();
+    for (const x of removedSongs) if (!x.isCut && !inSongs.has(baseName(x.uri))) n.add(baseName(x.uri));
+    return n;
+  }, [songs, removedSongs, libraryReady, isInitializing]);
+  /** A Discover song in the bin, back in Songs. */
+  const discoverUnbin = (names: string[], title: string) => {
+    const s = removedRef.current.find(x => !x.isCut && names.includes(baseName(x.uri)));
+    if (!s) return;
+    restoreSongs([s]);
+    // On purpose: the account takes it out of its bin too.
+    void claimSongs([s.uri]);
+    showToast(t("\"{name}\" is in your Songs", { name: title }));
+  };
+  /** A downloaded Discover song, played from the phone. */
+  const discoverPlay = (names: string[]) => {
+    const all = songsRef.current;
+    const s = all.find(x => !x.isCut && names.includes(baseName(x.uri)));
+    if (s) void playSong(s, all);
+  };
   // Discover's callbacks, the same functions on every render: with new ones
   // each time, its memo never held and the whole page was drawn again on any
   // render of App (a fold of the header, a tab, the playing song's clock).
-  const discoverLatest = useRef({
-    close: () => {}, preview: () => {}, saved: (_t: FreeTrack, _p: string) => Promise.resolve(), scroll: (_top: number) => {},
+  const discoverLatest = useRef<{
+    close(): void; preview(): void; saved(t: FreeTrack, p: string): Promise<void>; scroll(top: number): void;
+    unbin(names: string[], title: string): void; play(names: string[]): void;
+  }>({
+    close: () => {}, preview: () => {}, saved: () => Promise.resolve(), scroll: () => {}, unbin: () => {}, play: () => {},
   });
   const discoverCalls = useMemo(() => ({
     onClose: () => discoverLatest.current.close(),
     onPreview: () => discoverLatest.current.preview(),
     onSaved: (t: FreeTrack, p: string) => discoverLatest.current.saved(t, p),
     onBodyScroll: (top: number) => discoverLatest.current.scroll(top),
+    onUnbin: (n: string[], title: string) => discoverLatest.current.unbin(n, title),
+    onPlaySaved: (n: string[]) => discoverLatest.current.play(n),
   }), []);
 
   const handlePlayPlaylist = useCallback((playlistSongs: Song[], shuffle: boolean, source: string) => {
@@ -3556,6 +3746,8 @@ export default function App() {
     preview: () => { if (isPlayingRef.current) void togglePlay(); },
     saved: discoverSaved,
     scroll: top => handleChromeScroll(top, lastDiscoverScrollTopRef, "discover"),
+    unbin: discoverUnbin,
+    play: discoverPlay,
   };
 
   const toggleChrome = () => {
@@ -4720,6 +4912,9 @@ export default function App() {
               query={dq}
               searchSignal={dqSignal}
               libraryNames={libraryNames}
+              binNames={binNames}
+              onUnbin={discoverCalls.onUnbin}
+              onPlaySaved={discoverCalls.onPlaySaved}
               T={discoverTH}
               backRef={discoverBackRef}
               onClose={discoverCalls.onClose}
@@ -5213,6 +5408,10 @@ export default function App() {
             meta={meta}
             clouds={backupClouds}
             last={lastBackup}
+            sizes={backupSizes}
+            copies={backupCopies.length}
+            onRemoveCopies={() => { void removeBackupCopies(); }}
+            onOpenSettings={openAppSettings}
             onSave={(pick, app) => { void doBackup(pick, app); }}
             onGetApp={app => { BackupNative.getApp({ app }).catch(() => {}); }}
             onStop={() => { backupCancelRef.current = true; BackupNative.stopPack().catch(() => {}); }}

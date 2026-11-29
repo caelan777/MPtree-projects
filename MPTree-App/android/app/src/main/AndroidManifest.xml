@@ -41,7 +41,11 @@
         </intent>
     </queries>
 
+    <!-- requestLegacyExternalStorage: Android 10 only (later versions ignore
+         it). Without it, Android 10 does not let MPTree write a backup or a
+         restored song where the others can see them. -->
     <application
+        android:requestLegacyExternalStorage="true"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"

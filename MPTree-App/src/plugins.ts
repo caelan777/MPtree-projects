@@ -21,7 +21,8 @@ export type MusicScannerPlugin = {
   scan(): Promise<{ songs: Song[] }>;
   /** Whether reading audio files is already allowed. Never prompts. */
   hasAccess(): Promise<{ granted: boolean }>;
-  scanFolder(options: { path: string }): Promise<void>;
+  /** `maxWaitMs`: how long to wait for Android at most (30 s to 5 min). */
+  scanFolder(options: { path: string; maxWaitMs?: number }): Promise<void>;
   // Permanently deletes an audio file from the device via MediaStore.
   // Resolves { deleted: true } on success, { deleted: false } if the user
   // declined the system confirmation dialog (Android 11+).
@@ -206,6 +207,8 @@ export type SyncPlugin = {
   driveDownload(options: { token: string; fileId: string; tid: string; size?: number }): Promise<{ size: number }>;
   /** A file a Discover source offers for download, into the temp file for tid. */
   urlDownload(options: { url: string; tid: string }): Promise<{ size: number }>;
+  /** A picture fetched by the phone itself, as base64 and its type. */
+  fetchPicture(options: { url: string; max?: number }): Promise<{ data: string; type: string }>;
   addListener(event: "progress", handler: (p: { tid: string; done: number; total: number }) => void): Promise<{ remove(): void }>;
 };
 
@@ -282,6 +285,7 @@ const SyncWeb: SyncPlugin = {
   finishFile:   unavailable,
   abortFile:    async () => {},
   urlDownload:  unavailable,
+  fetchPicture: unavailable,
   driveUpload:  unavailable,
   driveDownload: unavailable,
   addListener:  async () => ({ remove() {} }),
@@ -321,11 +325,16 @@ export const Sync: SyncPlugin = isWeb
 // A backup to and from the person's own cloud app (BackupPlugin.java).
 
 export type CloudApp = "drive" | "onedrive" | "dropbox";
+/** Where a backup goes: a cloud app, the share menu ("share"), or a folder
+ *  on the phone picked in Android's own save window ("phone"). */
+export type BackupPlace = CloudApp | "share" | "phone";
 
 export interface BackupPicked {
   /** Nothing picked; `store` when the app was not there and its Play page opened. */
   cancelled?: boolean;
   store?: boolean;
+  /** Stopped with Stop while it was read. */
+  stopped?: boolean;
   /** "zip": a backup made from 1.6.3 on, songs inside. "json": an older one. */
   kind?: "zip" | "json";
   json?: string;
@@ -339,18 +348,27 @@ export interface BackupNativePlugin {
   clouds(): Promise<Record<CloudApp, boolean>>;
   /** Its Play Store page, for an app that is not on the phone. */
   getApp(options: { app: CloudApp }): Promise<void>;
-  sendTo(options: { path: string; app: CloudApp }): Promise<{ sent: boolean; store?: boolean }>;
+  /** "phone": copied to where the person chooses, with progress ("save"). */
+  sendTo(options: { path: string; app: BackupPlace }): Promise<{ sent: boolean; store?: boolean; stopped?: boolean }>;
+  /** Each file's size in bytes, -1 for one that is not there. */
+  sizes(options: { paths: string[] }): Promise<{ sizes: number[] }>;
   /** `app` left out: anywhere on the phone. */
   pick(options: { app?: CloudApp }): Promise<BackupPicked>;
-  unpack(options: { zip: string; names: string[]; to: string }): Promise<{ folder: string; files: number }>;
+  /** `keep`: name in the zip -> the song's path on the phone it came from;
+   *  a song still there (same size) is used there instead of unpacked again.
+   *  `placed`: name in the zip -> where that song is on this phone now. */
+  unpack(options: { zip: string; names: string[]; to: string; keep?: Record<string, string> }): Promise<{ folder: string; files: number; placed?: Record<string, string> }>;
   discard(): Promise<void>;
   /** What a backup of these songs needs on the phone (bytes), and what is free. */
   room(options: { paths: string[] }): Promise<{ need: number; free: number }>;
-  /** The backup as Download/<name>.zip, the songs packed straight from where
+  /** The backup as <cache>/backups/<name>.zip, the songs packed straight from where
    *  they are. Rejects "full" (data: need, free) when the phone has no room. */
-  pack(options: { name: string; at: string; json: string; paths: string[] }): Promise<{ stopped?: boolean; uri?: string; size?: number; failed?: number }>;
+  pack(options: { name: string; at: string; json: string; paths: string[]; names?: string[] }): Promise<{ stopped?: boolean; uri?: string; size?: number; failed?: number }>;
+  /** Stops packing, saving, reading or unpacking; unpack then rejects "stopped". */
   stopPack(): Promise<void>;
-  addListener(event: "progress", handler: (p: { phase: "read" | "unpack" | "pack"; done: number; total: number }) => void): Promise<{ remove(): void }>;
+  /** Removes backups handed to a cloud app more than an hour ago. */
+  tidy(): Promise<void>;
+  addListener(event: "progress", handler: (p: { phase: "read" | "unpack" | "pack" | "save"; done: number; total: number }) => void): Promise<{ remove(): void }>;
 }
 
 // In the browser demo there are no cloud apps to hand a file to.
@@ -358,12 +376,14 @@ const BackupWeb: BackupNativePlugin = {
   clouds:      async () => ({ drive: true, onedrive: false, dropbox: false }),
   getApp:      async () => {},
   sendTo:      async () => ({ sent: false }),
+  sizes:       async ({ paths }) => ({ sizes: paths.map(() => -1) }),
   pick:        async () => ({ cancelled: true }),
   unpack:      async () => { throw new Error("not available"); },
   discard:     async () => {},
   room:        async () => ({ need: 0, free: Number.MAX_SAFE_INTEGER }),
   pack:        async () => { throw new Error("not available"); },
   stopPack:    async () => {},
+  tidy:        async () => {},
   addListener: async () => ({ remove() {} }),
 };
 

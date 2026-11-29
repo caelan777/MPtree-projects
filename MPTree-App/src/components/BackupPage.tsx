@@ -5,8 +5,8 @@ import type { Playlist, Song, SongMeta } from "../types";
 import type { BackupData } from "../storage";
 import { AlbumArt } from "./AlbumArt";
 import { SpinningDisc } from "./SpinningDisc";
-import { bytesOf, nothingPicked, songIdsFor, fileOf, backOf, pickText, CLOUD_NAME, type BackupPick, type BackupStep } from "../backupPick";
-import type { CloudApp } from "../plugins";
+import { backupBytes, nothingPicked, songIdsFor, fileOf, backOf, pickText, CLOUD_NAME, type BackupPick, type BackupStep } from "../backupPick";
+import type { BackupPlace, CloudApp } from "../plugins";
 
 // ─── BACKUP ──────────────────────────────────────────────────────────────────
 // Backup is pages of its own, the whole screen (Caelan picked design 2A on
@@ -19,8 +19,10 @@ import type { CloudApp } from "../plugins";
 // each playlist. A tile picked gets the violet ring, as anything picked does in
 // MPTree. Likes, covers, names and settings always go along; the bin does not.
 // A backup goes to the person's own Google Drive, OneDrive or Dropbox through
-// that app; there is no "On this phone" (Caelan). This page only draws and
-// says what was tapped; App does the work.
+// that app. For phones without those (Huawei, Yandex) also to any app through
+// the share menu, or to a folder on the phone (a card, a stick) through
+// Android's own save window. This page only draws and says what was tapped;
+// App does the work.
 
 // How deep a step is, so a step further on slides in from the right and a
 // step back from the left.
@@ -37,8 +39,15 @@ type Props = {
   meta: Record<string, SongMeta>;
   /** Which cloud apps are on the phone; null until known. */
   clouds: Record<CloudApp, boolean> | null;
-  last: { at: number; app: CloudApp } | null;
-  onSave: (pick: BackupPick, app: CloudApp) => void;
+  last: { at: number; app: BackupPlace } | null;
+  onSave: (pick: BackupPick, app: BackupPlace) => void;
+  /** Each song file's real size, by path; null until read. */
+  sizes: Map<string, number> | null;
+  /** Songs an earlier restore put on this phone a second time. */
+  copies: number;
+  onRemoveCopies: () => void;
+  /** Android's settings page for MPTree, for music access. */
+  onOpenSettings: () => void;
   onGetApp: (app: CloudApp) => void;
   onStop: () => void;
   onFrom: (from: CloudApp | "phone") => void;
@@ -63,6 +72,8 @@ const I = {
   // Plain marks for the three clouds, in the app's own black and white.
   drive:    (s = 20) => S(<><path d="m8.5 4 7 0 6 10.5-3.5 6h-12L2.5 14.5Z" /><path d="m8.5 4 6.5 11" /><path d="M2.5 14.5h13" /></>, s, 1.7),
   onedrive: (s = 21) => S(<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5Z" />, s),
+  share: (s = 20) => S(<><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.6" /><path d="m8.2 13.2 7.6 4.6" /></>, s, 1.8),
+  phone: (s = 20) => S(<><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M11 18.5h2" /></>, s, 1.8),
   dropbox:  (s = 20) => S(<><path d="m7 3.5 5 3.2-5 3.3-5-3.3Z" /><path d="m17 3.5 5 3.2-5 3.3-5-3.3Z" /><path d="m7 10 5 3.3-5 3.2-5-3.2Z" /><path d="m17 10 5 3.3-5 3.2-5-3.2Z" /><path d="m7.5 18 4.5 3 4.5-3" /></>, s, 1.6),
 };
 
@@ -149,12 +160,28 @@ function Body(p: Props & { column: Record<string, unknown> }) {
 
   if (step.kind === "home") return (
     <div style={{ ...scroll, ...p.column }}>
-      <Title T={T} title={t("Backup")} sub={p.last ? t("Last backup: {date}, in {place}", { date: dateText(p.last.at), place: CLOUD_NAME[p.last.app] }) : undefined} />
+      <Title T={T} title={t("Backup")} sub={!p.last ? undefined
+        : p.last.app === "phone" ? t("Last backup: {date}, saved on this phone", { date: dateText(p.last.at) })
+        : p.last.app === "share" ? t("Last backup: {date}, sent to another app", { date: dateText(p.last.at) })
+        : t("Last backup: {date}, sent to {place}", { date: dateText(p.last.at), place: CLOUD_NAME[p.last.app] })} />
       <div className="mp-bk-rows" style={{ padding: "22px 20px 0" }}>
         <Row T={T} strong icon={I.up()} title={t("Make a backup")} sub={t("Your songs and playlists, saved in your own cloud")} onClick={() => p.onStep({ kind: "pick" })} />
         <Row T={T} icon={I.down()} title={t("Restore a backup")} sub={t("Bring them back, here or on a new phone")} onClick={() => p.onStep({ kind: "from" })} />
       </div>
-      <Note T={T}>{t("Likes, covers, names and settings always go along.")}</Note>
+      {p.copies > 0 && (
+        <div style={{ margin: "22px 20px 0", padding: 16, borderRadius: 16, border: `1px solid ${T.border}` }}>
+          <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.35 }}>
+            {tn(p.copies, "{n} song is on this phone twice", "{n} songs are on this phone twice")}
+          </div>
+          <div style={{ fontSize: 13, color: T.textSub, marginTop: 4, lineHeight: 1.45 }}>
+            {t("An earlier restore put them in a second time. The extra copies can go; names, covers, likes and playlists stay with the songs.")}
+          </div>
+          <button onClick={p.onRemoveCopies} style={{ ...btn(T, false), height: 40, marginTop: 12, padding: "0 18px", fontSize: 14 }}>
+            {tn(p.copies, "Remove the extra copy", "Remove the {n} extra copies")}
+          </button>
+        </div>
+      )}
+      <Note T={T}>{t("Likes, covers and names always go along. Settings come back when you restore All songs.")}</Note>
     </div>
   );
 
@@ -165,7 +192,7 @@ function Body(p: Props & { column: Record<string, unknown> }) {
     const songs = p.songs.filter(s => ids.has(s.id));
     return (
       <div style={{ ...scroll, ...p.column }}>
-        <Title T={T} title={t("Where to save it")} sub={`${pickText(step.pick, p.playlists.length)}, ${t("about {size}", { size: fmtBytes(bytesOf(songs.map(s => s.duration))) })}`} />
+        <Title T={T} title={t("Where to save it")} sub={`${pickText(step.pick, p.playlists.length)}, ${t("about {size}", { size: fmtBytes(backupBytes(songs, p.sizes)) })}`} />
         <div className="mp-bk-rows" style={{ padding: "14px 20px 0" }}>
           {CLOUDS.map(app => {
             const here = p.clouds?.[app] !== false;
@@ -173,8 +200,10 @@ function Body(p: Props & { column: Record<string, unknown> }) {
               sub={here ? t(app === "drive" ? "In your own Drive" : app === "onedrive" ? "In your own OneDrive" : "In your own Dropbox") : t("Not on this phone. Tap to get it.")}
               onClick={() => (here ? p.onSave(step.pick, app) : p.onGetApp(app))} />;
           })}
+          <Row T={T} icon={I.share()} title={t("Another app")} sub={t("Yandex Disk, Huawei Cloud, or any app that takes a file")} onClick={() => p.onSave(step.pick, "share")} />
+          <Row T={T} icon={I.phone()} title={t("On this phone")} sub={t("In a folder you choose, or on a memory card")} onClick={() => p.onSave(step.pick, "phone")} />
         </div>
-        <Note T={T}>{t("Your cloud app opens, and there you choose where to save the backup.")}</Note>
+        <Note T={T}>{t("The app you pick opens, and there you choose where to save the backup. A backup kept only on this phone is gone when the phone is.")}</Note>
       </div>
     );
   }
@@ -219,13 +248,26 @@ function Body(p: Props & { column: Record<string, unknown> }) {
         <div style={{ padding: "26px 20px 0" }}>
           <div className="mp-bk-tick" style={{ width: 64, height: 64, borderRadius: 32, background: T.accent, color: T.playBtnFg, display: "grid", placeItems: "center", animation: "mpBkTick .45s cubic-bezier(.2,.8,.2,1) both" }}>{I.check(30)}</div>
           <div style={{ fontSize: 24, fontWeight: 800, marginTop: 20, lineHeight: 1.25, letterSpacing: "-0.01em" }}>
-            {made ? t("Sent to {app}", { app: CLOUD_NAME[step.app] }) : t("Restored")}
+            {!made ? t("Restored") : step.app === "phone" ? t("Saved on this phone") : step.app === "share" ? t("Backup sent") : t("Sent to {app}", { app: CLOUD_NAME[step.app] })}
           </div>
           <div style={{ fontSize: 15, color: T.textSub, marginTop: 8, lineHeight: 1.5 }}>
             {made ? step.what : `${tn(step.songs, "{n} song", "{n} songs")}, ${tn(step.playlists, "{n} playlist", "{n} playlists")}`}
           </div>
           {made && <div style={{ fontSize: 15, color: T.textSub, marginTop: 14, lineHeight: 1.5 }}>
-            {t("Save it there. On a new phone: install MPTree, then Backup, Restore a backup, {app}.", { app: CLOUD_NAME[step.app] })}
+            {step.app === "phone"
+              ? t("To restore it: Backup, Restore a backup, This phone. Keep a copy somewhere else too, in case the phone is lost.")
+              : step.app === "share"
+                ? t("Save it there. On a new phone: install MPTree, save the backup on the phone, then Backup, Restore a backup, This phone.")
+                : t("Save it there. On a new phone: install MPTree, then Backup, Restore a backup, {app}.", { app: CLOUD_NAME[step.app] })}
+          </div>}
+          {made && !!step.failed && <div style={{ fontSize: 15, color: T.text, marginTop: 14, lineHeight: 1.5 }}>
+            {tn(step.failed, "{n} song could not be read, so it is not in this backup.", "{n} songs could not be read, so they are not in this backup.")}
+          </div>}
+          {!made && !!step.missing && <div style={{ fontSize: 15, color: T.text, marginTop: 14, lineHeight: 1.5 }}>
+            {tn(step.missing, "{n} song was not in the backup, so it is not back.", "{n} songs were not in the backup, so they are not back.")}
+          </div>}
+          {!made && step.restart && <div style={{ fontSize: 15, color: T.textSub, marginTop: 14, lineHeight: 1.5 }}>
+            {t("Your settings are back too. MPTree starts again when you tap Done, to put them in place.")}
           </div>}
         </div>
         <div style={{ margin: "auto 20px 0", padding: "12px 0 calc(env(safe-area-inset-bottom, 0px) + 22px)", display: "flex" }}>
@@ -255,9 +297,10 @@ function Body(p: Props & { column: Record<string, unknown> }) {
   return (
     <div style={{ ...scroll, ...p.column }}>
       <Title T={T} title={t("Something went wrong")} sub={step.message} />
-      <div style={{ margin: "auto 20px 0", padding: "12px 0 calc(env(safe-area-inset-bottom, 0px) + 22px)", display: "flex", gap: 10 }}>
+      <div style={{ margin: "auto 20px 0", padding: "12px 0 calc(env(safe-area-inset-bottom, 0px) + 22px)", display: "flex", flexWrap: "wrap", gap: 10 }}>
+        {step.settings && <button onClick={p.onOpenSettings} style={{ ...btn(T, false), flex: "1 1 100%" }}>{t("Open app settings")}</button>}
         <button onClick={p.onClose} style={{ ...btn(T, false), flex: 1 }}>{t("Close")}</button>
-        <button onClick={() => p.onStep({ kind: step.back })} style={{ ...btn(T), flex: 1.4 }}>{t("Try again")}</button>
+        <button onClick={() => { const b = backOf(step); p.onStep(b && b !== "stay" ? b : { kind: step.back }); }} style={{ ...btn(T), flex: 1.4 }}>{t("Try again")}</button>
       </div>
     </div>
   );
@@ -364,7 +407,7 @@ function PickPage(p: Props & { column: Record<string, unknown>; initial?: Backup
   ];
   const pick: BackupPick = { all: picked.has(ALL), playlists: p.playlists.filter(pl => picked.has(pl.id)).map(pl => pl.id) };
   const ids = songIdsFor(pick, p.songs.map(s => s.id), p.playlists);
-  const bytes = bytesOf(p.songs.filter(s => ids.has(s.id)).map(s => s.duration));
+  const bytes = backupBytes(p.songs.filter(s => ids.has(s.id)), p.sizes);
   const none = nothingPicked(pick);
   return (
     <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>

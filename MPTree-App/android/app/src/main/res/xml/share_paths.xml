@@ -3,5 +3,7 @@
      and a song itself when no copy could be made. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="share" path="share/" />
+    <!-- A backup being handed to the cloud app (BackupPlugin.pack). -->
+    <cache-path name="backups" path="backups/" />
     <external-path name="music" path="." />
 </paths>

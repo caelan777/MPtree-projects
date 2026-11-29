@@ -3,7 +3,7 @@ import { Preferences } from "@capacitor/preferences";
 import { App as CapApp } from "@capacitor/app";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Account, Sync, System, MusicScanner } from "../plugins";
-import { collectShared, restoreShared } from "../storage";
+import { collectShared, restoreShared, metaHeld } from "../storage";
 import { hasPro, subscribePro, ownsPro, proIsFor, proLost, setAccountPro, forgetAccountPro, PRO_MODE } from "../pro";
 import { findSuspects } from "../cleanup";
 import type { Song, SongMeta, Playlist } from "../types";
@@ -238,7 +238,9 @@ type StoredAccount = { email: string; name: string; photo?: string; since: numbe
 /** `noPic`: covers the library names whose picture had not reached this
  *  phone when the base was saved. */
 type Base = { deviceId: string; email: string; doc: LibDoc; keys: string[]; files: Record<string, string>; noPic?: string[] };
-type Pending = { del: Record<string, number>; restore: string[] };
+/** `claim`: songs this phone got on purpose (a Discover download, a restored
+ *  backup), by path, with when. */
+type Pending = { del: Record<string, number>; restore: string[]; claim?: Record<string, number> };
 type GoneInfo = { title: string; artist: string; at: number; restoring?: boolean };
 
 async function readJson<T>(key: string): Promise<T | null> {
@@ -855,6 +857,9 @@ export function errorDetail(e: unknown): string {
 
 async function libraryCycle(): Promise<void> {
   if (!host || !accountOn()) return;
+  // The details could not be read at start: this phone would tell the
+  // account that every name and cover was taken off (storage.ts metaHeld).
+  if (metaHeld()) return;
   if (running) { again = true; return; }
   running = true;
   try {
@@ -905,7 +910,7 @@ async function libraryCycle(): Promise<void> {
 
     // ── The library ──
     const settings = await collectShared();
-    const local = buildLocal({ ...lib, settings, fpOf: p => fpByPath.get(p) });
+    const local = buildLocal({ ...lib, settings, fpOf: p => fpByPath.get(p), base: base?.doc ?? null });
     keepUnseenCovers(local, base);
     const fresh = new Set<string>();
     if (base) { const had = new Set(base.keys); for (const k of local.speaks) if (!had.has(k)) fresh.add(k); }
@@ -915,6 +920,20 @@ async function libraryCycle(): Promise<void> {
     for (const [fp, at] of Object.entries(pending.del)) { markDeleted(local, known, [fp], deviceId, at); fresh.delete(fp); }
     markRestored(local, known, pending.restore);
     for (const fp of pending.restore) fresh.delete(fp);
+    // A song this phone just got on purpose is this phone's to say about,
+    // though it is new here. Taken as new, the account's word was taken whole:
+    // a Discover download lost the name and cover it came with, and one the
+    // account had in its bin (downloaded before, then thrown away) went
+    // straight into the bin again. Getting it again takes it out of the bin.
+    // A song the account knows and keeps in Songs is left to it: its details
+    // are as new as anyone's, and a restored backup's are older.
+    for (const [path, at] of Object.entries(pending.claim ?? {})) {
+      const fp = fpByPath.get(path);
+      if (!fp || Date.now() - at > 7 * 24 * 3600_000) continue;
+      const was = known?.songs[fp];
+      if (!was) fresh.delete(fp);
+      else if (was.bin || Object.keys(was.del ?? {}).length) { markRestored(local, known, [fp]); fresh.delete(fp); }
+    }
 
     const merged = merge(base?.doc ?? null, local, remote, {
       fresh, stamp: dirtySince || Date.now(), join: base ? undefined : { settings: "account", library: "merge" },
@@ -972,7 +991,10 @@ async function libraryCycle(): Promise<void> {
         files: Object.fromEntries(Object.keys(shared).map(fp => [fp, pathByFp.get(fp) ?? ""])),
         noPic: [...refs].filter(h => !local.covers.has(h) && !accountCovers?.[h]),
       } satisfies Base);
-      pending = { del: {}, restore: [] };
+      // Claims for files not read yet stay for the next round, for a week.
+      const claim = Object.fromEntries(Object.entries(pending.claim ?? {})
+        .filter(([p, at]) => !fpByPath.has(p) && Date.now() - at < 7 * 24 * 3600_000));
+      pending = { del: {}, restore: [], claim };
       await savePending();
       dirtySince = 0;
       await Preferences.remove({ key: KEY_DIRTY }).catch(() => {});
@@ -1251,6 +1273,21 @@ async function refreshDeleted() {
   if (pruned) await saveGone();
   list.sort((a, b) => b.at - a.at);
   set({ deleted: list, deletedLoaded: true });
+}
+
+/** Songs this phone got on purpose: a Discover download, songs a backup put
+ *  back. When the account does not know them, their names and covers are
+ *  this phone's; when it has them in its bin, they come out of it
+ *  (libraryCycle). Kept until a round reads them. Only when signed in: a
+ *  claim kept from before signing in would take songs out of the account's
+ *  bin that it put there itself. */
+export async function claimSongs(paths: string[]): Promise<void> {
+  if (!paths.length || !stored) return;
+  const at = Date.now();
+  pending.claim = { ...(pending.claim ?? {}) };
+  for (const p of paths) pending.claim[p] = at;
+  await savePending();
+  if (accountOn()) kick(1500);
 }
 
 /** Brings songs deleted here back, on every phone that deleted them. */

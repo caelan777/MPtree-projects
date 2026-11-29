@@ -144,6 +144,9 @@ export type LocalInput = {
   playlists: Playlist[];
   settings: Record<string, string>;
   fpOf: (path: string) => string | undefined;
+  /** What this phone and the account last agreed on, if anything. With two
+   *  files of one song here, it tells which of them was changed. */
+  base?: LibDoc | null;
 };
 
 export type LocalDoc = {
@@ -160,11 +163,47 @@ function clean<T extends object>(o: T): T | undefined {
   return Object.keys(out).length ? (out as T) : undefined;
 }
 
+/** What two or more files of one song on this phone say together. The account
+ *  knows a song by its fingerprint, so two files with the same bytes are one
+ *  song to it (a restore in 1.7.0 and 1.7.1 put every song on the phone a
+ *  second time). The record of the last file read used to stand for both: the
+ *  original, read last, overwrote the copy's names and cover, and sync then
+ *  wrote that onto both. An edit made on one file was lost the same way (L,
+ *  29 Nov). Now, field by field, what was changed here wins: the value that
+ *  differs from `base`. Plays on each file add up; without a base the highest
+ *  count is kept, as the files may hold the same plays. A like counts when
+ *  any file has it. The song is in the bin only when every file is. */
+export function combineRecs(recs: SongRec[], base: SongRec | undefined): SongRec | undefined {
+  if (recs.length === 1) return clean(recs[0]);
+  const out: SongRec = {};
+  for (const f of META_FIELDS) {
+    const vals = recs.map(r => r[f]);
+    if (f === "playCount") {
+      const counts = vals.map(v => (v as number | undefined) ?? 0);
+      const b = base?.playCount;
+      const ups = b === undefined ? [] : counts.filter(n => n > b);
+      const n = b !== undefined && ups.length ? b + ups.reduce((sum, x) => sum + (x - b), 0) : Math.max(...counts);
+      if (n > 0) out.playCount = n;
+    } else if (f === "lastPlayedAt") {
+      const t = Math.max(...vals.map(v => (v as number | undefined) ?? 0));
+      if (t > 0) out.lastPlayedAt = t;
+    } else {
+      const was = base?.[f];
+      const changed = vals.filter(v => !same(v, was));
+      const v = base ? (changed.length ? changed[0] : was) : vals.find(x => x !== undefined && x !== "" && x !== false);
+      if (v !== undefined) (out as Record<string, unknown>)[f] = v;
+    }
+  }
+  if (recs.every(r => r.bin)) out.bin = true;
+  return clean(out);
+}
+
 export function buildLocal(input: LocalInput): LocalDoc {
   const { fpOf } = input;
   const doc = emptyDoc();
   const speaks = new Set<Key>();
   const covers = new Map<string, string>();
+  const recs = new Map<Key, SongRec[]>();
 
   const add = (s: Song, binned: boolean) => {
     const key = toKey(s.id, fpOf);
@@ -174,13 +213,18 @@ export function buildLocal(input: LocalInput): LocalDoc {
     const rec: SongRec = {};
     for (const f of META_FIELDS) if (m[f] !== undefined) (rec as Record<string, unknown>)[f] = m[f];
     if (rec.customPhoto) rec.customPhoto = coverRef(rec.customPhoto, covers);
+    if (rec.liked === false) delete rec.liked;
     if (binned) rec.bin = true;
-    const c = clean(rec);
-    if (c) doc.songs[key] = c;
+    const list = recs.get(key);
+    if (list) list.push(rec); else recs.set(key, [rec]);
     if (s.isCut) doc.cuts[key] = { title: s.title, artist: s.artist };
   };
   for (const s of input.songs) add(s, false);
   for (const s of input.removed) add(s, true);
+  for (const [key, list] of recs) {
+    const c = combineRecs(list, input.base?.songs[key]);
+    if (c) doc.songs[key] = c;
+  }
 
   for (const p of input.playlists) {
     const songs: Key[] = [];
@@ -444,12 +488,17 @@ export function apply(doc: LibDoc, input: ApplyInput): Applied {
   const songs: Song[] = [];
   const removed: Song[] = [];
   const seen = new Set<string>();
+  // A second file of a song that is in Songs here, put in the bin on its own:
+  // the song is not in the bin (combineRecs), but that file stays there.
+  const inSongs = new Set(input.songs.map(s => keyOf(s.id)).filter(Boolean));
+  const binnedHere = new Set(input.removed);
   for (const s of local) {
     seen.add(s.id);
     const k = keyOf(s.id);
-    if (!k) { (input.removed.includes(s) ? removed : songs).push(s); continue; }
+    if (!k) { (binnedHere.has(s) ? removed : songs).push(s); continue; }
     if (s.isCut && !doc.cuts[k]) continue; // deleted on another phone
-    (doc.songs[k]?.bin ? removed : songs).push(s);
+    const bin = doc.songs[k]?.bin || (binnedHere.has(s) && inSongs.has(k));
+    (bin ? removed : songs).push(s);
   }
   for (const [k, rec] of Object.entries(doc.cuts)) {
     const id = toLocalId(k, pathOf);
@@ -486,10 +535,26 @@ export function apply(doc: LibDoc, input: ApplyInput): Applied {
       const current = input.playlists.find(x => x.id === id);
       const h = coverHash(p.cover);
       const coverPhoto = h ? (coverOf(h) ?? current?.coverPhoto) : undefined;
-      const pl: Playlist = {
-        id, name: p.name, createdAt: p.createdAt,
-        songIds: p.songs.map(k => toLocalId(k, pathOf) ?? PENDING + k),
-      };
+      const songIds = p.songs.map(k => toLocalId(k, pathOf) ?? PENDING + k);
+      // Songs of this playlist the account cannot name yet: files that are
+      // not read for a fingerprint so far, such as songs a backup restore has
+      // just unpacked. They stay where they were in the list; they used to be
+      // dropped, so a restored playlist lost its songs at the first sync.
+      if (current) {
+        const have = new Set(songIds);
+        current.songIds.forEach((sid, i) => {
+          if (keyOf(sid) || have.has(sid)) return;
+          // After the nearest song before it that is still in the list.
+          let at = 0;
+          for (let j = i - 1; j >= 0; j--) {
+            const before = songIds.indexOf(current.songIds[j]);
+            if (before >= 0) { at = before + 1; break; }
+          }
+          songIds.splice(at, 0, sid);
+          have.add(sid);
+        });
+      }
+      const pl: Playlist = { id, name: p.name, createdAt: p.createdAt, songIds };
       if (coverPhoto) pl.coverPhoto = coverPhoto;
       return pl;
     })

@@ -56,6 +56,9 @@ public class SyncPlugin extends Plugin {
 
     private static final String DRIVE = "https://www.googleapis.com";
     private final ExecutorService io = Executors.newFixedThreadPool(3);
+    /** Discover's downloads and covers have their own two lanes: in the three
+     *  above they waited behind the account's songs, which can be many. */
+    private final ExecutorService web = Executors.newFixedThreadPool(2);
 
     private File tempDir() {
         File d = new File(getContext().getCacheDir(), "sync");
@@ -430,14 +433,17 @@ public class SyncPlugin extends Plugin {
 
     /** Downloads a file the source offers for download (Discover) into the
      *  temp file for tid, following its redirect. Resolves { size };
-     *  finishFile then publishes it. */
+     *  finishFile then publishes it. Rejects NOT_AUDIO for a page or a
+     *  message instead of a song: that used to be saved as one that would
+     *  not play. */
     @PluginMethod
     public void urlDownload(PluginCall call) {
         String url = call.getString("url");
         String tid = call.getString("tid");
         if (url == null || !url.startsWith("https://")) { call.reject("Only https", "BAD_URL"); return; }
-        io.execute(() -> {
+        web.execute(() -> {
             HttpURLConnection c = null;
+            dropOldParts();
             try {
                 c = (HttpURLConnection) new URL(url).openConnection();
                 c.setInstanceFollowRedirects(true);
@@ -445,6 +451,11 @@ public class SyncPlugin extends Plugin {
                 c.setReadTimeout(30000);
                 int code = c.getResponseCode();
                 if (code != 200) { failHttp(call, c, code); return; }
+                String type = String.valueOf(c.getContentType()).toLowerCase();
+                if (type.startsWith("text/") || type.contains("json") || type.contains("xml")) {
+                    call.reject("Not a song: " + type, "NOT_AUDIO");
+                    return;
+                }
                 long total = c.getContentLengthLong();
                 File tmp = tempFile(tid);
                 try (InputStream is = c.getInputStream(); OutputStream os = new FileOutputStream(tmp)) {
@@ -453,6 +464,11 @@ public class SyncPlugin extends Plugin {
                 if (total > 0 && tmp.length() != total) {
                     tmp.delete();
                     call.reject("Incomplete", "INCOMPLETE");
+                    return;
+                }
+                if (!looksLikeAudio(tmp)) {
+                    tmp.delete();
+                    call.reject("Not a song", "NOT_AUDIO");
                     return;
                 }
                 JSObject r = new JSObject();
@@ -467,7 +483,80 @@ public class SyncPlugin extends Plugin {
         });
     }
 
-    // ── Helpers ─────────────────────────────────────────────────────────────
+    /** What a song file starts with: not "<" or "{", as a web page or an
+     *  error message does, and not empty. */
+    private static boolean looksLikeAudio(File f) {
+        if (f.length() < 1024) return false;
+        try (InputStream in = new FileInputStream(f)) {
+            int b;
+            do { b = in.read(); } while (b == ' ' || b == '\n' || b == '\r' || b == '\t' || b == 0xEF || b == 0xBB || b == 0xBF);
+            return b != '<' && b != '{' && b != '[' && b != -1;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** A download that never finished (MPTree was stopped halfway) leaves its
+     *  part behind: gone after a day. */
+    private void dropOldParts() {
+        File[] parts = tempDir().listFiles((d, n) -> n.startsWith("discover-") && n.endsWith(".part"));
+        long now = System.currentTimeMillis();
+        if (parts != null) for (File f : parts) if (now - f.lastModified() > 86_400_000L) f.delete();
+    }
+
+    /** A cover for a Discover download, as { data: base64, type }. Fetched
+     *  here, not by the web page: the page's fetch goes through Capacitor's
+     *  HTTP, which hands pictures over garbled, so most downloads came
+     *  without their cover (Caelan, 29 Nov). At most `max` bytes. */
+    @PluginMethod
+    public void fetchPicture(PluginCall call) {
+        String url = call.getString("url");
+        long max = call.getLong("max", 30_000_000L);
+        if (url == null || !url.startsWith("https://")) { call.reject("Only https", "BAD_URL"); return; }
+        web.execute(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(true);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(20000);
+                int code = c.getResponseCode();
+                if (code != 200) { call.reject("HTTP " + code, "HTTP"); return; }
+                String type = String.valueOf(c.getContentType()).toLowerCase();
+                if (type.startsWith("text/") || type.contains("json")) { call.reject("Not a picture", "NOT_PICTURE"); return; }
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                try (InputStream is = c.getInputStream()) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = is.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        if (out.size() > max) { call.reject("Too big", "TOO_BIG"); return; }
+                    }
+                }
+                byte[] b = out.toByteArray();
+                if (b.length == 0) { call.reject("Empty", "NOT_PICTURE"); return; }
+                JSObject r = new JSObject();
+                r.put("data", Base64.encodeToString(b, Base64.NO_WRAP));
+                r.put("type", pictureType(b, type));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Could not fetch: " + e.getMessage(), "NETWORK");
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        });
+    }
+
+    /** The picture's type from its first bytes; the server's word when those
+     *  say nothing. */
+    private static String pictureType(byte[] b, String said) {
+        if (b.length > 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) return "image/jpeg";
+        if (b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return "image/png";
+        if (b.length > 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return "image/webp";
+        if (b.length > 6 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return "image/gif";
+        return said.startsWith("image/") ? said.split(";")[0].trim() : "image/jpeg";
+    }
+
     private void copy(InputStream is, OutputStream os, String tid, long total) throws Exception {
         byte[] buf = new byte[64 * 1024];
         long done = 0, told = 0;

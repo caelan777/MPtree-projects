@@ -5,13 +5,13 @@ import { createPortal } from "react-dom";
 import { Browser } from "@capacitor/browser";
 import { Preferences } from "@capacitor/preferences";
 import type { T } from "../themes";
-import { t } from "../i18n";
+import { t, fmtBytes } from "../i18n";
 import { IC } from "./Icons";
 import { Sync } from "../plugins";
 import { count, countDaily } from "../counter";
 import {
   SHELVES, POPULAR, POPULAR_ALL, loadShelf, listShelf, pageSize, loadSaved, markSaved, type Shelf,
-  saveName, licenceChip, nextArt, baseName, onSavedChange, type FreeTrack,
+  saveName, licenceChip, nextArt, baseName, onSavedChange, guessBytes, DATA_ASK_BYTES, type FreeTrack,
   searchAll, artistsOf, artistTracks, type Artist,
 } from "../discover";
 
@@ -32,6 +32,15 @@ import {
 /** What a full list shows: a row, a search, or an artist's songs. */
 type ListOf = { title: string; shelf?: Shelf; query?: string; artist?: Artist };
 
+/** A short tag of a track id for its temp file name, the same for the same id. */
+function idTag(id: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36) + id.length.toString(36) + "_" + id.replace(/[^A-Za-z0-9_-]/g, "").slice(-24);
+}
+
+const siteOf = (track: FreeTrack) => (track.source === "archive" ? "Internet Archive" : "Audius");
+
 /** Progress of a download: 0..1, -1 while the size is not known, or "done". */
 type Dl = number | "done";
 
@@ -41,6 +50,7 @@ type Flyer = { key: number; art: string | null; x: number; y: number; w: number;
 
 function DiscoverViewInner({
   open, warm, panelRef, topInset, bottomInset, playerBottom, songsTabRef, query, searchSignal, libraryNames,
+  binNames, onUnbin, onPlaySaved,
   T, backRef, onPreview, onSaved, onActiveChange, onBodyScroll, onInsetJump, animateInsets = true,
 }: {
   open: boolean;
@@ -62,6 +72,12 @@ function DiscoverViewInner({
    *  library is still loading. A saved track no longer among them was deleted
    *  for good, and can be downloaded again. */
   libraryNames: Set<string> | null;
+  /** File names of the songs that are in the bin and not in Songs. */
+  binNames?: Set<string> | null;
+  /** A song of these file names out of the bin, back in Songs. */
+  onUnbin?: (names: string[], title: string) => void;
+  /** Plays the downloaded song of these file names, from the phone. */
+  onPlaySaved?: (names: string[]) => void;
   /** Android's Back: true when the page handled it (closed the card, left a list). */
   backRef: React.MutableRefObject<(() => boolean) | null>;
   T: T;
@@ -86,7 +102,10 @@ function DiscoverViewInner({
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [dl, setDl] = useState<Record<string, Dl>>({});
   const [list, setList] = useState<null | ListOf & { tracks: FreeTrack[]; more: boolean; busy: boolean; error?: boolean }>(null);
-  const [failNote, setFailNote] = useState<string | null>(null);
+  // What went wrong with a download, and the song to try again.
+  const [failNote, setFailNote] = useState<{ msg: string; retry?: FreeTrack } | null>(null);
+  // A big song on mobile data: asked first.
+  const [askData, setAskData] = useState<{ track: FreeTrack; bytes: number; from: HTMLElement | null } | null>(null);
   // Add more music: a site of their own choosing, typed in once, then one
   // tap opens it in the browser. Kept on the phone only.
   const [ownLink, setOwnLink] = useState<string | null>(null);
@@ -203,8 +222,19 @@ function DiscoverViewInner({
     });
   }), []);
 
-  const isSaved = (id: string) =>
-    dl[id] === "done" || (!!saved[id] && (!libraryNames || libraryNames.has(baseName(saved[id]))));
+  // Also a song whose file, by the name a download gets, is in Songs: after
+  // a restore or on a new phone the list of downloads is not there.
+  const isSaved = (id: string, track?: FreeTrack) =>
+    dl[id] === "done" || (!!saved[id] && (!libraryNames || libraryNames.has(baseName(saved[id]))))
+    || (!!track && !!libraryNames && libraryNames.has(saveName(track)));
+  /** The file names this song can have here: where it was saved, and the
+   *  name a download gets. */
+  const namesOf = (track: FreeTrack) => [...new Set([saved[track.id] ? baseName(saved[track.id]) : "", saveName(track)].filter(Boolean))];
+  /** Where a song is: in Songs, in the bin, or not here. */
+  const placeOf = (track: FreeTrack): "songs" | "bin" | null => {
+    if (!isSaved(track.id, track)) return null;
+    return binNames && namesOf(track).some(n => binNames.has(n)) ? "bin" : "songs";
+  };
 
   // ── Playing (the whole song, streamed from Audius) ────────────────────────
   const stopPreview = useCallback(() => {
@@ -226,7 +256,7 @@ function DiscoverViewInner({
     a.onplaying = () => setPreview(p => p && { ...p, loading: false });
     a.onseeked = () => setPreview(p => p && { ...p, loading: false });
     a.onended = () => setPreview(p => p && { ...p, playing: false, loading: false, pos: 0 });
-    a.onerror = () => { if (!a!.getAttribute("src")) return; setPreview(null); setFailNote(t("This song does not play right now. Try another one.")); };
+    a.onerror = () => { if (!a!.getAttribute("src")) return; setPreview(null); setFailNote({ msg: t("This song does not play right now. Try another one.") }); };
     audioRef.current = a;
     return a;
   };
@@ -301,10 +331,32 @@ function DiscoverViewInner({
   };
 
   // ── Download ──────────────────────────────────────────────────────────────
-  const download = async (track: FreeTrack, from: HTMLElement | null) => {
-    if (typeof dl[track.id] === "number") return;
-    if (isSaved(track.id)) return;
-    const tid = "discover-" + track.id;
+  // In flight, by id: two quick taps both passed the check on `dl`, which
+  // only changes at the next render, and wrote into the same file.
+  const inFlight = useRef(new Set<string>());
+  /** The button: download it; in the bin, bring it back; downloaded, play it. */
+  const tapSaved = (track: FreeTrack, from: HTMLElement | null) => {
+    const place = placeOf(track);
+    if (place === "bin") { onUnbin?.(namesOf(track), track.title); return; }
+    if (place === "songs") { stopPreview(); onPlaySaved?.(namesOf(track)); return; }
+    void download(track, from);
+  };
+  const download = async (track: FreeTrack, from: HTMLElement | null, asked = false) => {
+    if (inFlight.current.has(track.id) || typeof dl[track.id] === "number") return;
+    if (isSaved(track.id, track)) return;
+    // On mobile data, a song of tens or hundreds of MB (WAV, FLAC) is asked
+    // about first: it costs the person's own data.
+    if (!asked) {
+      const bytes = guessBytes(track);
+      if (bytes > DATA_ASK_BYTES) {
+        const net = await Sync.network().catch(() => null);
+        if (net && net.online && !net.unmetered) { setAskData({ track, bytes, from }); return; }
+      }
+    }
+    inFlight.current.add(track.id);
+    setFailNote(null);
+    // Its own temp file: the id made safe could be the same for two Archive songs.
+    const tid = "discover-" + idTag(track.id);
     setDl(d => ({ ...d, [track.id]: -1 }));
     const sub = await Sync.addListener("progress", p => {
       if (p.tid === tid) setDl(d => ({ ...d, [track.id]: p.total > 0 ? Math.min(0.99, p.done / p.total) : -1 }));
@@ -322,13 +374,34 @@ function DiscoverViewInner({
     } catch (e) {
       Sync.abortFile({ tid }).catch(() => {});
       setDl(d => { const n = { ...d }; delete n[track.id]; return n; });
-      const full = (e as { code?: string })?.code === "FULL";
-      setFailNote(full ? t("Your phone is full") : t("Download failed. Check your connection and try again."));
+      const code = String((e as { code?: string })?.code ?? "");
+      // What happened, in words, and Try again where trying again can help.
+      // Every failure used to say "Check your connection" for three seconds.
+      const offline = typeof navigator !== "undefined" && !navigator.onLine;
+      const msg = code === "FULL" ? t("Your phone is full. Free up some space and try again.")
+        : code === "NOT_AUDIO" ? t("{site} sent a page instead of the song. Try again later, or pick another song.", { site: siteOf(track) })
+        : code === "404" || code === "410" ? t("This song is no longer on {site}.", { site: siteOf(track) })
+        : code === "401" || code === "403" ? t("{site} does not let this song be downloaded right now.", { site: siteOf(track) })
+        : code === "429" || /^5\d\d$/.test(code) ? t("{site} is busy. Try again in a minute.", { site: siteOf(track) })
+        : offline ? t("No internet. Connect and try again.")
+        : t("\"{name}\" did not finish downloading. Check your connection and try again.", { name: track.title });
+      const retry = code === "404" || code === "410" ? undefined : track;
+      setFailNote({ msg, retry });
     } finally {
       sub?.remove();
+      inFlight.current.delete(track.id);
     }
   };
-  useEffect(() => { if (!failNote) return; const id = setTimeout(() => setFailNote(null), 3000); return () => clearTimeout(id); }, [failNote]);
+  // Shown for a while, counted only while MPTree is on screen: a download that
+  // fails while the phone is in a pocket is still said when it comes back.
+  useEffect(() => {
+    if (!failNote) return;
+    let id = 0;
+    const start = () => { window.clearTimeout(id); if (document.visibilityState === "visible") id = window.setTimeout(() => setFailNote(null), failNote.retry ? 8000 : 5000); };
+    start();
+    document.addEventListener("visibilitychange", start);
+    return () => { window.clearTimeout(id); document.removeEventListener("visibilitychange", start); };
+  }, [failNote]);
 
   // ── A full list: one row, a search (both sources), or an artist ───────────
   // `page` counts from 0. An artist is one page: Audius gives all at once.
@@ -434,19 +507,21 @@ function DiscoverViewInner({
 
   /** inverse: on the card, which is the accent colour itself. */
   const dlButton = (track: FreeTrack, size: number, inverse = false) => {
-    const done = isSaved(track.id);
-    const state = done ? "done" : dl[track.id];
+    const place = placeOf(track);
+    const done = place === "songs";
+    const binned = place === "bin";
+    const state = done ? "done" : binned ? undefined : dl[track.id];
     const busy = typeof state === "number";
     const r = size / 2 - 1.5;
     const c = 2 * Math.PI * r;
     return (
       <button
-        onClick={e => { e.stopPropagation(); void download(track, e.currentTarget); }}
-        aria-label={done ? t("In your Songs") : t("Download")}
-        disabled={done || busy}
+        onClick={e => { e.stopPropagation(); tapSaved(track, e.currentTarget); }}
+        aria-label={done ? t("Play from your Songs") : binned ? t("Bring back from the bin") : t("Download")}
+        disabled={busy}
         style={{
           width: size, height: size, borderRadius: "50%", flexShrink: 0, position: "relative", padding: 0,
-          display: "flex", alignItems: "center", justifyContent: "center", cursor: done || busy ? "default" : "pointer",
+          display: "flex", alignItems: "center", justifyContent: "center", cursor: busy ? "default" : "pointer",
           background: inverse ? T.playBtnFg : done ? T.accent : T.bg,
           color: inverse ? T.accent : done ? T.playBtnFg : T.text,
           border: busy || inverse ? "none" : `1.5px solid ${done ? T.accent : T.border}`,
@@ -462,6 +537,8 @@ function DiscoverViewInner({
         )}
         {done
           ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          : binned
+          ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 10h11a5 5 0 0 1 0 10h-3"/><polyline points="8 6 4 10 8 14"/></svg>
           : !busy && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v12"/><polyline points="6 11 12 17 18 11"/><path d="M5 20h14"/></svg>}
       </button>
     );
@@ -484,7 +561,9 @@ function DiscoverViewInner({
     </span>
   );
 
-  const sub = (track: FreeTrack, extra?: string) => isSaved(track.id)
+  const sub = (track: FreeTrack, extra?: string) => placeOf(track) === "bin"
+    ? <span>{t("In the bin")}</span>
+    : placeOf(track) === "songs"
     ? <span>{t("In your Songs")}</span>
     : <><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{track.artist}</span>{chip(track)}{extra && <span style={{ flexShrink: 0 }}>{extra}</span>}</>;
 
@@ -662,7 +741,7 @@ function DiscoverViewInner({
             {artistsSection()}{SHELVES.map(s => shelf(s))}
           </div>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [shelves, saved, dl, libraryNames, previewKey, small, T, ownLink, adActive, topInset, adBottom]);
+  ), [shelves, saved, dl, libraryNames, binNames, previewKey, small, T, ownLink, adActive, topInset, adBottom]);
   const listView = useMemo(() => !list ? null : (
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 8px 6px" }}>
@@ -752,8 +831,14 @@ function DiscoverViewInner({
       {passes.map(p => <Wall key={p.id} up={p.up} />)}
 
       {failNote && (
-        <div style={{ position: "absolute", left: 12, right: 12, bottom: preview ? playerBottom + 62 + 16 : bottomInset + 8, background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 18, padding: "12px 16px", fontSize: 14, fontWeight: 600, boxShadow: "0 10px 36px rgba(0,0,0,0.35)" }}>
-          {failNote}
+        <div role="status" style={{ position: "absolute", left: 12, right: 12, bottom: preview ? playerBottom + 62 + 16 : bottomInset + 8, background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 18, padding: "12px 12px 12px 16px", fontSize: 14, fontWeight: 600, lineHeight: 1.4, boxShadow: "0 10px 36px rgba(0,0,0,0.35)", display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ flex: 1, minWidth: 0 }}>{failNote.msg}</span>
+          {failNote.retry && (
+            <button onClick={() => { const tr = failNote.retry!; setFailNote(null); void download(tr, null, true); }}
+              style={{ flexShrink: 0, border: "none", borderRadius: 12, background: T.accent, color: T.playBtnFg, fontSize: 13.5, fontWeight: 700, fontFamily: "inherit", padding: "8px 12px", cursor: "pointer" }}>
+              {t("Try again")}
+            </button>
+          )}
         </div>
       )}
 
@@ -785,6 +870,20 @@ function DiscoverViewInner({
           they fly into its Songs tab. */}
       {createPortal(
         <>
+          {askData && (
+            <div onClick={() => setAskData(null)} style={{ position: "fixed", inset: 0, zIndex: 390, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.55)", color: T.text, padding: 20 }}>
+              <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" style={{ width: "min(340px, 100%)", background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 20, padding: 18, boxShadow: "0 30px 60px rgba(0,0,0,0.5)" }}>
+                <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.02em" }}>{t("You are on mobile data")}</div>
+                <div style={{ fontSize: 13.5, color: T.muted, marginTop: 6, lineHeight: 1.45 }}>
+                  {t("\"{name}\" is about {size}. Download it now, or wait for Wi-Fi.", { name: askData.track.title, size: fmtBytes(askData.bytes) })}
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "flex-end" }}>
+                  <button type="button" onClick={() => setAskData(null)} style={{ border: "none", background: "transparent", color: T.text, fontSize: 14, fontWeight: 600, fontFamily: "inherit", padding: "9px 12px", cursor: "pointer" }}>{t("Not now")}</button>
+                  <button type="button" onClick={() => { const a = askData; setAskData(null); void download(a.track, a.from, true); }} style={{ border: "none", borderRadius: 12, background: T.accent, color: T.playBtnFg, fontSize: 14, fontWeight: 700, fontFamily: "inherit", padding: "9px 16px", cursor: "pointer" }}>{t("Download")}</button>
+                </div>
+              </div>
+            </div>
+          )}
           {ownEdit !== null && (
             <div onClick={() => setOwnEdit(null)} style={{ position: "fixed", inset: 0, zIndex: 380, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.55)", color: T.text, padding: 20 }}>
               <form noValidate onClick={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); saveOwn(ownEdit); }} style={{ width: "min(340px, 100%)", background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 20, padding: 18, boxShadow: "0 30px 60px rgba(0,0,0,0.5)" }}>

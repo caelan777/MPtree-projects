@@ -1,5 +1,7 @@
 import { Preferences } from "@capacitor/preferences";
+import { Capacitor } from "@capacitor/core";
 import { recodeCover } from "./covers";
+import { Sync } from "./plugins";
 
 // ─── DISCOVER: FREE MUSIC ────────────────────────────────────────────────────
 // Two sources, both of which offer the files for download themselves and allow
@@ -391,10 +393,35 @@ export async function loadSaved(): Promise<Record<string, string>> {
   try { return JSON.parse((await Preferences.get({ key: SAVED })).value ?? "{}"); } catch { return {}; }
 }
 
+// One change to the list at a time: two downloads that finished together
+// each read the list, added theirs and wrote it, and one of them was lost,
+// so its song could be downloaded a second time.
+let savedQueue: Promise<unknown> = Promise.resolve();
+function changeSaved(change: (all: Record<string, string>) => boolean): Promise<boolean> {
+  const next = savedQueue.then(async () => {
+    const all = await loadSaved();
+    if (!change(all)) return false;
+    await Preferences.set({ key: SAVED, value: JSON.stringify(all) }).catch(() => {});
+    return true;
+  });
+  savedQueue = next.catch(() => {});
+  return next;
+}
+
 export async function markSaved(id: string, path: string): Promise<void> {
-  const all = await loadSaved();
-  all[id] = path;
-  await Preferences.set({ key: SAVED, value: JSON.stringify(all) }).catch(() => {});
+  await changeSaved(all => { all[id] = path; return true; });
+}
+
+/** Above this a download on mobile data is asked about first. */
+export const DATA_ASK_BYTES = 40 * 1024 * 1024;
+
+/** About how big a song's file is, from its format and length: the sources
+ *  do not say before the download starts. WAV is CD quality (176 kB a
+ *  second), FLAC about half that, anything else at most 320 kbps. */
+export function guessBytes(track: Pick<FreeTrack, "fileName" | "duration">): number {
+  const ext = (track.fileName.split(".").pop() ?? "").toLowerCase();
+  const perSec = ext === "wav" || ext === "aif" || ext === "aiff" ? 176_400 : ext === "flac" ? 110_000 : 40_000;
+  return Math.max(0, track.duration) * perSec;
 }
 
 /** The file name at the end of a path, which is what a scan and a save agree on. */
@@ -407,18 +434,18 @@ export function onSavedChange(cb: () => void): () => void {
   return () => { savedListeners.delete(cb); };
 }
 
-/** Files that were deleted for good: their tracks can be downloaded again. */
+/** Files that were deleted for good: their tracks can be downloaded again.
+ *  By the whole path: by file name, deleting a song of the same name in
+ *  another folder forgot a download that was still there. */
 export async function forgetSaved(paths: string[]): Promise<void> {
   if (!paths.length) return;
-  const names = new Set(paths.map(baseName));
-  const all = await loadSaved();
-  let changed = false;
-  for (const [id, p] of Object.entries(all)) {
-    if (names.has(baseName(p))) { delete all[id]; changed = true; }
-  }
-  if (!changed) return;
-  await Preferences.set({ key: SAVED, value: JSON.stringify(all) }).catch(() => {});
-  savedListeners.forEach(cb => cb());
+  const gone = new Set(paths);
+  const changed = await changeSaved(all => {
+    let any = false;
+    for (const [id, p] of Object.entries(all)) if (gone.has(p)) { delete all[id]; any = true; }
+    return any;
+  });
+  if (changed) savedListeners.forEach(cb => cb());
 }
 
 /** The cover on its own host, then on each mirror. */
@@ -464,20 +491,33 @@ export async function artDataUrl(t: FreeTrack): Promise<string | null> {
   if (tile && !urls.includes(tile)) urls.push(tile);
   for (const url of urls) {
     try {
-      const r = await fetch(url);
-      if (!r.ok) continue;
-      const got = await r.blob();
-      // Nothing, far too much, or a page instead of a picture: the next one.
-      if (!got.size || got.size > 30_000_000 || /^(text\/|application\/json)/.test(got.type)) continue;
-      // A host that does not say what it sends: read as a picture all the same.
-      const raw = await readAsDataUrl(got.type.startsWith("image/") ? got : new Blob([got], { type: "image/jpeg" }));
-      if (!raw) continue;
-      const small = await recodeCover(raw, COVER_PX, 0.8);
-      if (small !== raw && small.startsWith("data:image/")) return small;
+      const got = await fetchPicture(url);
+      if (!got) continue;
+      const small = await recodeCover(got.raw, COVER_PX, 0.8);
+      if (small !== got.raw && small.startsWith("data:image/")) return small;
       // It could not be redrawn: kept as it came only when it is a small
       // picture, as before.
-      if (got.type.startsWith("image/") && got.size <= 600_000) return raw;
+      if (got.size <= 600_000) return got.raw;
     } catch { /* the next one */ }
   }
   return null;
+}
+
+/** A picture as a data URL, and how big it is; null when it is not one.
+ *  In the app the phone fetches it (SyncPlugin.fetchPicture): the page's own
+ *  fetch goes through Capacitor's HTTP there, which hands pictures over
+ *  garbled, and so most Discover downloads came without their cover. */
+async function fetchPicture(url: string): Promise<{ raw: string; size: number } | null> {
+  if (Capacitor.isNativePlatform()) {
+    const r = await Sync.fetchPicture({ url, max: 30_000_000 });
+    return r.data ? { raw: `data:${r.type};base64,${r.data}`, size: Math.floor(r.data.length * 3 / 4) } : null;
+  }
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const got = await r.blob();
+  // Nothing, far too much, or a page instead of a picture.
+  if (!got.size || got.size > 30_000_000 || /^(text\/|application\/json)/.test(got.type)) return null;
+  // A host that does not say what it sends: read as a picture all the same.
+  const raw = await readAsDataUrl(got.type.startsWith("image/") ? got : new Blob([got], { type: "image/jpeg" }));
+  return raw ? { raw, size: got.size } : null;
 }

@@ -2,6 +2,8 @@ import { Preferences } from "@capacitor/preferences";
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { CapacitorZip } from "@capgo/capacitor-zip";
 import type { Song, FilterId, PlayMode, Playlist, Theme } from "./types";
+import { makeCutId } from "./types";
+import { remapKey, songKey } from "./backupPick";
 // Registered once in plugins.ts; see the note there.
 import { MusicScanner } from "./plugins";
 
@@ -74,14 +76,38 @@ export type SongMetaStore = Record<string, {
 let _metaFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let _pendingMeta:    SongMetaStore | null = null;
 
+// ── When the details could not be read ───────────────────────────────────────
+// The details (names, artists, covers, likes, plays) are one big entry, mostly
+// covers. loadMeta used to give an empty list for any failure, and the app
+// went on as if there were no details: the next save wrote that empty list
+// over them, and sync told the account every name and cover had been taken
+// off. Now a read that fails is tried again; if it still fails, nothing is
+// written over what is stored and sync holds off (metaHeld), until the next
+// start reads it. A stored entry that is not a list at all cannot come back:
+// it is kept aside under KEY_META_BAD, and saving goes on.
+
+const KEY_META_BAD = "mptree_meta_unreadable";
+let _metaHeld = false;
+/** True when the details could not be read at start: nothing may be written
+ *  over them, and the MPTree account waits. */
+export const metaHeld = () => _metaHeld;
+
+async function _writeMeta(meta: SongMetaStore): Promise<boolean> {
+  if (_metaHeld) return false;
+  try {
+    await Preferences.set({ key: KEY_META, value: JSON.stringify(meta) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function _flushMeta(): Promise<void> {
   if (!_pendingMeta) return;
   const snapshot = _pendingMeta;
   _pendingMeta       = null;
   _metaFlushTimer    = null;
-  try {
-    await Preferences.set({ key: KEY_META, value: JSON.stringify(snapshot) });
-  } catch { /* ignore */ }
+  await _writeMeta(snapshot);
 }
 
 export function saveMeta(meta: SongMetaStore): void {
@@ -90,19 +116,31 @@ export function saveMeta(meta: SongMetaStore): void {
   _metaFlushTimer = setTimeout(_flushMeta, 4_000);
 }
 
-export async function saveMetaNow(meta: SongMetaStore): Promise<void> {
+/** False when it could not be saved (or may not be, see metaHeld). */
+export async function saveMetaNow(meta: SongMetaStore): Promise<boolean> {
   if (_metaFlushTimer) { clearTimeout(_metaFlushTimer); _metaFlushTimer = null; }
   _pendingMeta = null;
-  try {
-    await Preferences.set({ key: KEY_META, value: JSON.stringify(meta) });
-  } catch { /* ignore */ }
+  return _writeMeta(meta);
 }
 
 export async function loadMeta(): Promise<SongMetaStore> {
-  try {
-    const { value } = await Preferences.get({ key: KEY_META });
-    if (value) return JSON.parse(value) as SongMetaStore;
-  } catch { /* fall through */ }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let value: string | null;
+    try {
+      value = (await Preferences.get({ key: KEY_META })).value;
+    } catch {
+      await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
+      continue;
+    }
+    if (!value) return {};
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as SongMetaStore;
+    } catch { /* not a list: below */ }
+    await Preferences.set({ key: KEY_META_BAD, value }).catch(() => {});
+    return {};
+  }
+  _metaHeld = true;
   return {};
 }
 
@@ -207,6 +245,10 @@ export interface BackupData {
   /** Version 2: the original paths of the audio files that were copied. Only
    *  these are pointed at the backup's music folder on restore. */
   musicFiles?: string[];
+  /** Each song's name in the zip's music folder, by its original path. Only
+   *  in backups from 1.7.2 on; before, a song had its file name there, and of
+   *  two songs with one name only the first was in the backup. */
+  musicNames?: Record<string, string>;
   /** Version 2: the settings, as the Preferences entries they are stored in. */
   settings?: Record<string, string>;
 }
@@ -494,9 +536,11 @@ export async function zipBackupFolder(backupName: string): Promise<ZipResult> {
 
 // ── Scan backup music folder so Android indexes the copied files ──────────────
 
-export async function scanBackupFolder(absoluteFolderPath: string): Promise<void> {
+/** `maxWaitMs`: how long to wait for Android at most; a big restore needs
+ *  longer than the 30 s the scan gives up after on its own. */
+export async function scanBackupFolder(absoluteFolderPath: string, maxWaitMs?: number): Promise<void> {
   try {
-    await MusicScanner.scanFolder({ path: absoluteFolderPath });
+    await MusicScanner.scanFolder({ path: absoluteFolderPath, ...(maxWaitMs ? { maxWaitMs } : {}) });
   } catch {
     // Non-fatal — the user can pull-to-refresh manually.
   }
@@ -519,6 +563,28 @@ export function parseBackup(json: string): BackupData {
 
 // ── Import ────────────────────────────────────────────────────────────────────
 
+const plName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** The backup's playlists added to the ones here. One with the same id takes
+ *  that one's place. One with the same name as a playlist here (made again on
+ *  a new phone, or on another) joins it: its songs that are not in it yet go
+ *  on the end, and its cover comes along when that playlist has none. It used
+ *  to become a second playlist of that name. */
+export function joinPlaylists(here: Playlist[], restored: Playlist[]): Playlist[] {
+  const incoming = new Set(restored.map(p => p.id));
+  const out = here.filter(p => !incoming.has(p.id));
+  for (const r of restored) {
+    const twin = out.find(p => !incoming.has(p.id) && plName(p.name) === plName(r.name));
+    if (!twin) { out.push(r); continue; }
+    const have = new Set(twin.songIds);
+    const songIds = [...twin.songIds, ...r.songIds.filter(id => !have.has(id))];
+    const joined: Playlist = { ...twin, songIds };
+    if (!twin.coverPhoto && r.coverPhoto) joined.coverPhoto = r.coverPhoto;
+    out[out.indexOf(twin)] = joined;
+  }
+  return out;
+}
+
 export async function importBackup(
   data: BackupData,
   pathRemap: Map<string, string> | undefined,
@@ -533,20 +599,21 @@ export async function importBackup(
   removedSongs: Song[];
   cutTracks:    Song[];
 }> {
-  const remap = (p: string) => pathRemap?.get(p) ?? p;
+  const remapPath = (p: string) => pathRemap?.get(p) ?? p;
+  // A cut keeps its "__cut__..." when its file moves (backupPick.remapKey).
+  const remap = (key: string) => remapKey(key, remapPath);
   // Version 1 backups hold everything but settings.
   const parts: BackupParts = data.parts ?? { playlists: true, covers: true, details: true, bin: true, settings: false };
 
   const fromBackup: Playlist[] = (data.playlists ?? []).map(pl => ({
     id:         pl.id,
     name:       pl.name,
-    songIds:    pl.songs.map(s => remap(s.path)),
+    songIds:    [...new Set(pl.songs.map(s => remap(songKey(s))))],
     createdAt:  pl.createdAt,
     coverPhoto: pl.coverPhoto,
   }));
-  const incoming = new Set(fromBackup.map(p => p.id));
   const playlists: Playlist[] = !parts.playlists ? current.playlists
-    : options.mergePlaylists ? [...current.playlists.filter(p => !incoming.has(p.id)), ...fromBackup]
+    : options.mergePlaylists ? joinPlaylists(current.playlists, fromBackup)
     : fromBackup;
 
   // Song details are merged per song: what the backup says wins, and a song
@@ -574,26 +641,38 @@ export async function importBackup(
       }))
     : current.removedSongs;
 
-  const cutTracks: Song[] = parts.details
-    ? (data.cutTracks ?? []).map(s => ({
-        id:        remap(s.path),
-        title:     s.title,
-        artist:    s.artist,
-        uri:       remap(s.path),
-        dateAdded: Date.now(),
-        isCut:     true as const,
-        cutFrom:   s.cutFrom,
-        cutTo:     s.cutTo,
-      }))
-    : current.cutTracks;
+  // The backup's cuts are added to the ones here. They used to take the place
+  // of all of them, so any restore emptied the list of cuts this phone had,
+  // and each cut came back under its whole song's id, pushing that song out.
+  const restoredCuts: Song[] = parts.details
+    ? (data.cutTracks ?? []).map(s => {
+        const key = songKey(s);
+        const id = key.includes("__cut__") ? remap(key) : makeCutId(remapPath(s.path), s.cutFrom ?? 0, s.cutTo ?? 0);
+        return {
+          id,
+          title:     s.title,
+          artist:    s.artist,
+          uri:       remapPath(s.path),
+          dateAdded: Date.now(),
+          isCut:     true as const,
+          cutFrom:   s.cutFrom,
+          cutTo:     s.cutTo,
+        };
+      })
+    : [];
+  const restoredIds = new Set(restoredCuts.map(s => s.id));
+  const cutTracks: Song[] = [...restoredCuts, ...current.cutTracks.filter(s => !restoredIds.has(s.id))];
 
-  await Promise.all([
+  const [, metaSaved] = await Promise.all([
     savePlaylists(playlists),
     saveMetaNow(metaOut),
     saveRemovedTracksToStorage(removedSongs),
     saveCutTracksToStorage(cutTracks),
   ]);
-  if (data.settings) await restoreSettings(data.settings);
+  // Not "Restored" when the names and covers did not stick: they would be
+  // back for a moment and gone at the next start.
+  if (!metaSaved) throw new Error("details not saved");
+  if (data.settings && parts.settings !== false) await restoreSettings(data.settings);
 
   return { playlists, meta: metaOut, removedSongs, cutTracks };
 }
