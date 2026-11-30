@@ -71,18 +71,21 @@ public class MainActivity extends BridgeActivity {
             View icon = p.getIconView();
             WebView web = bridge != null ? bridge.getWebView() : null;
             if (pageIsReady && markSize > 0 && web != null && icon.getWidth() > 0) {
-                // The mark is half as wide as its drawing (splash_mark.xml),
-                // and on the page it is as wide as its box.
+                // The mark's share of its drawing (splash_mark.xml); on the
+                // page it is as wide as its box. They are the same size, give
+                // or take. A phone that draws the splash in another way is
+                // not resized: that would be a jump of its own.
                 float d = getResources().getDisplayMetrics().density;
-                float scale = markSize * d / (icon.getWidth() * 0.5f);
+                float scale = markSize * d / (icon.getWidth() * 0.36111f);
+                if (scale < 0.9f || scale > 1.1f) scale = 1f;
                 int[] a = new int[2], b = new int[2];
                 icon.getLocationInWindow(a);
                 web.getLocationInWindow(b);
                 float dx = b[0] + markX * d - (a[0] + icon.getWidth() / 2f);
                 float dy = b[1] + markY * d - (a[1] + icon.getHeight() / 2f);
-                icon.animate().translationXBy(dx).translationYBy(dy).scaleX(scale).scaleY(scale).setDuration(180)
+                icon.animate().translationXBy(dx).translationYBy(dy).scaleX(scale).scaleY(scale).setDuration(120)
                         .setInterpolator(new android.view.animation.DecelerateInterpolator());
-                wait = 170;
+                wait = 100;
             }
         } catch (Throwable ignored) {
             // Some phones give no icon here: it fades where it is.

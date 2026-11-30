@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, type ReactNode, type MutableRefObject } from "react";
 import { BackButton, PAGE_IN, PageInStyle } from "./FullPage";
 import { Browser } from "@capacitor/browser";
-import { makeSH, pageGround, type T } from "../themes";
+import { TAB_MS, TAB_MOTION, makeSH, pageGround, type T } from "../themes";
 import { IC } from "./Icons";
 import { Logo } from "./Logo";
 import { Switch } from "./Switch";
@@ -191,15 +191,6 @@ export function SettingsSheet({
   const [sub, setSub] = useState<null | "language" | "about" | "widget">(null);
   // About's own pages (Questions, licences), held here so back can close them.
   const [aboutSub, setAboutSub] = useState<null | "faq" | "licences">(null);
-  useEffect(() => {
-    if (!backRef) return;
-    backRef.current = () => {
-      if (aboutSub) { setAboutSub(null); return true; }
-      if (sub) { setSub(null); return true; }
-      return false;
-    };
-    return () => { backRef.current = null; };
-  }, [backRef, sub, aboutSub]);
   const widget = useWidget();
 
   // Live remaining-time label for an active fixed-clock timer.
@@ -214,26 +205,92 @@ export function SettingsSheet({
   // Drag the handle / header downward to close, in addition to the ✕ button
   // and tapping the dimmed backdrop. The sheet follows the finger and commits
   // to closing once dragged past a threshold; otherwise it springs back.
-  const [dragY, setDragY] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const dragStartY = useRef<number | null>(null);
-  const CLOSE_THRESHOLD = 90;
+  // It comes up and goes down the way the full player does (Caelan, 30 Nov):
+  // the same time and curve, the dim with it, and from where a finger let it
+  // go. It was there and gone at once. Not on a TV, where it is a panel.
+  const [shown,   setShown]   = useState(false);
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The first frame is drawn off the bottom, then it moves.
+    let b = 0;
+    const a = requestAnimationFrame(() => { b = requestAnimationFrame(() => setShown(true)); });
+    return () => { cancelAnimationFrame(a); cancelAnimationFrame(b); };
+  }, []);
+  const closeTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  const close = () => {
+    if (tv) { onClose(); return; }
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    closeTimer.current = window.setTimeout(onClose, TAB_MS + 40); // just after, never mid-way
+  };
 
+  // Followed on the element itself, not through a render for every touch.
+  const [dragging, setDragging] = useState(false);
+  const pull = useRef<{ y: number; base: number; at: number; trail: { y: number; t: number }[] } | null>(null);
+  const pullRaf = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(pullRaf.current), []);
+  const placePull = () => {
+    pullRaf.current = 0;
+    const el = sheetRef.current, p = pull.current;
+    if (!el || !p) return;
+    el.style.transform = `translateY(${p.at}px)`;
+    if (scrimRef.current) scrimRef.current.style.opacity = String(Math.max(0, 1 - p.at / Math.max(1, el.offsetHeight)));
+  };
   const onDragStart = (e: React.TouchEvent) => {
-    dragStartY.current = e.touches[0].clientY;
+    if (tv || closingRef.current) return;
+    const el = sheetRef.current;
+    // It can be on its way up still: from where it is.
+    const base = el ? Math.max(0, new DOMMatrixReadOnly(getComputedStyle(el).transform).m42) : 0;
+    pull.current = { y: e.touches[0].clientY, base, at: base, trail: [] };
+    if (el) el.style.transition = "none";
+    if (scrimRef.current) scrimRef.current.style.transition = "none";
+    placePull();
     setDragging(true);
   };
   const onDragMove = (e: React.TouchEvent) => {
-    if (dragStartY.current === null) return;
-    const dy = e.touches[0].clientY - dragStartY.current;
-    setDragY(Math.max(0, dy));
+    const p = pull.current;
+    if (!p) return;
+    const y = e.touches[0].clientY;
+    p.trail.push({ y, t: e.timeStamp });
+    while (p.trail.length > 2 && e.timeStamp - p.trail[0].t > 100) p.trail.shift();
+    p.at = Math.max(0, p.base + y - p.y);
+    if (!pullRaf.current) pullRaf.current = requestAnimationFrame(placePull);
   };
   const onDragEnd = () => {
-    if (dragY > CLOSE_THRESHOLD) { onClose(); return; }
-    dragStartY.current = null;
+    const p = pull.current;
+    if (!p) return;
+    cancelAnimationFrame(pullRaf.current);
+    placePull();
+    pull.current = null;
     setDragging(false);
-    setDragY(0);
+    const el = sheetRef.current;
+    if (el) el.style.transition = `transform ${TAB_MOTION}`;
+    if (scrimRef.current) scrimRef.current.style.transition = `opacity ${TAB_MS}ms linear`;
+    const first = p.trail[0], last = p.trail[p.trail.length - 1];
+    const speed = first && last && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
+    if ((p.at > 90 && speed > -0.35) || (p.at > 16 && speed > 0.35)) { close(); return; }
+    // Back up, by hand too: to React it never left its place.
+    if (el) el.style.transform = "translateY(0px)";
+    if (scrimRef.current) scrimRef.current.style.opacity = "1";
   };
+  const closeNow = useRef(close);
+  useEffect(() => { closeNow.current = close; });
+  const down = !shown || closing;
+  useEffect(() => {
+    if (!backRef) return;
+    backRef.current = () => {
+      if (aboutSub) { setAboutSub(null); return true; }
+      if (sub) { setSub(null); return true; }
+      closeNow.current();
+      return true;
+    };
+    return () => { backRef.current = null; };
+  }, [backRef, sub, aboutSub]);
 
   const sleepActive = sleepUntil != null || sleepEndOfTrack;
   const remainingMs = sleepUntil != null ? Math.max(0, sleepUntil - now) : 0;
@@ -270,15 +327,26 @@ export function SettingsSheet({
   return (
     // Everything opened from here opens on top of it, and closing that comes
     // back here, the same way the questions and language sheets always did.
-    <div className={tv ? "tv-panel-veil" : undefined} style={tv ? { visibility: hidden ? "hidden" : undefined } : { ...sh.overlay, visibility: hidden ? "hidden" : undefined }} onClick={onClose}>
+    <div className={tv ? "tv-panel-veil" : undefined} style={tv ? { visibility: hidden ? "hidden" : undefined } : { ...sh.overlay, background: "transparent", visibility: hidden ? "hidden" : undefined }} onClick={close}>
+      {!tv && (
+        <>
+          <style>{`@media (prefers-reduced-motion: reduce) { .set-move { transition: none !important; } }`}</style>
+          <div ref={scrimRef} aria-hidden="true" className="set-move" style={{
+            position: "absolute", inset: 0, background: T.overlayBg, opacity: down ? 0 : 1,
+            transition: dragging ? "none" : `opacity ${TAB_MS}ms linear`,
+          }} />
+        </>
+      )}
       <div
+        ref={sheetRef}
+        className={tv ? undefined : "set-move"}
         style={tv ? {
           ...sh.sheet, paddingBottom: 0, width: "38.54vw", height: "100%", borderRadius: 20,
           display: "flex", flexDirection: "column", position: "relative", boxShadow: "0 20px 60px rgba(0,0,0,.45)",
         } : {
           ...sh.sheet, paddingBottom: 0, maxHeight: "75vh", display: "flex", flexDirection: "column", position: "relative",
-          transform: dragY ? `translateY(${dragY}px)` : undefined,
-          transition: dragging ? "none" : "transform 0.25s ease",
+          transform: down ? "translateY(100%)" : "translateY(0px)",
+          transition: dragging ? "none" : `transform ${TAB_MOTION}`,
         }}
         onClick={e => e.stopPropagation()}
       >
@@ -288,12 +356,12 @@ export function SettingsSheet({
           onTouchMove={onDragMove}
           onTouchEnd={onDragEnd}
           onTouchCancel={onDragEnd}
-          style={{ flexShrink: 0 }}
+          style={{ flexShrink: 0, touchAction: "none" }}
         >
           {!tv && <div style={{ ...sh.handle }} />}
           <div style={{ ...sh.hdr }}>
             <span style={{ fontSize: 16, fontWeight: "700", color: T.text }}>{t("Settings")}</span>
-            <button onClick={onClose} style={sh.xBtn} aria-label={t("Close")}><IC.Close /></button>
+            <button onClick={close} style={sh.xBtn} aria-label={t("Close")}><IC.Close /></button>
           </div>
         </div>
 

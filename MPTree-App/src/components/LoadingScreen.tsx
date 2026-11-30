@@ -10,13 +10,11 @@ import { Logo } from "./Logo";
 // so there is never a flash of an empty/incomplete song list. Once
 // `visible` flips to false it fades out and then unmounts itself.
 //
-// Visual concept: the mark alone on the app's ground, breathing slowly, the
-// name under it. Strictly monochrome, per the brand system in
+// Visual concept: the mark alone on the app's ground, still, the name under it. Strictly monochrome, per the brand system in
 // Branding/README.md: black and white carry the identity, and colour is
 // reserved for functional state.
 //
-// On the way out you fly through the mark: it draws back for a moment, then
-// grows towards you around the open triangle inside the M, and that opening
+// On the way out you fly through the mark: it grows towards you around the open triangle inside the M, and that opening
 // becomes the screen while the ground fades and the app is there. Scaled,
 // never turned: the brand does not let the mark rotate.
 //
@@ -55,6 +53,8 @@ const FADE_MS = 640;
  *  a fraction of the mark's box (the incircle of that opening). */
 const FLY_ORIGIN = "16.7% 41.6%";
 const MIN_VISIBLE_MS = 1200;
+/** The mark's size, the same as on Android's splash (splash_mark.xml). */
+const LOGO = 104;
 
 export function LoadingScreen({
   theme,
@@ -137,29 +137,26 @@ export function LoadingScreen({
         animation: faded ? `mplGround ${FADE_MS}ms linear both` : "none",
       }} />
       <style>{`
-        @keyframes mplBreathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.045); } }
         @keyframes mplFly {
-          0%   { transform: scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
-          22%  { transform: scale(0.9); opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); }
+          0%   { transform: scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); }
           94%  { transform: scale(70); opacity: 1; }
           100% { transform: scale(70); opacity: 0; }
         }
         @keyframes mplGround { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
         @keyframes mplWordsOut { to { opacity: 0; } }
         @media (prefers-reduced-motion: reduce) {
-          .mpl-anim { animation: none !important; }
           .mpl-fly { animation: mplGround ${FADE_MS}ms linear both !important; }
         }
       `}</style>
 
-      {/* Mark, breathing very slowly, and flown through on the way out. */}
+      {/* The mark stands still at one size until it is flown through: it grew
+          and drew back before, right after Android's splash had shown it in
+          yet another size (Caelan, 30 Nov). */}
       <div ref={markRef} className={faded ? "mpl-fly" : undefined} style={{
         position: "relative", transformOrigin: FLY_ORIGIN,
         animation: faded ? `mplFly ${FADE_MS}ms both` : "none",
       }}>
-        <div className="mpl-anim" style={{ animation: "mplBreathe 3.2s ease-in-out infinite" }}>
-          <Logo size={104} color={TH.text} />
-        </div>
+        <Logo size={LOGO} color={TH.text} />
       </div>
 
       {/* Wordmark. Monochrome: the mark carries the identity, not a colour.

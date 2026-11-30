@@ -258,23 +258,6 @@ export function notNowAdDay(): "hour" | "off" {
   return "off";
 }
 
-/** A day of Pro as a gift (the Halloween treat): 24 hours from now, or 24 on
- *  top of a day that is still running. Nothing for someone who has Pro for
- *  good. Says which it was and when the day now ends. */
-export function giveDay(): { kind: "day" | "added"; until: number } | null {
-  if (owned || fromAccount) return null;
-  const now = Date.now();
-  if (adDay.state === "live" && now < adDay.until && now >= adDay.from) {
-    const until = adDay.until + DAY;
-    storeDay({ from: adDay.from, until });
-    runDay(adDay.from, until);
-    return { kind: "added", until };
-  }
-  storeDay({ from: now, until: now + DAY });
-  runDay(now, now + DAY);
-  return { kind: "day", until: now + DAY };
-}
-
 function endDay() {
   clearTimeout(dayTimer);
   if (adDay.state === "off") return;

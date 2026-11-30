@@ -41,7 +41,6 @@ import { ProSheet, type ProFrom } from "./components/ProSheet";
 import { ListenCard } from "./components/ListenCard";
 import { useListenCard, loadListen, setListening, closeListenCard } from "./listen";
 import { AdDayPrompt, type AdDayStage } from "./components/AdDayPrompt";
-import { HalloweenScare, HalloweenSheet } from "./components/HalloweenScare";
 import { LookSheet, CutTrackSheet, EQSheet, preloadSheets, lookReady, loadLookSheet } from "./lazySheets";
 import { NextUpPanel } from "./components/NextUpPanel";
 import { groundFlowers, cardFlowers, cornerFlowers, logoFlower, toneOf, AVIELA_PINK, type Tone } from "./flowers";
@@ -59,8 +58,7 @@ import { findSuspects } from "./cleanup";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
 import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
-import { usePro, loadPro, useAdDay, notNowAdDay, watchAdForPro, adFailText, adOkText, giveDay } from "./pro";
-import { halloweenDue, markHalloweenDone } from "./halloween";
+import { usePro, loadPro, useAdDay, notNowAdDay, watchAdForPro, adFailText, adOkText } from "./pro";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { isMissingArtist, extractDominantColor, indexById }  from "./utils";
 import { planPlayNext, mergePins } from "./queue";
@@ -1000,15 +998,6 @@ export default function App() {
     return false;
   };
 
-  // Halloween: in the Halloween days the first tap on Settings scares, and
-  // then "Happy Halloween" brings a treat (halloween.ts, pro.ts giveDay).
-  // After "Thanks", Settings opens, since that is what was tapped.
-  const [halloween, setHalloween] = useState<null | "scare" | { treat: ReturnType<typeof giveDay> }>(null);
-  const openSettings = async () => {
-    if (await halloweenDue()) { markHalloweenDone(); setHalloween("scare"); return; }
-    setSettingsOpen(true);
-  };
-  const closeHalloween = () => { setHalloween(null); setSettingsOpen(true); };
   const [accountOpen, setAccountOpen] = useState(false);
   const [lookOpen,    setLookOpen]    = useState(false);
   // Personalize shows the app behind it, changing as you choose. Discover is
@@ -3604,7 +3593,7 @@ export default function App() {
 
   // Not over the splash, the welcome or the tour, and out of the way while the
   // Pro page it opens with "Buy Pro" is up.
-  const showAdPrompt = adStage !== null && !proOpen && !isInitializing && !welcome && !showOnboarding && !halloween;
+  const showAdPrompt = adStage !== null && !proOpen && !isInitializing && !welcome && !showOnboarding;
 
   // ── Android hardware / gesture Back ───────────────────────────────────────
   // Without a handler, Back closes the whole app from anywhere, even with a
@@ -3628,7 +3617,6 @@ export default function App() {
         return;
       }
       if (showOnboarding)      { finishOnboarding(); return; }
-      if (halloween)           { if (halloween !== "scare") closeHalloween(); return; }
       if (proOpen)             { setProOpen(false); return; }
       if (showAdPrompt)        { adNotNow(); return; }
       if (accountOpen)         { if (!accountBackRef.current?.()) setAccountOpen(false); return; }
@@ -4330,7 +4318,7 @@ export default function App() {
           })()}
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-            <button data-tour="settings" onClick={() => { void openSettings(); }} style={{ background: "transparent", border: "none", color: CT.muted, cursor: "pointer", padding: 8, display: "flex", alignItems: "center", borderRadius: 8 }}>
+            <button data-tour="settings" onClick={() => setSettingsOpen(true)} style={{ background: "transparent", border: "none", color: CT.muted, cursor: "pointer", padding: 8, display: "flex", alignItems: "center", borderRadius: 8 }}>
               <IC.Settings />
             </button>
           </div>
@@ -5404,14 +5392,6 @@ export default function App() {
             onOpenLook={() => { setProOpen(false); openLook(); }}
             from={proFrom}
             T={TH} />
-        )}
-        {halloween === "scare" && (
-          <HalloweenScare
-            onBoo={() => { hapticImpact("heavy"); setTimeout(() => hapticImpact("heavy"), 140); }}
-            onDone={() => setHalloween({ treat: giveDay() })} />
-        )}
-        {halloween && halloween !== "scare" && (
-          <HalloweenSheet treat={halloween.treat} onClose={closeHalloween} T={TH} />
         )}
         {showAdPrompt && adStage !== null && (
           <AdDayPrompt stage={adStage} onWatch={adWatch} onBought={() => { setProOffNote(false); showToast(t("Pro unlocked. Thank you!")); }} onToast={showToast} onNotNow={adNotNow} T={TH} />

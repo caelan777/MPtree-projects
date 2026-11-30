@@ -5,13 +5,17 @@
     GENERATED from src/components/Logo.tsx, which is itself generated from
     Branding/source/mptree-mark.svg. Do not hand-edit the path: change the
     master, regenerate Logo.tsx, then regenerate this.
+
+    Android draws this 288dp wide. The scale makes the mark 104dp, as on the
+    page (LoadingScreen.tsx, LOGO): it was 144dp, and snapped smaller when the
+    page took over.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="240dp"
     android:height="240dp"
     android:viewportWidth="240"
     android:viewportHeight="240">
-    <group android:translateX="60" android:translateY="60" android:scaleX="0.12" android:scaleY="0.12">
+    <group android:translateX="76.667" android:translateY="76.667" android:scaleX="0.086667" android:scaleY="0.086667">
         <path
             android:fillColor="#FFFFFF"
             android:fillType="evenOdd"

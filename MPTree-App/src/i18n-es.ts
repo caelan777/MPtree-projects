@@ -690,13 +690,6 @@ export const ES: Record<string, string> = {
   "Buy Pro": "Comprar Pro",
   "Not now": "Ahora no",
   "Loading the ad…": "Cargando el anuncio…",
-  // Halloween (HalloweenScare).
-  "Happy Halloween": "Feliz Halloween",
-  "Sorry for the scare. You have Pro already, so this one is just to say thank you.": "Perdona el susto. Ya tienes Pro, así que esto es solo para darte las gracias.",
-  "A treat to make up for the scare: 24 hours of Pro, no ad needed.": "Un premio para compensar el susto: 24 horas de Pro, sin anuncio.",
-  "A treat to make up for the scare: 24 more hours of Pro.": "Un premio para compensar el susto: 24 horas más de Pro.",
-  "Pro runs until": "Pro dura hasta",
-  "Thanks": "Gracias",
   // Playlists: making one where Reorder was.
   "+ New playlist": "+ Nueva lista",
   "Tap \"+ New playlist\" to make your first one": "Toca \"+ Nueva lista\" para crear la primera",

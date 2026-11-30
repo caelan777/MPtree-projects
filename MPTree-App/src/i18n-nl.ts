@@ -690,13 +690,6 @@ export const NL: Record<string, string> = {
   "Buy Pro": "Koop Pro",
   "Not now": "Niet nu",
   "Loading the ad…": "Advertentie laden…",
-  // Halloween (HalloweenScare).
-  "Happy Halloween": "Fijne Halloween",
-  "Sorry for the scare. You have Pro already, so this one is just to say thank you.": "Sorry voor de schrik. Je hebt Pro al, dus deze is gewoon om je te bedanken.",
-  "A treat to make up for the scare: 24 hours of Pro, no ad needed.": "Iets lekkers om de schrik goed te maken: 24 uur Pro, zonder advertentie.",
-  "A treat to make up for the scare: 24 more hours of Pro.": "Iets lekkers om de schrik goed te maken: 24 uur Pro erbij.",
-  "Pro runs until": "Pro loopt tot",
-  "Thanks": "Bedankt",
   // Playlists: making one where Reorder was.
   "+ New playlist": "+ Nieuwe playlist",
   "Tap \"+ New playlist\" to make your first one": "Tik op \"+ Nieuwe playlist\" om je eerste te maken",
