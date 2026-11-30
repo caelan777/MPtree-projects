@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect, memo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, memo } from "react";
 import { viewW, COLUMN_QUERY } from "../utils";
 import { TAB_MS, TAB_MOTION, type T } from "../themes";
 import { t, tn } from "../i18n";
@@ -328,7 +328,24 @@ export function PlayerExpandSheet({
   // direction once, after the first few pixels, and then follows the finger.
   const [closeDragY, setCloseDragY] = useState(0);
   const [closeSnap, setCloseSnap]   = useState(false);
-  const drag = useRef<{ y: number; x: number; t: number; mode: null | "close" | "up" | "back" | "none"; on: "player" | "page"; inList: boolean } | null>(null);
+  // While the player is pulled down it is moved here, straight on the element.
+  // It went through state, so the whole player was drawn again for every
+  // touch, and the first moments of a pull stuttered (Caelan, 30 Nov).
+  const [pulling, setPulling] = useState(false);
+  const pullY   = useRef(0);
+  const pullRaf = useRef(0);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const placePull = () => {
+    pullRaf.current = 0;
+    const el = sheetRef.current;
+    if (el) el.style.transform = `translateY(${pullY.current}px)`;
+    if (scrimRef.current) scrimRef.current.style.opacity = String(Math.max(0, 1 - pullY.current / (vh() * 0.7)));
+    onCloseDrag?.(pullY.current);
+  };
+  useEffect(() => () => cancelAnimationFrame(pullRaf.current), []);
+  /** `base`: where the sheet stood when it was grabbed (it can be on its way
+   *  up). `trail`: the last moments of the finger, for how fast it let go. */
+  const drag = useRef<{ y: number; x: number; t: number; mode: null | "close" | "up" | "back" | "none"; on: "player" | "page"; inList: boolean; base: number; trail: { y: number; t: number }[] } | null>(null);
   const playerRef = useRef<HTMLDivElement>(null);
   const vh = () => window.innerHeight || 800;
 
@@ -337,16 +354,18 @@ export function PlayerExpandSheet({
     const el = e.target as HTMLElement;
     // The timeline, the lyrics and a row's handle have drags of their own.
     if (el.closest("input, [data-own-drag]")) { drag.current = null; return; }
-    drag.current = { y: e.touches[0].clientY, x: e.touches[0].clientX, t: Date.now(), mode: null, on, inList: !!el.closest("[data-up-list]") };
+    drag.current = { y: e.touches[0].clientY, x: e.touches[0].clientX, t: Date.now(), mode: null, on, inList: !!el.closest("[data-up-list]"), base: 0, trail: [] };
     setCloseSnap(false);
   };
-  const dragMove = (e: React.TouchEvent) => {
+  const dragMove = (e: TouchEvent) => {
     const d = drag.current;
     if (!d || dragIdx !== null) return;
+    d.trail.push({ y: e.touches[0].clientY, t: e.timeStamp });
+    while (d.trail.length > 2 && e.timeStamp - d.trail[0].t > 100) d.trail.shift();
     const dy = e.touches[0].clientY - d.y;
     const dx = e.touches[0].clientX - d.x;
     if (d.mode === null) {
-      if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+      if (Math.abs(dy) < 4 && Math.abs(dx) < 4) return;
       if (Math.abs(dx) > Math.abs(dy)) { d.mode = "none"; return; }
       if (d.on === "page") {
         // The handle and the title pull the page down wherever the list is;
@@ -359,20 +378,65 @@ export function PlayerExpandSheet({
         const atBottom = !p || p.scrollTop + p.clientHeight >= p.scrollHeight - 2;
         d.mode = dy > 0 && atTop ? "close" : dy < 0 && atBottom ? "up" : "none";
       }
+      if (d.mode !== "none") {
+        // From where the finger is now: what it moved to show its direction
+        // is not jumped to all at once.
+        d.y = e.touches[0].clientY;
+        if (d.mode === "close") {
+          const m = sheetRef.current ? new DOMMatrixReadOnly(getComputedStyle(sheetRef.current).transform) : null;
+          d.base = Math.max(0, m?.m42 ?? 0);
+          pullY.current = d.base;
+          if (sheetRef.current) sheetRef.current.style.transition = "none";
+          if (scrimRef.current) scrimRef.current.style.transition = "none";
+          placePull();
+          setPulling(true);
+        }
+      }
     }
-    if (d.mode === "close") { setCloseDragY(Math.max(0, dy)); onCloseDrag?.(Math.max(0, dy)); }
-    else if (d.mode === "up") setUpPull(Math.max(0, -dy));
-    else if (d.mode === "back") setUpPull(Math.max(0, dy));
+    if (d.mode === "none") return;
+    // Ours: otherwise the browser takes the touch for scrolling, which ended
+    // the pull after a moment (a cancel) and left the player where it was.
+    if (e.cancelable) e.preventDefault();
+    const by = e.touches[0].clientY - d.y;
+    if (d.mode === "close") {
+      pullY.current = Math.max(0, d.base + by);
+      if (!pullRaf.current) pullRaf.current = requestAnimationFrame(placePull);
+    }
+    else if (d.mode === "up") setUpPull(Math.max(0, -by));
+    else if (d.mode === "back") setUpPull(Math.max(0, by));
   };
+  // Not through React: its touchmove is passive, and cannot keep a touch from
+  // becoming a scroll.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const moveNow = useRef(dragMove);
+  useEffect(() => { moveNow.current = dragMove; });
+  useEffect(() => {
+    const on = (e: TouchEvent) => moveNow.current(e);
+    const els = [playerRef.current, pageRef.current].filter((x): x is HTMLDivElement => !!x);
+    for (const el of els) el.addEventListener("touchmove", on, { passive: false });
+    return () => { for (const el of els) el.removeEventListener("touchmove", on); };
+  }, []);
   const dragEnd = () => {
     const d = drag.current;
     drag.current = null;
     if (!d || !d.mode || d.mode === "none") return;
     // A quick flick counts as much as a long drag.
-    const moved = d.mode === "close" ? closeDragY : upPull;
-    const flick = moved > 24 && moved / Math.max(1, Date.now() - d.t) > 0.35;
+    // Its speed as it let go, not over the whole pull: a short pause before
+    // the flick used to make it not count.
+    const moved = d.mode === "close" ? pullY.current : upPull;
+    const first = d.trail[0], last = d.trail[d.trail.length - 1];
+    const speed = first && last && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
+    const away = d.mode === "up" ? -speed : speed;
+    const flick = moved > 16 && away > 0.35;
     if (d.mode === "close") {
-      if (closeDragY > vh() * 0.12 || flick) {
+      cancelAnimationFrame(pullRaf.current);
+      placePull();
+      setPulling(false);
+      const motion = card ? `clip-path ${TAB_MOTION}, transform ${TAB_MOTION}` : `transform ${TAB_MOTION}`;
+      if (sheetRef.current) sheetRef.current.style.transition = motion;
+      if (scrimRef.current) scrimRef.current.style.transition = `opacity ${TAB_MS}ms linear`;
+      // Pulled back up at the end: it stays open, however far it was.
+      if ((pullY.current > vh() * 0.12 && away > -0.35) || flick) {
         if (closingRef.current) return;
         closingRef.current = true;
         onCloseStart?.();
@@ -389,6 +453,9 @@ export function PlayerExpandSheet({
       } else {
         setCloseSnap(true);
         setCloseDragY(0);            // snap back up
+        // By hand too: to React it never left its place.
+        if (sheetRef.current) sheetRef.current.style.transform = "translateY(0px)";
+        if (scrimRef.current) scrimRef.current.style.opacity = "1";
         onCloseDrag?.(0);
         setTimeout(() => setCloseSnap(false), TAB_MS + 20);
       }
@@ -431,17 +498,18 @@ export function PlayerExpandSheet({
   };
 
   const isDraggingOpen  = dragProgress !== null && !dragSettling;
-  const isDraggingClose = drag.current?.mode === "close";
+  const isDraggingClose = pulling;
   // Live transform: opening drag positions by progress; closing drag by pixels.
   const sheetTransform =
     dragProgress !== null ? `translateY(${Math.round((1 - dragProgress) * 100)}%)` :
+    pulling ? `translateY(${pullY.current}px)` :
     (closeDragY > 0 || closeSnap) ? `translateY(${Math.round(closeDragY)}px)` : undefined;
   // The dim over the list. Only the dim fades: the player itself never does
   // (Caelan, 21 Nov: the mini player IS the big one, solid all the way).
   const scrimOpacity =
     dragProgress !== null ? dragProgress
     : closing ? 0
-    : closeDragY > 0 ? Math.max(0, 1 - closeDragY / (vh() * 0.7))
+    : pulling || closeDragY > 0 ? Math.max(0, 1 - (pulling ? pullY.current : closeDragY) / (vh() * 0.7))
     : card && !armed ? 0
     : 1;
   // Where the "Next up" page stands: off the bottom when closed, pulled up by
@@ -556,7 +624,7 @@ export function PlayerExpandSheet({
       style={{ position: "fixed", inset: 0, zIndex: 400 }}
       onClick={() => { if (upOpen) closeUpNext(); else animatedClose(); }}
     >
-      <div aria-hidden="true"
+      <div aria-hidden="true" ref={scrimRef}
         className={fromRect || closing || dragProgress !== null || skipEnter ? "pes-scrim" : "pes-scrim pes-overlay-in"}
         style={{
           position: "absolute", inset: 0, background: T.overlayBg, opacity: scrimOpacity,
@@ -608,7 +676,7 @@ export function PlayerExpandSheet({
               ? "inset(0px 0px 0px 0px round 20px 20px 0px 0px)"
               : `inset(0px ${Math.round(card.r * (1 - grow))}px ${Math.round((card.b + card.t) * (1 - grow))}px ${Math.round(card.l * (1 - grow))}px round ${Math.round(22 - 2 * grow)}px)`,
           } : fromRect && !(skipEnter && dragProgress === null) ? { clipPath: "inset(100% 0px 0px 0px)" } : null),
-          transform: card && !(closeDragY > 0 || closeSnap) ? `translateY(${Math.round(card.t * (1 - grow))}px)` : sheetTransform,
+          transform: card && !(pulling || closeDragY > 0 || closeSnap) ? `translateY(${Math.round(card.t * (1 - grow))}px)` : sheetTransform,
           // The card itself is drawn at once; only from there on does it move.
           transition: isDraggingOpen || isDraggingClose || (card && !armed && dragProgress === null) ? "none"
             // Closing is opening backwards, both as quick as a tab switch
@@ -632,7 +700,6 @@ export function PlayerExpandSheet({
         <div
           ref={playerRef}
           onTouchStart={dragStart("player")}
-          onTouchMove={dragMove}
           onTouchEnd={dragEnd}
           onTouchCancel={dragEnd}
           style={{
@@ -837,8 +904,8 @@ export function PlayerExpandSheet({
               as the player and comes up over it, not over the whole screen. */}
         <div
           onClick={e => e.stopPropagation()}
+          ref={pageRef}
           onTouchStart={dragStart("page")}
-          onTouchMove={dragMove}
           onTouchEnd={dragEnd}
           onTouchCancel={dragEnd}
           aria-hidden={!upOpen}

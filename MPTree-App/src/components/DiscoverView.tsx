@@ -225,11 +225,17 @@ function DiscoverViewInner({
   // Also a song whose file, by the name a download gets, is in Songs: after
   // a restore or on a new phone the list of downloads is not there.
   const isSaved = (id: string, track?: FreeTrack) =>
-    dl[id] === "done" || (!!saved[id] && (!libraryNames || libraryNames.has(baseName(saved[id]))))
+    (dl[id] === "done" && (!libraryNames || !saved[id])) || (!!saved[id] && (!libraryNames || libraryNames.has(baseName(saved[id]))))
     || (!!track && !!libraryNames && libraryNames.has(saveName(track)));
   /** The file names this song can have here: where it was saved, and the
    *  name a download gets. */
-  const namesOf = (track: FreeTrack) => [...new Set([saved[track.id] ? baseName(saved[track.id]) : "", saveName(track)].filter(Boolean))];
+  const namesOf = (track: FreeTrack) => {
+    // Where it was saved, when that file is known: the other name can be
+    // another song's, and bringing this one back then brought back that one.
+    const own = saved[track.id] ? baseName(saved[track.id]) : "";
+    if (own && libraryNames?.has(own)) return [own];
+    return [...new Set([own, saveName(track)].filter(Boolean))];
+  };
   /** Where a song is: in Songs, in the bin, or not here. */
   const placeOf = (track: FreeTrack): "songs" | "bin" | null => {
     if (!isSaved(track.id, track)) return null;
@@ -335,9 +341,12 @@ function DiscoverViewInner({
   // only changes at the next render, and wrote into the same file.
   const inFlight = useRef(new Set<string>());
   /** The button: download it; in the bin, bring it back; downloaded, play it. */
+  const broughtBack = useRef<{ id: string; at: number } | null>(null);
   const tapSaved = (track: FreeTrack, from: HTMLElement | null) => {
     const place = placeOf(track);
-    if (place === "bin") { onUnbin?.(namesOf(track), track.title); return; }
+    // Brought back a moment ago: the second tap of two is not "play it".
+    if (broughtBack.current?.id === track.id && Date.now() - broughtBack.current.at < 600) return;
+    if (place === "bin") { broughtBack.current = { id: track.id, at: Date.now() }; onUnbin?.(namesOf(track), track.title); return; }
     if (place === "songs") { stopPreview(); onPlaySaved?.(namesOf(track)); return; }
     void download(track, from);
   };

@@ -9,6 +9,13 @@
     <meta name="theme-color" content="#000000" />
     <meta name="description" content="An offline, on-device music player. Nothing streams, nothing uploads." />
     <title>MPTree</title>
+    <!-- The ground of last time, before anything is drawn (src/startLook.ts). -->
+    <script>
+      try {
+        var s = JSON.parse(localStorage.getItem("mptree_start"));
+        if (s && /^#[0-9a-f]{6}$/i.test(s.bg)) document.documentElement.style.setProperty("--mp-ground", s.bg);
+      } catch (e) { /* black, as the first time */ }
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -444,6 +444,21 @@ export function merge(base: LibDoc | null, local: LocalDoc, remote: LibDoc | nul
   return out;
 }
 
+/** What was done on this phone while a round was on its way, put on top of
+ *  what that round made of the account. `merged` is in the account by then,
+ *  with the phone as it was when the round began (`before`); `now` is the
+ *  phone at its end. Without this the next round had the older base: a song
+ *  taken out of the bin during a round was as in the base again, the account
+ *  had it in the bin (this phone's own word from a moment ago), and that read
+ *  as another phone's newer choice. So it went back into the bin, and one put
+ *  in the bin came back out (Caelan, 30 Nov). */
+export function rebase(merged: LibDoc, before: LocalDoc, now: LocalDoc, stamp = Date.now()): LibDoc {
+  const speaks = new Set(now.speaks);
+  // A cut deleted meanwhile: this phone does say that it is gone.
+  for (const k of before.speaks) if (k.includes(CUT)) speaks.add(k);
+  return { ...merge(before.doc, { ...now, speaks }, merged, { stamp }), covers: merged.covers };
+}
+
 // ── The account, back onto this phone ─────────────────────────────────────────
 
 export type ApplyInput = LocalInput & {

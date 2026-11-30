@@ -40,6 +40,10 @@ interface LoadingScreenProps {
   label?: string;
   /** Minimum time (ms) the screen stays fully visible once shown. */
   minVisibleMs?: number;
+  /** The first frame is drawn, with the mark there: Android's splash may go. */
+  onReady?: (mark: { x: number; y: number; size: number }) => void;
+  /** The colours are the right ones, so onReady may be said. */
+  ready?: boolean;
   /** Fired once the screen has fully faded out and unmounted. Used by App to
    *  defer the music scan (and its Android permission dialog) until the
    *  splash is completely gone. */
@@ -59,7 +63,17 @@ export function LoadingScreen({
   label = t("Loading your music…"),
   minVisibleMs = MIN_VISIBLE_MS,
   onHidden,
+  onReady,
+  ready = true,
 }: LoadingScreenProps) {
+  const markRef = useRef<HTMLDivElement>(null);
+  const saidReady = useRef(false);
+  useEffect(() => {
+    if (!ready || saidReady.current) return;
+    saidReady.current = true;
+    const r = markRef.current?.getBoundingClientRect();
+    if (r) onReady?.({ x: r.left + r.width / 2, y: r.top + r.height / 2, size: r.width });
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mounted, setMounted] = useState(visible);
   const [faded, setFaded] = useState(!visible);
   // Everything except the mark waits a beat, so the very first painted frame
@@ -139,7 +153,7 @@ export function LoadingScreen({
       `}</style>
 
       {/* Mark, breathing very slowly, and flown through on the way out. */}
-      <div className={faded ? "mpl-fly" : undefined} style={{
+      <div ref={markRef} className={faded ? "mpl-fly" : undefined} style={{
         position: "relative", transformOrigin: FLY_ORIGIN,
         animation: faded ? `mplFly ${FADE_MS}ms both` : "none",
       }}>
@@ -148,9 +162,11 @@ export function LoadingScreen({
         </div>
       </div>
 
-      {/* Wordmark. Monochrome: the mark carries the identity, not a colour. */}
+      {/* Wordmark. Monochrome: the mark carries the identity, not a colour.
+          Out of the flow, so the mark is in the middle of the screen, where
+          Android's splash has it. */}
       <div role="status" aria-label={label} style={{
-        position: "relative", marginTop: 22, fontSize: 22, fontWeight: 800, letterSpacing: "-0.01em", color: TH.text,
+        position: "absolute", top: "calc(50% + 74px)", left: 0, right: 0, textAlign: "center", fontSize: 22, fontWeight: 800, letterSpacing: "-0.01em", color: TH.text,
         opacity: settled ? 1 : 0, transition: "opacity 0.35s ease",
         animation: faded ? "mplWordsOut 0.15s ease both" : "none",
       }}>

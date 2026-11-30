@@ -7,7 +7,8 @@ import { saveCutTracksToStorage } from "../storage";
 export interface MultiSelectDeps {
   displayList:     Song[];
   songs:           Song[];
-  removedSongs:    Song[];
+  /** The bin as it is at this moment. */
+  binNow:          () => Song[];
   meta:            Record<string, SongMeta>;
   currentSong:     Song | null;
   queue:           Song[];
@@ -20,7 +21,7 @@ export interface MultiSelectDeps {
   onSetPlayMode:   (mode: PlayMode) => void;
   onShowToast:     (msg: string, action?: { label: string; onClick: () => void }) => void;
   onRestoreSongs:  (songs: Song[]) => void;
-  onRescan:        (removedList?: Song[]) => Promise<Song[]>;
+  onRescan:        () => Promise<Song[]>;
 }
 
 export interface MultiSelectReturn {
@@ -47,7 +48,7 @@ setRemoveMultiConfirm: Dispatch<SetStateAction<boolean>>;
 export function useMultiSelect({
   displayList,
   songs,
-  removedSongs,
+  binNow,
   currentSong,
   onSongsChange,
   onRemovedChange,
@@ -90,7 +91,7 @@ export function useMultiSelect({
   const multiRemove = useCallback(() => {
     const toRemove = songs.filter(s => selected.has(s.id));
     const wasPlayingRemoved = currentSong && selected.has(currentSong.id);
-    const updated = [...toRemove, ...removedSongs];
+    const updated = [...toRemove, ...binNow().filter(s => !selected.has(s.id))];
     onRemovedChange(updated);
     onSongsChange(prev => {
       const next = prev.filter(s => !selected.has(s.id));
@@ -114,9 +115,9 @@ export function useMultiSelect({
     });
     setRemoveMultiConfirm(false);
     exitSelectMode();
-    onRescan(updated);
+    onRescan();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, songs, removedSongs, currentSong, displayList, onRemovedChange, onSongsChange, onPlaySong, onSetCurrent, onSetPlaying, onShowToast, onRestoreSongs, onRescan, exitSelectMode]);
+  }, [selected, songs, binNow, currentSong, displayList, onRemovedChange, onSongsChange, onPlaySong, onSetCurrent, onSetPlaying, onShowToast, onRestoreSongs, onRescan, exitSelectMode]);
 
   return {
     selected,

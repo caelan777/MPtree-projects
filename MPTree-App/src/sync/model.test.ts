@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Song, Playlist, SongMeta } from "../types";
-import { buildLocal, merge, apply, missingFrom, toKey, songSig, markDeleted, markRestored, deletedBy, PENDING, noteOrphaned, type LibDoc } from "./model";
+import { buildLocal, merge, rebase, apply, missingFrom, toKey, songSig, markDeleted, markRestored, deletedBy, PENDING, noteOrphaned, type LibDoc } from "./model";
 
 // Two phones with the same two songs at different paths, and a third song
 // only phone A has.
@@ -31,6 +31,61 @@ function round(p: Phone, prefix: string, base: LibDoc | null, remote: LibDoc | n
   const next: Phone = { songs: out.songs, removed: out.removed, meta: out.meta, playlists: out.playlists, settings: { ...p.settings, ...(out.settings ?? {}) } };
   return { merged, next, out };
 }
+
+describe("a change made while a round is on its way", () => {
+  /** A round during which the person goes from `start` to `end`, then one more. */
+  const twoRounds = (start: Phone, end: Phone, base: LibDoc, remote: LibDoc) => {
+    const before = buildLocal({ ...start, fpOf, base });
+    const merged = merge(base, before, remote);
+    const now = buildLocal({ ...end, fpOf, base });
+    const out = apply(rebase(merged, buildLocal({ ...start, fpOf, base }), now), { ...end, fpOf, pathOf: pathOn("/a/"), coverOf: () => undefined });
+    const shown: Phone = { songs: out.songs, removed: out.removed, meta: out.meta, playlists: out.playlists, settings: end.settings };
+    return { shown, second: round(shown, "/a/", merged, merged) };
+  };
+  const bin = (p: Phone, ...ids: string[]): Phone => ({
+    ...p,
+    songs: [...p.songs, ...p.removed].filter(s => !ids.includes(s.id)),
+    removed: [...p.songs, ...p.removed].filter(s => ids.includes(s.id)),
+  });
+  const ids = (l: Song[]) => l.map(s => s.id).sort();
+  const start0 = round(phoneA(), "/a/", null, null);
+
+  it("a song brought back stays out of the bin", () => {
+    // In the bin when the round began, not yet in the account, and back by its end.
+    const r = twoRounds(bin(phoneA(), "/a/one.mp3"), phoneA(), start0.merged, start0.merged);
+    expect(r.shown.removed).toEqual([]);
+    expect(r.second.next.removed).toEqual([]);
+    expect(r.second.merged.songs.fp1?.bin).toBeUndefined();
+  });
+
+  it("a song put in the bin again does not come back", () => {
+    const binned = round(bin(phoneA(), "/a/one.mp3", "/a/two.mp3"), "/a/", start0.merged, start0.merged).merged;
+    const r = twoRounds(bin(phoneA(), "/a/two.mp3"), bin(phoneA(), "/a/one.mp3", "/a/two.mp3"), binned, binned);
+    expect(ids(r.shown.removed)).toEqual(["/a/one.mp3", "/a/two.mp3"]);
+    expect(ids(r.second.next.removed)).toEqual(["/a/one.mp3", "/a/two.mp3"]);
+  });
+
+  it("only the song that was brought back comes back", () => {
+    const binned = round(bin(phoneA(), "/a/one.mp3", "/a/two.mp3"), "/a/", start0.merged, start0.merged).merged;
+    const r = twoRounds(bin(phoneA(), "/a/one.mp3", "/a/two.mp3"), bin(phoneA(), "/a/two.mp3"), binned, binned);
+    expect(ids(r.second.next.removed)).toEqual(["/a/two.mp3"]);
+  });
+
+  it("what another phone did in the meantime comes in too", () => {
+    const other = round({ ...phoneB(), meta: { "/b/Music/two.mp3": { customName: "Two" } } }, "/b/Music/", start0.merged, start0.merged).merged;
+    const r = twoRounds(phoneA(), bin(phoneA(), "/a/one.mp3"), start0.merged, other);
+    expect(ids(r.shown.removed)).toEqual(["/a/one.mp3"]);
+    expect(r.shown.meta["/a/two.mp3"]?.customName).toBe("Two");
+    expect(r.second.merged.songs.fp1?.bin).toBe(true);
+    expect(r.second.merged.songs.fp2?.customName).toBe("Two");
+  });
+
+  it("plays counted meanwhile are counted once", () => {
+    const played = (n: number): Phone => ({ ...phoneA(), meta: { "/a/one.mp3": { playCount: n } } });
+    const r = twoRounds(played(3), played(4), start0.merged, start0.merged);
+    expect(r.second.merged.songs.fp1?.playCount).toBe(4);
+  });
+});
 
 describe("keys", () => {
   it("names songs and cut tracks by fingerprint", () => {

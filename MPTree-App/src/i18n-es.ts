@@ -6,6 +6,7 @@
 
 export const ES: Record<string, string> = {
   "No email app found. Write to caelanverycool@gmail.com": "No se encontró ninguna app de correo. Escribe a caelanverycool@gmail.com",
+  "Your phone could not play these songs: {why}": "Tu teléfono no pudo reproducir estas canciones: {why}",
   "Scan failed: ": "Error al buscar: ",
   "Sleep timer: playback paused": "Temporizador: reproducción en pausa",
   "Sleep timer off": "Temporizador desactivado",

@@ -87,6 +87,12 @@ public class AudioPlayerPlugin extends Plugin {
                 notifyListeners("trackComplete", data);
             });
 
+            playerService.setOnBadSongsListener(why -> {
+                JSObject data = new JSObject();
+                data.put("why", why);
+                notifyListeners("playError", data);
+            });
+
             // Best-effort live sync for pause/resume/prepare-failure while
             // the WebView is alive. JS should treat this as a hint to
             // refresh via getCurrentSong()/getCurrentPosition(), not as
@@ -137,6 +143,7 @@ public class AudioPlayerPlugin extends Plugin {
         if (playerService != null) {
             playerService.setOnCompletionListener(null);
             playerService.setOnStateChangeListener(null);
+            playerService.setOnBadSongsListener(null);
         }
         if (bound) {
             getContext().unbindService(connection);

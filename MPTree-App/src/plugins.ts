@@ -63,6 +63,8 @@ export type AudioPlayerPlugin = {
   getCurrentSong(): Promise<{ path: string; isPlaying: boolean }>;
   seekTo(options: { milliseconds: number }): Promise<void>;
   addListener(event: "trackComplete", handler: () => void): Promise<{ remove(): void }>;
+  /** Song after song would not play, so it stopped: what went wrong. */
+  addListener(event: "playError", handler: (data: { why: string }) => void): Promise<{ remove(): void }>;
   addListener(event: "stateChange", handler: (data: { isPlaying: boolean; path: string; index?: number }) => void): Promise<{ remove(): void }>;
   setQueue(options: { tracks: { path: string; title: string; artist: string; isCut?: boolean; cutFrom?: number; cutTo?: number }[]; currentIndex: number }): Promise<void>;
   /** The queue the service plays. shuffledAll: it made it itself (the TV
@@ -98,6 +100,11 @@ export type SystemPlugin = {
   /** Android's navigation bar: light (dark buttons) or dark, and its colour.
    *  `ground`: the page's background, for the window and the WebView behind it. */
   setNavBar(options: { light: boolean; color?: string; ground?: string }): Promise<void>;
+  /** The page is drawn: Android's own splash may go, its mark moving onto the
+   *  page's (its middle and size, in CSS pixels). */
+  startReady(options: { x: number; y: number; size: number }): Promise<void>;
+  /** What the next start looks like, before the page is there. */
+  setStart(options: { dark: boolean; ground: string }): Promise<void>;
   /** Up to three colours of the home screen's wallpaper ("#rrggbb"), as
    *  Android gives them to any app; empty when it gives none. */
   wallpaperColors(): Promise<{ colors: string[] }>;
@@ -218,6 +225,8 @@ export type SyncPlugin = {
 const SystemWeb: SystemPlugin = {
   prepareShare:  async ({ path }) => ({ path }),
   setNavBar:     async () => {},
+  startReady:    async () => {},
+  setStart:      async () => {},
   // A phone with a blue evening wallpaper, so the Icons page looks as it will.
   wallpaperColors: async () => ({ colors: ["#24395a", "#4f6f8f", "#d9b48f"] }),
   shareFiles:    async () => { throw new Error("unavailable"); },

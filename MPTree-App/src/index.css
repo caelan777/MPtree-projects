@@ -8,7 +8,7 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: #000;
+  background: var(--mp-ground, #000);
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

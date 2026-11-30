@@ -122,6 +122,10 @@ final class AudioEngine {
         final Source src;
         final Ring ring;
         boolean opened, eos, failed, dead, started, announced;
+        /** It came on after the song before it, not by play(): for onStart. */
+        boolean byItself;
+        /** The decoder gave some sound of it. */
+        boolean gaveSound;
         String error;
         /** The file's position (frames) of the first frame after a seek or the start. */
         long baseFrame;
@@ -489,11 +493,11 @@ final class AudioEngine {
             cur = next;
             next = null;
             drop(old);
-            if (!cur.announced) {
-                cur.announced = true;
-                final Item it = cur.item;
-                post(() -> listener.onStart(it, true));
-            }
+            // Said to start by the mixer, once there is sound of it. It used to
+            // be said here, before it was opened: a queue where nothing plays
+            // then "started" every song, which cleared the count of failures,
+            // and went round and round (a review, 23 Nov).
+            cur.byItself = true;
             askNext();
         } else if (next != null) {
             // The next one could not be opened: reported, and asked again (the
@@ -617,7 +621,8 @@ final class AudioEngine {
             if (!c.announced) {
                 c.announced = true;
                 final Item it = c.item;
-                post(() -> listener.onStart(it, false));
+                final boolean self = c.byItself;
+                post(() -> listener.onStart(it, self));
             }
             maybeStartFade();
             if (fading && !fadeExact && c.eos) {
@@ -766,8 +771,15 @@ final class AudioEngine {
                 synchronized (lock) {
                     if (d.dead || d.gen != gen) continue;          // a seek came meanwhile
                     if (got < 0) {
+                        // From its very start to its end without any sound: it
+                        // cannot be played, which is not the same as ended.
+                        if (!d.gaveSound && d.baseFrame == msToFrames(d.item.fromMs)) {
+                            d.failed = true;
+                            d.error = "no sound came out of it";
+                        }
                         d.eos = true;
                     } else if (got > 0) {
+                        d.gaveSound = true;
                         int fit = Math.min(got, d.ring.free());
                         // A cut ends at its end marker, whatever the file does after it.
                         if (d.item.toMs > 0) {

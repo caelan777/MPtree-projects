@@ -50,4 +50,14 @@
         <item name="android:navigationBarColor">@android:color/black</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <!-- The same for someone whose MPTree is light: SystemPlugin.setStart asks
+         for it (Android 12 and newer), so a light app no longer starts black. -->
+    <style name="AppTheme.NoActionBarLaunch.Light" parent="AppTheme.NoActionBarLaunch">
+        <item name="windowSplashScreenBackground">@android:color/white</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark_dark</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:background">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

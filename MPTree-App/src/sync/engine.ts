@@ -9,7 +9,7 @@ import { findSuspects } from "../cleanup";
 import type { Song, SongMeta, Playlist } from "../types";
 import { openDrive, isDriveFull, type Drive, type DriveFile } from "./drive";
 import {
-  buildLocal, merge, apply, missingFrom, coverRefs, coverHash, same, fileOf, songSig, sigsOf, isCopy, namesOf, nameSize,
+  buildLocal, merge, rebase, apply, missingFrom, coverRefs, coverHash, same, fileOf, songSig, sigsOf, isCopy, namesOf, nameSize,
   markDeleted, markRestored, deletedBy, noteOrphaned,
   type LibDoc, type Applied, type Inventory,
 } from "./model";
@@ -910,7 +910,10 @@ async function libraryCycle(): Promise<void> {
 
     // ── The library ──
     const settings = await collectShared();
-    const local = buildLocal({ ...lib, settings, fpOf: p => fpByPath.get(p), base: base?.doc ?? null });
+    const asBuilt = (l: typeof lib) => buildLocal({ ...l, settings, fpOf: p => fpByPath.get(p), base: base?.doc ?? null });
+    const local = asBuilt(lib);
+    // What this round takes along; what is added while it runs waits for the next.
+    const took = { del: { ...pending.del }, restore: [...pending.restore], claim: { ...(pending.claim ?? {}) } };
     keepUnseenCovers(local, base);
     const fresh = new Set<string>();
     if (base) { const had = new Set(base.keys); for (const k of local.speaks) if (!had.has(k)) fresh.add(k); }
@@ -974,15 +977,18 @@ async function libraryCycle(): Promise<void> {
     if (!remote || !same(merged, remote)) await writeFile(LIB, merged);
     set({ lastSaved: Date.now(), problem: null });
 
-    // Put the account's version in place, unless the person changed something
-    // meanwhile: then keep the old base and try again, so neither side is lost.
+    // Put the account's version in place, with what the person changed
+    // meanwhile on top of it. Their change goes up with the next round.
     const now = host.snapshot();
     const untouched = now.songs === lib.songs && now.removed === lib.removed && now.meta === lib.meta && now.playlists === lib.playlists;
-    if (untouched) {
-      const out = apply(merged, {
-        ...lib, settings,
+    {
+      // Nothing may be waited for between the snapshot and host.apply.
+      const meanwhile = untouched ? null : asBuilt(now);
+      const target = meanwhile ? rebase(merged, asBuilt(lib), meanwhile) : merged;
+      const out = apply(target, {
+        ...now, settings,
         fpOf: p => fpByPath.get(p), pathOf: fp => pathByFp.get(fp),
-        coverOf: h => local.covers.get(h) ?? accountCovers?.[h],
+        coverOf: h => local.covers.get(h) ?? accountCovers?.[h] ?? meanwhile?.covers.get(h),
       });
       if (out.changed.songs || out.changed.removed || out.changed.meta || out.changed.playlists) await host.apply(out);
       if (out.settings) { await restoreShared(out.settings); await host.settings(); }
@@ -991,15 +997,21 @@ async function libraryCycle(): Promise<void> {
         files: Object.fromEntries(Object.keys(shared).map(fp => [fp, pathByFp.get(fp) ?? ""])),
         noPic: [...refs].filter(h => !local.covers.has(h) && !accountCovers?.[h]),
       } satisfies Base);
-      // Claims for files not read yet stay for the next round, for a week.
+      // Claims for files not read yet stay for the next round, for a week; so
+      // does anything asked for while this round was on its way.
       const claim = Object.fromEntries(Object.entries(pending.claim ?? {})
-        .filter(([p, at]) => !fpByPath.has(p) && Date.now() - at < 7 * 24 * 3600_000));
-      pending = { del: {}, restore: [], claim };
+        .filter(([p, at]) => (!fpByPath.has(p) || took.claim[p] !== at) && Date.now() - at < 7 * 24 * 3600_000));
+      const del = Object.fromEntries(Object.entries(pending.del).filter(([fp, at]) => took.del[fp] !== at));
+      pending = { del, restore: pending.restore.filter(fp => !took.restore.includes(fp)), claim };
       await savePending();
-      dirtySince = 0;
-      await Preferences.remove({ key: KEY_DIRTY }).catch(() => {});
-    } else {
-      again = true;
+      if (untouched) {
+        dirtySince = 0;
+        await Preferences.remove({ key: KEY_DIRTY }).catch(() => {});
+      } else {
+        dirtySince = Date.now();
+        await writeJson(KEY_DIRTY, dirtySince);
+        again = true;
+      }
     }
     doc = merged;
     await sendInventory();

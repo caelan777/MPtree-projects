@@ -73,8 +73,12 @@ public class MusicPlayerService extends Service {
     private TrackSink   trackSink;
     private android.os.PowerManager.WakeLock wakeLock;
     /** A file that could not be played: what comes next skips it. */
-    private String badPath = null;
+    private final java.util.HashSet<String> badPaths = new java.util.HashSet<>();
     private int    badInARow = 0;
+    /** This many in a row and it stops, and says so: a whole library that
+     *  does not play is not gone through song by song. */
+    private static final int BAD_STOP = 5;
+    private String badWhy = null;
 
 
     private MediaSession    mediaSession;
@@ -369,6 +373,26 @@ public class MusicPlayerService extends Service {
         completionListener = l;
     }
 
+    /** Songs that do not play: told to the app, with what went wrong. */
+    public interface OnBadSongsListener {
+        void onBadSongs(String why);
+    }
+    private OnBadSongsListener badSongsListener;
+    public void setOnBadSongsListener(OnBadSongsListener l) {
+        badSongsListener = l;
+    }
+    private void reportBad() {
+        String why = badWhy == null ? "" : badWhy;
+        clearBad();
+        try { if (badSongsListener != null) badSongsListener.onBadSongs(why); }
+        catch (Exception ignored) { }
+    }
+    private void clearBad() {
+        badInARow = 0;
+        badPaths.clear();
+        badWhy = null;
+    }
+
     public interface OnStateChangeListener {
         void onStateChange();
     }
@@ -446,8 +470,7 @@ public class MusicPlayerService extends Service {
 
     private final AudioEngine.Listener engineListener = new AudioEngine.Listener() {
         @Override public void onStart(AudioEngine.Item it, boolean byItself) {
-            badInARow = 0;
-            badPath = null;
+            clearBad();
             if (byItself) {
                 // The song before it ended, faded into this one or not: this
                 // one is the song now, as if it had been tapped.
@@ -487,19 +510,24 @@ public class MusicPlayerService extends Service {
             persistNowPlaying();
             notifyStateChange();
             if (completionListener != null) completionListener.onTrackComplete();
+            // Ended because what was left does not play: say that too.
+            if (badInARow > 0) reportBad();
         }
 
         @Override public void onError(AudioEngine.Item it, String why) {
             android.util.Log.w("MPTree", "cannot play " + it.path + ": " + why);
-            badPath = it.path;
-            // Every song failing (a card taken out): stop instead of trying forever.
-            if (++badInARow >= Math.max(3, nativeQueue.size())) {
+            badPaths.add(it.path);
+            badWhy = why;
+            // Song after song failing (a card taken out): stop instead of trying forever.
+            if (++badInARow >= BAD_STOP) {
                 engine.pause();
+                isPreparing = false;
                 isPlaying = false;
                 keepAwake(false);
                 updatePlaybackState(PlaybackState.STATE_PAUSED);
                 showNotification();
                 notifyStateChange();
+                reportBad();
             }
         }
 
@@ -521,7 +549,7 @@ public class MusicPlayerService extends Service {
         if (at < 0) at = nativeQueueIndex;
         for (int step = 1; step <= n; step++) {
             Track t = nativeQueue.get(((at + step) % n + n) % n);
-            if (badPath == null || !badPath.equals(t.path)) return t;
+            if (!badPaths.contains(t.path)) return t;
         }
         return null;
     }
@@ -999,6 +1027,8 @@ public class MusicPlayerService extends Service {
                 && nativeQueue.get(nativeQueueIndex).path.equals(path) ? nativeQueue.get(nativeQueueIndex) : null;
 
         ++playToken;
+        // Picked by hand: a new try, also for a song that failed before.
+        clearBad();
         requestAudioFocus();
         isPreparing = true;
         isPlaying   = true;

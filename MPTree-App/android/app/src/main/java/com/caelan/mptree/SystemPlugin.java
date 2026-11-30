@@ -515,6 +515,36 @@ public class SystemPlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** The page is drawn: Android's splash may go (MainActivity). */
+    @PluginMethod
+    public void startReady(PluginCall call) {
+        float x = call.getFloat("x", 0f), y = call.getFloat("y", 0f), size = call.getFloat("size", 0f);
+        getActivity().runOnUiThread(() -> {
+            if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).pageReady(x, y, size);
+            call.resolve();
+        });
+    }
+
+    static final String START = "mptree_start";
+
+    /** What the next start looks like before the page is there: the ground of
+     *  the window, and on Android 12 and newer a light or a dark splash. */
+    @PluginMethod
+    public void setStart(PluginCall call) {
+        boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", true));
+        try {
+            int ground = Color.parseColor(call.getString("ground", "#000000"));
+            getContext().getSharedPreferences(START, Context.MODE_PRIVATE).edit().putInt("ground", ground).apply();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getActivity().getSplashScreen().setSplashScreenTheme(dark ? R.style.AppTheme_NoActionBarLaunch : R.style.AppTheme_NoActionBarLaunch_Light);
+            }
+        } catch (Exception ignored) { }
+        call.resolve();
+    }
+
+    /** What is behind the page now, for MainActivity to put back. */
+    static Integer groundNow = null;
+
     @PluginMethod
     public void setNavBar(PluginCall call) {
         boolean light = Boolean.TRUE.equals(call.getBoolean("light", false));
@@ -533,6 +563,7 @@ public class SystemPlugin extends Plugin {
                 if (ground != null) {
                     try {
                         int g = Color.parseColor(ground);
+                        groundNow = g;
                         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(g));
                         if (getBridge() != null && getBridge().getWebView() != null) getBridge().getWebView().setBackgroundColor(g);
                     } catch (IllegalArgumentException ignored) { }

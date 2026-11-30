@@ -55,10 +55,102 @@ final class CodecSource implements AudioEngine.Source {
         this.toUs = item.toMs > 0 ? item.toMs * 1000 : -1;
     }
 
+    /** Opens the file by its path; when that does not work, as an open file,
+     *  and then by Android's own address for it. Some phones refuse one way
+     *  and allow another. The error is the first one's. */
+    private MediaExtractor openFile() throws Exception {
+        Exception first = null;
+        for (int way = 0; way < 3; way++) {
+            MediaExtractor e = new MediaExtractor();
+            boolean ok = false;
+            try {
+                if (path.startsWith("content://")) {
+                    if (way > 0) continue;
+                    e.setDataSource(ctx, Uri.parse(path), null);
+                } else if (way == 0) {
+                    e.setDataSource(path);
+                } else if (way == 1) {
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(path)) { e.setDataSource(in.getFD()); }
+                } else {
+                    Uri u = mediaUri();
+                    if (u == null) continue;
+                    e.setDataSource(ctx, u, null);
+                }
+                ok = e.getTrackCount() > 0;
+                if (ok) return e;
+            } catch (Exception x) {
+                if (first == null) first = x;
+            } finally {
+                if (!ok) e.release();
+            }
+        }
+        throw first != null ? first : new IOException("no sound in this file");
+    }
+
+    private Uri mediaUri() {
+        if (ctx == null) return null;
+        Uri all = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        try (android.database.Cursor c = ctx.getContentResolver().query(all,
+                new String[]{ android.provider.MediaStore.Audio.Media._ID },
+                android.provider.MediaStore.Audio.Media.DATA + " = ?", new String[]{ path }, null)) {
+            return c != null && c.moveToFirst() ? android.content.ContentUris.withAppendedId(all, c.getLong(0)) : null;
+        } catch (Exception e) { return null; }
+    }
+
+    // Android's own choice of decoder first. When it does not start, or stops
+    // before any sound, the phone's other decoders for the same format.
+    private MediaFormat format;
+    private String mimeType;
+    private final java.util.ArrayDeque<String> otherDecoders = new java.util.ArrayDeque<>();
+    private long startUs;
+    private boolean gaveSound, sought;
+
+    private void listDecoders() {
+        try {
+            String own = codec != null ? codec.getName() : null;
+            for (android.media.MediaCodecInfo ci : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (ci.isEncoder() || ci.getName().equals(own)) continue;
+                for (String ty : ci.getSupportedTypes()) {
+                    if (ty.equalsIgnoreCase(mimeType)) { otherDecoders.add(ci.getName()); break; }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void startDecoder(String name) throws Exception {
+        codec = name == null ? MediaCodec.createDecoderByType(mimeType) : MediaCodec.createByCodecName(name);
+        codec.configure(format, null, null, 0);
+        codec.start();
+    }
+
+    private void dropCodec() {
+        try { if (codec != null) codec.release(); } catch (Exception ignored) {}
+        codec = null;
+    }
+
+    /** The next decoder that starts, from the song's start again. */
+    private boolean anotherDecoder() {
+        while (!otherDecoders.isEmpty()) {
+            String name = otherDecoders.poll();
+            dropCodec();
+            try {
+                startDecoder(name);
+                inEos = false;
+                outEos = false;
+                pendLen = 0;
+                rs.reset();
+                if (startUs > 0) seekExtractor(startUs);
+                else ex.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                android.util.Log.w("MPTree", "another decoder for " + path + ": " + name);
+                return true;
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
     @Override public void open(long fromUs) throws Exception {
-        ex = new MediaExtractor();
-        if (path.startsWith("content://")) ex.setDataSource(ctx, Uri.parse(path), null);
-        else ex.setDataSource(path);
+        ex = openFile();
+        startUs = fromUs;
         MediaFormat fmt = null;
         String mime = null;
         for (int i = 0; i < ex.getTrackCount(); i++) {
@@ -72,15 +164,34 @@ final class CodecSource implements AudioEngine.Source {
         if (fmt.containsKey(MediaFormat.KEY_DURATION)) durUs = fmt.getLong(MediaFormat.KEY_DURATION);
         if (fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) enc = fmt.getInteger(MediaFormat.KEY_PCM_ENCODING);
         if ("audio/opus".equals(mime)) preRollUs = 80_000;
-        codec = MediaCodec.createDecoderByType(mime);
-        codec.configure(fmt, null, null, 0);
-        codec.start();
+        format = fmt;
+        mimeType = mime;
+        try {
+            startDecoder(null);
+            listDecoders();
+        } catch (Exception e) {
+            listDecoders();
+            if (!anotherDecoder()) throw e;
+        }
         if (fromUs > 0) seekExtractor(fromUs);
     }
 
     @Override public long durationUs() { return durUs; }
 
     @Override public int read(float[] out, int maxFrames) throws Exception {
+        int n;
+        try {
+            n = readSome(out, maxFrames);
+        } catch (Exception e) {
+            if (!gaveSound && !sought && anotherDecoder()) return 0;
+            throw e;
+        }
+        if (n > 0) gaveSound = true;
+        else if (n < 0 && !gaveSound && !sought && anotherDecoder()) return 0;
+        return n;
+    }
+
+    private int readSome(float[] out, int maxFrames) throws Exception {
         if (pendLen > 0) return drain(out, maxFrames);
         if (outEos) return -1;
         feed();
@@ -134,6 +245,7 @@ final class CodecSource implements AudioEngine.Source {
     }
 
     @Override public void seek(long us) throws Exception {
+        sought = true;
         codec.flush();
         seekExtractor(us);
         inEos = false;

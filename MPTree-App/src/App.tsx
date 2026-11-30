@@ -36,6 +36,7 @@ import { applyLang, isLang, t, tn, fmtBytes, type LangPref } from "./i18n";
 import { BinView } from "./components/BinView";
 import { MultiSelectBar, SelectCheck, SELECT_TOP_H, SELECT_BOTTOM_H } from "./components/MultiSelectBar";
 import { LoadingScreen } from "./components/LoadingScreen";
+import { readStart, saveStart } from "./startLook";
 import { ProSheet, type ProFrom } from "./components/ProSheet";
 import { ListenCard } from "./components/ListenCard";
 import { useListenCard, loadListen, setListening, closeListenCard } from "./listen";
@@ -216,12 +217,37 @@ export default function App() {
    *  then Android's own answer, which only ever turns it on. */
   const [isTv, setIsTv] = useState(isTvDevice);
   useEffect(() => { System.isTelevision().then(r => { if (r.tv) setIsTv(true); }).catch(() => {}); }, []);
-  const [songs,          setSongs]         = useState<Song[]>([]);
+  // The list and the bin. Their refs change at once, with the state and not
+  // after the next render: a scan, the account and a second tap all work from
+  // the refs, and from an old one they put a song back in the bin it had just
+  // left, or took it out of the list again (Caelan, 30 Nov).
+  const [songs,          setSongsState]    = useState<Song[]>([]);
+  const songsRef = useRef<Song[]>([]);
+  const setSongs = useCallback((to: Song[] | ((prev: Song[]) => Song[])) => {
+    const next = typeof to === "function" ? to(songsRef.current) : to;
+    songsRef.current = next;
+    setSongsState(next);
+  }, []);
+  // What came into the list or went from the phone while a scan was on its
+  // way: that scan had already looked, so its answer does not count for them.
+  const libTick  = useRef(0);
+  const cameIn   = useRef(new Map<string, number>());
+  const wentAway = useRef(new Map<string, number>());
+  const scanTurn = useRef(0);
+  const scanDone = useRef(0);
+  const noteCame = (ids: string[]) => { const n = ++libTick.current; for (const id of ids) { cameIn.current.set(id, n); wentAway.current.delete(id); } };
+  const noteGone = (ids: string[]) => { const n = ++libTick.current; for (const id of ids) { wentAway.current.set(id, n); cameIn.current.delete(id); } };
   // New music since MPTree was last open (NewMusicJob): when that was, for a
   // "3 new" under the search. 0 the first time, and once looked at.
   const [newSince, setNewSince] = useState(0);
   useEffect(() => { System.takeNewSongs().then(r => setNewSince(r.since || 0)).catch(() => {}); }, []);
-  const [removedSongs,   setRemovedSongs]  = useState<Song[]>([]);
+  const [removedSongs,   setRemovedState]  = useState<Song[]>([]);
+  const removedRef = useRef<Song[]>([]);
+  const setRemovedSongs = useCallback((to: Song[] | ((prev: Song[]) => Song[])) => {
+    const next = typeof to === "function" ? to(removedRef.current) : to;
+    removedRef.current = next;
+    setRemovedState(next);
+  }, []);
   const [meta,           setMeta]          = useState<Record<string, SongMeta>>({});
   const [queue,          setQueue]         = useState<Song[]>([]);
   const [currentSong,    setCurrent]       = useState<Song | null>(null);
@@ -254,8 +280,10 @@ export default function App() {
   };
   const [settingsOpen,   setSettingsOpen]  = useState(false);
   const [binOpen,        setBinOpen]       = useState(false);
-  const [theme,          setTheme]         = useState<Theme>("dark");
-  const themeNowRef = useRef<Theme>("dark");
+  /** What MPTree looked like last time (startLook.ts). */
+  const [startLook] = useState(readStart);
+  const [theme,          setTheme]         = useState<Theme>(startLook?.theme ?? "dark");
+  const themeNowRef = useRef<Theme>(startLook?.theme ?? "dark");
   useEffect(() => { themeNowRef.current = theme; }, [theme]);
   // The song whose "⋮" action sheet is open (null = closed). This replaced
   // `activeMenu`, which expanded the row inline on long-press.
@@ -884,7 +912,6 @@ export default function App() {
    *  started made the app stutter on every skip. A play count alone waits for
    *  the next real change, or for the app being left. */
   const statsMetaRef = useRef<Record<string, SongMeta> | null>(null);
-  const removedRef   = useRef<Song[]>([]);
   const pressTimer   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressStartX  = useRef(0);
   const pressStartY  = useRef<number>(0);
@@ -897,7 +924,7 @@ export default function App() {
   const eqBandLevelsRef = useRef<number[]>([]);
 
   // ── Theme ref ─────────────────────────────────────────────────────────────
-  const themeRef       = useRef<Theme>("dark");
+  const themeRef       = useRef<Theme>(startLook?.theme ?? "dark");
 
   // ── Player swipe-up ref ───────────────────────────────────────────────────
   const playerSwipeStartY = useRef<number | null>(null);
@@ -925,7 +952,6 @@ export default function App() {
   useEffect(() => { playModeRef.current = playMode; }, [playMode]);
   useEffect(() => { repeatOnRef.current = repeatOn; }, [repeatOn]);
   useEffect(() => { repeatAllRef.current = repeatAll; }, [repeatAll]);
-  useEffect(() => { removedRef.current = removedSongs; }, [removedSongs]);
   useEffect(() => { filterRef.current = filter; }, [filter]);
   useEffect(() => { currentTimeRef.current = currentTime; }, [currentTime]);
   // Song meta is the one thing worth writing lazily. It holds cover photos as
@@ -1050,7 +1076,14 @@ export default function App() {
   // One of MPTree's own (Lantern's light) goes before the photo when picked.
   const bgPreset = look.env === "custom" ? background.preset : null;
   const bgPhoto = look.env === "custom" && !bgPreset ? background.photo : undefined;
-  const statusBarColor = TH.bg;
+  // Until the theme and its shade are read: last time's, as the loading screen.
+  const statusBarColor = isInitializing && startLook ? startLook.bg : TH.bg;
+  useEffect(() => {
+    if (isInitializing) return;
+    saveStart({ theme, bg: TH.bg, text: TH.text, muted: TH.muted });
+    System.setStart({ dark: isDarkPalette(TH), ground: TH.bg }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInitializing, theme, TH.bg, TH.text, TH.muted]);
   useEffect(() => {
     const dark = theme === "dark";
     StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
@@ -1130,16 +1163,25 @@ export default function App() {
   }, [sessionNow]);
 
   // ── Scan ──────────────────────────────────────────────────────────────────
-  const scanMusic = useCallback(async (removedList?: Song[]): Promise<Song[]> => {
+  const scanMusic = useCallback(async (): Promise<Song[]> => {
+    const since = libTick.current;
+    const turn = ++scanTurn.current;
     try {
       const [r, persistedCuts] = await Promise.all([MusicScanner.scan(), loadCutTracks()]);
       setPermissionDenied(false);
       const scannedWithIds: Song[] = r.songs.map((s: Song) => ({ ...s, id: s.uri }));
-      const currentRemoved = removedList ?? removedRef.current;
-      const blocked = new Set(currentRemoved.map((s: Song) => s.id));
+      // A later scan was here first: what this one saw is older.
+      if (turn < scanDone.current) return songsRef.current;
+      scanDone.current = turn;
+      // The bin as it is now, not as it was when the scan began.
+      const blocked = new Set(removedRef.current.map((s: Song) => s.id));
+      for (const [id, n] of wentAway.current) if (n > since) blocked.add(id);
       const sorted = [...scannedWithIds].filter((s: Song) => !blocked.has(s.id)).sort((a: Song, b: Song) => (b.dateAdded || 0) - (a.dateAdded || 0));
       const cutIds = new Set(persistedCuts.filter((s: Song) => !blocked.has(s.id)).map((s: Song) => s.id));
-      const result = [...persistedCuts.filter((s: Song) => cutIds.has(s.id)), ...sorted];
+      const scannedResult = [...persistedCuts.filter((s: Song) => cutIds.has(s.id)), ...sorted];
+      const there = new Set(scannedResult.map(s => s.id));
+      const late = songsRef.current.filter(s => !there.has(s.id) && !blocked.has(s.id) && (cameIn.current.get(s.id) ?? 0) > since);
+      const result = late.length ? [...late, ...scannedResult] : scannedResult;
       // Every return to the app scans again. When nothing changed the list
       // stays the very same one, so coming back does not redraw every row
       // (and everything that is worked out from the songs) in the frames the
@@ -1239,7 +1281,6 @@ export default function App() {
     // so the loading screen can finish cleanly. Phase 2 (runLibraryScan)
     // does the actual music scan, which is what makes Android show its
     // media-access dialog; it fires once the loading screen is GONE.
-    let pendingBin: Song[] = [];
     let pendingSession: Awaited<ReturnType<typeof loadSession>> = {};
     let scanStarted = false;
 
@@ -1247,7 +1288,7 @@ export default function App() {
       if (scanStarted) return;
       scanStarted = true;
       try {
-        const scanned = await scanMusic(pendingBin);
+        const scanned = await scanMusic();
         const session = pendingSession;
         // Someone new: whether MPTree found any music, found none, or was not
         // let in. Counted once per install (counter.ts).
@@ -1281,7 +1322,6 @@ export default function App() {
         // What the MPTree account needs to know before the library is read.
         await prepareSync().catch(() => {});
         const storedBin = await loadRemovedTracks();
-        pendingBin = storedBin;
         setRemovedSongs(storedBin);
         const storedMeta = await loadMeta();
         metaRef.current = storedMeta; setMeta(storedMeta);
@@ -1749,6 +1789,7 @@ export default function App() {
   useEffect(() => {
     let listener: { remove(): void } | null = null;
     let stateListener: { remove(): void } | null = null;
+    let errorListener: { remove(): void } | null = null;
 
     // Queue exhausted natively → stop and reset transport. Never advances.
     AudioPlayer.addListener("trackComplete", () => {
@@ -1759,12 +1800,16 @@ export default function App() {
     }).then(l => { listener = l; });
 
     // Primary sync channel: adopt whatever native is actually playing.
+    AudioPlayer.addListener("playError", ({ why }) => {
+      showError(t("Your phone could not play these songs: {why}", { why: (why || "?").slice(0, 120) }));
+    }).then(l => { errorListener = l; });
+
     AudioPlayer.addListener("stateChange", ({ isPlaying: nip, path, index }) => {
       if (!path) { setPlaying(nip); return; }
       syncToNativePath(path, nip, index);
     }).then(l => { stateListener = l; });
 
-    return () => { listener?.remove(); stateListener?.remove(); };
+    return () => { listener?.remove(); stateListener?.remove(); errorListener?.remove(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncToNativePath]);
 
@@ -2608,7 +2653,7 @@ export default function App() {
       playlistsRef.current = pl; setPlaylists(pl);
       metaRef.current = m; setMeta(m);
       removedRef.current = rs; setRemovedSongs(rs);
-      if (placedPaths.length) await scanMusic(rs);
+      if (placedPaths.length) await scanMusic();
       // Put back on purpose: the account takes their names, covers and
       // likes from here, and takes them out of its bin (sync/engine.ts).
       void claimSongs([...new Set(placedPaths)]);
@@ -2662,8 +2707,6 @@ export default function App() {
   // in, so its first look at this phone is the whole library, not an empty one.
   const playlistsRef = useRef<Playlist[]>([]);
   useEffect(() => { playlistsRef.current = playlists; }, [playlists]);
-  const songsRef = useRef<Song[]>([]);
-  useEffect(() => { songsRef.current = songs; }, [songs]);
   useEffect(() => { adoptNativeShuffleRef.current = () => { void adoptNativeShuffle(songsRef.current); }; });
 
   // ── Opened by another app with a request ──────────────────────────────────
@@ -2763,10 +2806,20 @@ export default function App() {
   useEffect(() => { syncHostRef.current = {
     snapshot: () => ({ songs: songsRef.current, removed: removedRef.current, meta: metaRef.current, playlists: playlistsRef.current }),
     apply: async a => {
-      if (a.changed.songs) { songsRef.current = a.songs; setSongs(a.songs); await saveCutTracksToStorage(a.songs.filter(x => x.isCut)); }
-      if (a.changed.removed) { removedRef.current = a.removed; setRemovedSongs(a.removed); await saveRemovedTracksToStorage(a.removed); }
-      if (a.changed.meta) { metaRef.current = a.meta; setMeta(a.meta); await saveMetaNow(a.meta); }
-      if (a.changed.playlists) { playlistsRef.current = a.playlists; setPlaylists(a.playlists); await savePlaylists(a.playlists); }
+      // All of it at once, then written down. With a write in between, a tap
+      // made during it was undone by what came after.
+      if (a.changed.songs) {
+        const had = new Set(songsRef.current.map(x => x.id));
+        noteCame(a.songs.filter(x => !had.has(x.id)).map(x => x.id));
+        setSongs(a.songs);
+      }
+      if (a.changed.removed) setRemovedSongs(a.removed);
+      if (a.changed.meta) { metaRef.current = a.meta; setMeta(a.meta); }
+      if (a.changed.playlists) { playlistsRef.current = a.playlists; setPlaylists(a.playlists); }
+      if (a.changed.songs) await saveCutTracksToStorage(songsRef.current.filter(x => x.isCut));
+      if (a.changed.removed) await saveRemovedTracksToStorage(removedRef.current);
+      if (a.changed.meta) await saveMetaNow(metaRef.current);
+      if (a.changed.playlists) await savePlaylists(playlistsRef.current);
     },
     rescan: async () => { await scanMusic(); },
     // Songs whose files go: from the list, the bin and every playlist's view,
@@ -2780,9 +2833,12 @@ export default function App() {
       const nextRemoved = removedRef.current.filter(keep);
       const nextMeta = { ...metaRef.current };
       for (const id of Object.keys(nextMeta)) if (gone.has(id) || gone.has(id.split("__cut__")[0])) delete nextMeta[id];
-      songsRef.current = nextSongs; setSongs(nextSongs); await saveCutTracksToStorage(nextSongs.filter(x => x.isCut));
-      removedRef.current = nextRemoved; setRemovedSongs(nextRemoved); await saveRemovedTracksToStorage(nextRemoved);
-      metaRef.current = nextMeta; setMeta(nextMeta); await saveMetaNow(nextMeta);
+      noteGone([...gone]);
+      setSongs(nextSongs); setRemovedSongs(nextRemoved);
+      metaRef.current = nextMeta; setMeta(nextMeta);
+      await saveCutTracksToStorage(songsRef.current.filter(x => x.isCut));
+      await saveRemovedTracksToStorage(removedRef.current);
+      await saveMetaNow(metaRef.current);
       return gone.size;
     },
     settings: async () => {
@@ -2844,6 +2900,7 @@ export default function App() {
   // Defined before useMultiSelect so it can be passed in as onRestoreSongs.
   const restoreSongs = useCallback((toRestore: Song[]) => {
     const ids = new Set(toRestore.map(s => s.id));
+    noteCame([...ids]);
     setRemovedSongs(prev => {
       const updated = prev.filter(x => !ids.has(x.id));
       saveRemovedTracksToStorage(updated);
@@ -2876,7 +2933,7 @@ export default function App() {
   } = useMultiSelect({
     displayList,
     songs,
-    removedSongs,
+    binNow: () => removedRef.current,
     meta,
     currentSong,
     queue,
@@ -3122,7 +3179,7 @@ export default function App() {
   // ── Remove to bin ─────────────────────────────────────────────────────────
   const doRemove = (s: Song) => {
     const wasPlaying = currentSong?.id === s.id;
-    const updated = [s, ...removedSongs];
+    const updated = [s, ...removedRef.current.filter(x => x.id !== s.id)];
     setRemovedSongs(updated); saveRemovedTracksToStorage(updated);
     setSongs(prev => { const next = prev.filter(x => x.id !== s.id); saveCutTracksToStorage(next.filter(x => x.isCut)); return next; });
     // The song after it plays, from the queue it was in: a playlist stays a
@@ -3136,7 +3193,7 @@ export default function App() {
     }
     setRemoveSong(null); setMenuSong(null);
     showToast(t("Moved to bin"), { label: t("Undo"), onClick: () => restoreSongs([s]) });
-    scanMusic(updated);
+    scanMusic();
   };
 
   // Several at once, for Clean up. The same moves as doRemove, once.
@@ -3144,7 +3201,7 @@ export default function App() {
     const drop = new Set(ids);
     const gone = songs.filter(s => drop.has(s.id));
     if (!gone.length) return;
-    const updated = [...gone, ...removedSongs];
+    const updated = [...gone, ...removedRef.current.filter(x => !drop.has(x.id))];
     setRemovedSongs(updated); saveRemovedTracksToStorage(updated);
     setSongs(prev => { const next = prev.filter(x => !drop.has(x.id)); saveCutTracksToStorage(next.filter(x => x.isCut)); return next; });
     if (currentSong && drop.has(currentSong.id)) {
@@ -3154,7 +3211,7 @@ export default function App() {
       if (nxt) { setQueue(rl); playSong(nxt, rl); } else { setCurrent(null); setPlaying(false); }
     }
     showToast(tn(gone.length, "{n} moved to the bin", "{n} moved to the bin"), { label: t("Undo"), onClick: () => restoreSongs(gone) });
-    scanMusic(updated);
+    scanMusic();
   };
 
   const doRestore = (s: Song) => {
@@ -3176,6 +3233,7 @@ export default function App() {
       return;
     }
     if (!s.isCut) void forgetSaved([s.uri]);
+    noteGone([s.id]);
     setRemovedSongs(prev => {
       const updated = prev.filter(x => x.id !== s.id);
       saveRemovedTracksToStorage(updated);
@@ -3200,7 +3258,9 @@ export default function App() {
     const gone = await deleteFilesAtUris(toDelete.filter(s => !s.isCut).map(s => s.uri));
     void forgetSaved([...gone]);
     const deletedIds = new Set(toDelete.filter(s => s.isCut || gone.has(s.uri)).map(s => s.id));
-    const remaining = toDelete.filter(s => !deletedIds.has(s.id));
+    // From the bin as it is now: Android's question can stand for a while.
+    const remaining = removedRef.current.filter(s => !deletedIds.has(s.id));
+    noteGone([...deletedIds]);
 
     setRemovedSongs(remaining);
     saveRemovedTracksToStorage(remaining);
@@ -3393,12 +3453,13 @@ export default function App() {
   // often has no tags, and a later scan would otherwise call it by its file name.
   const discoverSaved = async (track: FreeTrack, path: string) => {
     const song: Song = { id: path, uri: path, title: track.title, artist: track.artist, duration: track.duration * 1000, dateAdded: Date.now(), isCut: false };
+    noteCame([path]);
     setSongs(prev => prev.some(s => s.uri === path) ? prev : [song, ...prev]);
     // Downloaded on purpose, so not in the bin: an old bin entry for a file
     // of this name (deleted outside MPTree) kept the new one out of Songs.
     if (removedRef.current.some(s => s.uri === path)) {
       const rs = removedRef.current.filter(s => s.uri !== path);
-      removedRef.current = rs; setRemovedSongs(rs); void saveRemovedTracksToStorage(rs);
+      setRemovedSongs(rs); void saveRemovedTracksToStorage(rs);
     }
     // The names at once; the cover when it has come.
     setMeta(prev => ({ ...prev, [path]: {
@@ -3604,7 +3665,9 @@ export default function App() {
         return;
       }
       // Root of the app: let Android close it.
-      CapApp.exitApp().catch(() => {});
+      // To the background, not closed: MPTree comes back as it was left, at
+      // once, and not through the loading screen.
+      CapApp.minimizeApp().catch(() => {});
     };
   });
   useEffect(() => {
@@ -5522,7 +5585,9 @@ export default function App() {
             Overlays everything above while initialize() is still running,
             so the empty/incomplete list never flashes on screen. Fades out
             and unmounts itself once isInitializing becomes false. */}
-        <LoadingScreen theme={theme} palette={TH} visible={isInitializing} onHidden={() => {
+        <LoadingScreen theme={theme} palette={startLook ? { ...TH, bg: startLook.bg, text: startLook.text, muted: startLook.muted } : TH}
+          ready={!!startLook || !isInitializing} onReady={m => { System.startReady(m).catch(() => {}); }}
+          visible={isInitializing} onHidden={() => {
           if (firstRunRef.current === null) { hiddenBeforeKnown.current = true; return; }
           if (!firstRunRef.current || grantedAtStart.current) runLibraryScanRef.current?.();
         }} />

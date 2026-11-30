@@ -298,6 +298,54 @@ public class AudioEngineTest {
         assertEquals(R / 2, framesOf(sink.all(), 2));
     }
 
+    // ── a queue that does not play (a review, 23 Nov: 303 MP3s, round and round) ──
+
+    /** The owner as MusicPlayerService is one: a start clears the count, and
+     *  five songs failing in a row stop it. */
+    private int[] failingQueue(AudioEngine.Item[] q) {
+        AudioEngine.rampFrames = 0;
+        final int[] bad = {0};
+        final int[] stopped = {0};
+        engine = new AudioEngine(
+                it -> { Song x = songs.get(it.path); return new Song(x.id, x.frames, x.failOpen); },
+                sink,
+                new AudioEngine.Listener() {
+                    @Override public void onStart(AudioEngine.Item it, boolean self) { bad[0] = 0; events.add("start " + it.title); }
+                    @Override public void onEnd(AudioEngine.Item it) { events.add("end " + it.title); }
+                    @Override public void onError(AudioEngine.Item it, String why) {
+                        events.add("error " + it.title);
+                        if (++bad[0] >= 5) { stopped[0]++; engine.pause(); }
+                    }
+                    @Override public void needNext(AudioEngine.Item it) {
+                        int at = 0;
+                        for (int i = 0; i < q.length; i++) if (q[i].sameAs(it)) at = i;
+                        engine.setNext(q[(at + 1) % q.length]);
+                    }
+                },
+                main);
+        engine.play(q[0], 0, true);
+        return stopped;
+    }
+
+    private void stopsWithoutAStart(int frames, boolean bad) throws Exception {
+        AudioEngine.Item[] q = new AudioEngine.Item[12];
+        for (int i = 0; i < q.length; i++) q[i] = item(i + 1, frames, bad, 0, 0);
+        int[] stopped = failingQueue(q);
+        Thread.sleep(1500);
+        assertTrue("it stopped: " + events, stopped[0] > 0);
+        assertFalse("it does not go on", engine.isPlaying());
+        long errors;
+        synchronized (events) {
+            errors = events.stream().filter(e -> e.startsWith("error")).count();
+            assertTrue("none is said to start: " + events, events.stream().noneMatch(e -> e.startsWith("start")));
+        }
+        assertTrue("not the whole queue, " + errors, errors < 12);
+    }
+
+    @Test public void aQueueThatCannotBeOpenedStops() throws Exception { stopsWithoutAStart(R, true); }
+
+    @Test public void aQueueWithoutSoundStops() throws Exception { stopsWithoutAStart(0, false); }
+
     @Test public void repeatOnePlaysTheSongAgain() {
         start();
         AudioEngine.Item a = item(1, R / 2);

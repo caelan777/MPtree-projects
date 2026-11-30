@@ -6,6 +6,7 @@
 
 export const NL: Record<string, string> = {
   "No email app found. Write to caelanverycool@gmail.com": "Geen mail-app gevonden. Mail naar caelanverycool@gmail.com",
+  "Your phone could not play these songs: {why}": "Je telefoon kon deze nummers niet afspelen: {why}",
   "Scan failed: ": "Scannen mislukt: ",
   "Sleep timer: playback paused": "Slaaptimer: afspelen gepauzeerd",
   "Sleep timer off": "Slaaptimer uit",
