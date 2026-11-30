@@ -4,17 +4,22 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.splashscreen.SplashScreenViewProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
@@ -123,6 +128,59 @@ public class MainActivity extends BridgeActivity {
         showGround();
     }
 
+    // ── A keyboard that is not MPTree's ─────────────────────────────────────
+    // Coming back, Android can say for a moment that a keyboard is up: the one
+    // of the launcher's search MPTree was opened from, or the one MPTree had
+    // when it was left. Capacitor's SystemBars then ends the page above it, and
+    // the small player stood in the middle of the screen until the keyboard
+    // was gone (Caelan, 30 Nov). While MPTree is away, and for a moment after
+    // it is back with nothing to type in, the page does not hear of it. After
+    // that it is asked again, so a keyboard that is really there counts.
+    private static final long STRAY_MS = 800;
+    private boolean away = false;
+    private long strayUntil = 0;
+
+    private boolean strayKeyboard() {
+        if (away) return true;
+        if (SystemClock.uptimeMillis() > strayUntil) return false;
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        return imm == null || !imm.isAcceptingText();
+    }
+
+    private void watchKeyboard() {
+        // Older Androids cannot leave the keyboard out of what they report.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        View content = findViewById(android.R.id.content);
+        if (content == null) return;
+        final int ime = WindowInsetsCompat.Type.ime();
+        ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) ->
+                insets.isVisible(ime) && strayKeyboard()
+                        ? new WindowInsetsCompat.Builder(insets).setInsets(ime, Insets.NONE).setVisible(ime, false).build()
+                        : insets);
+    }
+
+    private void askInsets() {
+        View content = findViewById(android.R.id.content);
+        if (content != null) ViewCompat.requestApplyInsets(content);
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        away = true;
+        // While it is still on screen, so the page is whole when it comes back.
+        askInsets();
+    }
+
+    @Override
+    public void onResume() {
+        away = false;
+        strayUntil = SystemClock.uptimeMillis() + STRAY_MS;
+        super.onResume();
+        askInsets();
+        handler.postDelayed(this::askInsets, STRAY_MS + 50);
+    }
+
     // Android can take the page's own process away while MPTree is in the
     // background, for memory. The whole app then went down with it, music and
     // all. The page is made again instead; the music plays on.
@@ -165,6 +223,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         SystemPlugin.groundNow = null;
         showGround();
+        watchKeyboard();
         // SystemBars paints the window once more, in a message of its own.
         handler.post(this::showGround);
         if (bridge != null) bridge.addWebViewListener(pageLost);

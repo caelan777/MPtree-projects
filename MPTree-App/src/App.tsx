@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from "react";
 import { viewW, sideW, applyColumn, sideOnRight, setSideOnRight } from "./utils";
 import { SidePlayer } from "./components/SidePlayer";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { App as CapApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Filesystem, Directory } from "@capacitor/filesystem";
@@ -2268,6 +2268,39 @@ export default function App() {
       window.setTimeout(() => { setExpandSettling(false); setExpandDrag(null); }, TAB_MS + 40);
     }
   };
+  // Left for another app (a swipe home that began on the small player, most
+  // of all): nothing stays half pulled up. Android stops the page before the
+  // player is back in its place, and it finished its way down only when
+  // MPTree was opened again (Caelan, 30 Nov). At once, with nothing to see.
+  const settleNowRef = useRef<() => void>(() => {});
+  useEffect(() => { settleNowRef.current = () => {
+    playerSwipeStartX.current = null;
+    playerSwipeStartY.current = null;
+    playerAxisRef.current = null;
+    // Drawn right here, and what would glide is finished: there may be no
+    // later frame before Android stops the page.
+    flushSync(() => {
+      setTitleDragX(0);
+      setExpandSettling(false);
+      setExpandDrag(null);
+      if (!playerExpanded) setMiniMorph(null);
+    });
+    const el = miniCardEl.current;
+    if (el && !playerExpanded) {
+      el.style.setProperty("--mp-drag", "0px");
+      void getComputedStyle(el).transform;
+      for (const a of el.getAnimations()) try { a.finish(); } catch { /* an endless one has no end */ }
+    }
+    // The search's keyboard goes with it, so the page is not left short.
+    searchInputRef.current?.blur();
+  }; });
+  useEffect(() => {
+    const go = () => settleNowRef.current();
+    const onHide = () => { if (document.visibilityState === "hidden") go(); };
+    const sub = CapApp.addListener("pause", go);
+    document.addEventListener("visibilitychange", onHide);
+    return () => { sub.then(s => s.remove()).catch(() => {}); document.removeEventListener("visibilitychange", onHide); };
+  }, []);
   const onPlayerSwipeMove = (clientX: number, clientY: number) => {
     if (playerSwipeStartY.current === null || playerSwipeStartX.current === null) return;
     const dx = clientX - playerSwipeStartX.current;
