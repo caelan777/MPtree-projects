@@ -101,7 +101,8 @@ export type SystemPlugin = {
    *  `ground`: the page's background, for the window and the WebView behind it. */
   setNavBar(options: { light: boolean; color?: string; ground?: string }): Promise<void>;
   /** The page is drawn: Android's own splash may go, its mark moving onto the
-   *  page's (its middle and size, in CSS pixels). */
+   *  page's (its size in CSS pixels; MainActivity asks where it is). Answers
+   *  when the splash is gone. */
   startReady(options: { x: number; y: number; size: number }): Promise<void>;
   /** What the next start looks like, before the page is there. */
   setStart(options: { dark: boolean; ground: string }): Promise<void>;

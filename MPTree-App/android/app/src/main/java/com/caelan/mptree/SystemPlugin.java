@@ -518,10 +518,10 @@ public class SystemPlugin extends Plugin {
     /** The page is drawn: Android's splash may go (MainActivity). */
     @PluginMethod
     public void startReady(PluginCall call) {
-        float x = call.getFloat("x", 0f), y = call.getFloat("y", 0f), size = call.getFloat("size", 0f);
+        float size = call.getFloat("size", 0f);
         getActivity().runOnUiThread(() -> {
-            if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).pageReady(x, y, size);
-            call.resolve();
+            if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).pageReady(size, call::resolve);
+            else call.resolve();
         });
     }
 

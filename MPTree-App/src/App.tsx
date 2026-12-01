@@ -281,6 +281,9 @@ export default function App() {
   const [binOpen,        setBinOpen]       = useState(false);
   /** What MPTree looked like last time (startLook.ts). */
   const [startLook] = useState(readStart);
+  // Android's own splash is over the page. Not for longer than it can be.
+  const [splashUp, setSplashUp] = useState(Capacitor.getPlatform() === "android");
+  useEffect(() => { const id = window.setTimeout(() => setSplashUp(false), 6500); return () => window.clearTimeout(id); }, []);
   const [theme,          setTheme]         = useState<Theme>(startLook?.theme ?? "dark");
   const themeNowRef = useRef<Theme>(startLook?.theme ?? "dark");
   useEffect(() => { themeNowRef.current = theme; }, [theme]);
@@ -5600,7 +5603,8 @@ export default function App() {
             so the empty/incomplete list never flashes on screen. Fades out
             and unmounts itself once isInitializing becomes false. */}
         <LoadingScreen theme={theme} palette={startLook ? { ...TH, bg: startLook.bg, text: startLook.text, muted: startLook.muted } : TH}
-          ready={!!startLook || !isInitializing} onReady={m => { System.startReady(m).catch(() => {}); }}
+          ready={!!startLook || !isInitializing} covered={splashUp}
+          onReady={m => { System.startReady(m).catch(() => {}).finally(() => setSplashUp(false)); }}
           visible={isInitializing} onHidden={() => {
           if (firstRunRef.current === null) { hiddenBeforeKnown.current = true; return; }
           if (!firstRunRef.current || grantedAtStart.current) runLibraryScanRef.current?.();

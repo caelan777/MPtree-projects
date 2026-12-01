@@ -42,6 +42,8 @@ interface LoadingScreenProps {
   onReady?: (mark: { x: number; y: number; size: number }) => void;
   /** The colours are the right ones, so onReady may be said. */
   ready?: boolean;
+  /** Android's splash is still over it: nothing else moves until it is gone. */
+  covered?: boolean;
   /** Fired once the screen has fully faded out and unmounted. Used by App to
    *  defer the music scan (and its Android permission dialog) until the
    *  splash is completely gone. */
@@ -53,6 +55,8 @@ const FADE_MS = 640;
  *  a fraction of the mark's box (the incircle of that opening). */
 const FLY_ORIGIN = "16.7% 41.6%";
 const MIN_VISIBLE_MS = 1200;
+/** How long the name is there at least, once the splash is gone. */
+const OPEN_MS = 700;
 /** The mark's size, the same as on Android's splash (splash_mark.xml). */
 const LOGO = 104;
 
@@ -65,6 +69,7 @@ export function LoadingScreen({
   onHidden,
   onReady,
   ready = true,
+  covered = false,
 }: LoadingScreenProps) {
   const markRef = useRef<HTMLDivElement>(null);
   const saidReady = useRef(false);
@@ -80,10 +85,13 @@ export function LoadingScreen({
   // matches the Android splash we are taking over from.
   const [settled, setSettled] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setSettled(true), 260);
+    if (covered) return;
+    const t = setTimeout(() => setSettled(true), 120);
     return () => clearTimeout(t);
-  }, []);
+  }, [covered]);
 
+  const openAtRef = useRef<number | null>(null);
+  useEffect(() => { if (!covered && openAtRef.current === null) openAtRef.current = Date.now(); }, [covered]);
   const shownAtRef = useRef<number | null>(visible ? Date.now() : null);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -93,13 +101,17 @@ export function LoadingScreen({
       hideTimeoutRef.current = null;
     }
     if (visible) {
-      shownAtRef.current = Date.now();
+      shownAtRef.current ??= Date.now();
       setMounted(true);
       setFaded(false);
       return;
     }
-    const elapsed = shownAtRef.current !== null ? Date.now() - shownAtRef.current : minVisibleMs;
-    const remaining = Math.max(0, minVisibleMs - elapsed);
+    // The flight never starts under the splash, nor in the same breath.
+    if (covered) return;
+    const now = Date.now();
+    const elapsed = shownAtRef.current !== null ? now - shownAtRef.current : minVisibleMs;
+    const open = openAtRef.current !== null ? now - openAtRef.current : 0;
+    const remaining = Math.max(0, minVisibleMs - elapsed, OPEN_MS - open);
     hideTimeoutRef.current = setTimeout(() => {
       setFaded(true);
       hideTimeoutRef.current = null;
@@ -110,7 +122,7 @@ export function LoadingScreen({
         hideTimeoutRef.current = null;
       }
     };
-  }, [visible, minVisibleMs]);
+  }, [visible, minVisibleMs, covered]);
 
   // Unmount after the fade-out transition completes, then notify App.
   useEffect(() => {
@@ -152,7 +164,7 @@ export function LoadingScreen({
       {/* The mark stands still at one size until it is flown through: it grew
           and drew back before, right after Android's splash had shown it in
           yet another size (Caelan, 30 Nov). */}
-      <div ref={markRef} className={faded ? "mpl-fly" : undefined} style={{
+      <div ref={markRef} data-start-mark="" className={faded ? "mpl-fly" : undefined} style={{
         position: "relative", transformOrigin: FLY_ORIGIN,
         animation: faded ? `mplFly ${FADE_MS}ms both` : "none",
       }}>

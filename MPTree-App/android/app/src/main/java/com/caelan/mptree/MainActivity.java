@@ -55,15 +55,72 @@ public class MainActivity extends BridgeActivity {
     // frame is there, moves its mark onto the page's, and fades.
     private SplashScreenViewProvider splash = null;
     private boolean splashLeaving = false, pageIsReady = false;
-    private float markX, markY, markSize;
+    private float markSize;
     /** A page that never says so (an error in it) is shown as it is. */
     private static final long SPLASH_MAX_MS = 3500;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    void pageReady(float x, float y, float size) {
-        markX = x; markY = y; markSize = size;
+    /** The page waits for the splash to be gone before it goes on. */
+    private final java.util.ArrayList<Runnable> onSplashGone = new java.util.ArrayList<>();
+    /** A start that gets no splash at all is not held up for longer. */
+    private static final long NO_SPLASH_MS = 700;
+
+    void pageReady(float size, Runnable gone) {
+        markSize = size;
+        onSplashGone.add(gone);
         // Two frames for the WebView to draw what the page has.
         handler.postDelayed(() -> { pageIsReady = true; leaveSplash(); }, 50);
+        if (splash == null) handler.postDelayed(() -> { if (splash == null) tellSplashGone(); }, splashSeen ? 0 : NO_SPLASH_MS);
+    }
+
+    private void tellSplashGone() {
+        java.util.ArrayList<Runnable> all = new java.util.ArrayList<>(onSplashGone);
+        onSplashGone.clear();
+        for (Runnable r : all) r.run();
+    }
+
+    // Opened again right after it was swiped away, MPTree is there before its
+    // window has finished growing out of its icon and before the bars' sizes
+    // are in: the page still moved after it had said where its mark was. The
+    // splash's mark was sent to the old place, and there were two marks, one
+    // above the other (Caelan's video, 1 Dec). So: not before the window is
+    // there, and not before the mark has been in one place for a moment.
+    private boolean windowHere = false;
+    private static final long PLACE_MAX_MS = 900;
+    private static final String WHERE_MARK = "(function(){var e=document.querySelector('[data-start-mark]');if(!e)return null;"
+            + "var r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.width,window.innerWidth]})()";
+
+    /** Something that takes a place: java.util.function needs Android 7. */
+    private interface Place { void at(float[] xyw); }
+
+    @Override
+    public void onEnterAnimationComplete() {
+        super.onEnterAnimationComplete();
+        windowHere = true;
+    }
+
+    /** Where the page's mark is in the window, once it is the same a few times
+     *  in a row; null when it does not come to rest in time. */
+    private void findMark(long until, float[] before, int same, Place then) {
+        WebView web = bridge != null ? bridge.getWebView() : null;
+        if (web == null || SystemClock.uptimeMillis() > until) { then.at(same >= 3 ? before : null); return; }
+        web.evaluateJavascript(WHERE_MARK, json -> {
+            float[] here;
+            try {
+                org.json.JSONArray a = new org.json.JSONArray(json);
+                float k = web.getWidth() / (float) a.getDouble(3);
+                int[] w = new int[2];
+                web.getLocationInWindow(w);
+                here = new float[] { w[0] + (float) a.getDouble(0) * k, w[1] + (float) a.getDouble(1) * k, (float) a.getDouble(2) * k };
+            } catch (Exception notThere) {
+                then.at(null);
+                return;
+            }
+            boolean still = before != null && Math.abs(here[0] - before[0]) < 1f && Math.abs(here[1] - before[1]) < 1f;
+            int n = still ? same + 1 : 0;
+            if (n >= 3 && windowHere) { then.at(here); return; }
+            handler.postDelayed(() -> findMark(until, here, n, then), 40);
+        });
     }
 
     /** Android hands its splash over, and it stays on top of the page until
@@ -94,32 +151,45 @@ public class MainActivity extends BridgeActivity {
         if (splash == null || splashLeaving) return;
         splashLeaving = true;
         final SplashScreenViewProvider p = splash;
-        final View v = p.getView();
-        long wait = 0;
-        try {
-            View icon = p.getIconView();
-            WebView web = bridge != null ? bridge.getWebView() : null;
-            if (pageIsReady && markSize > 0 && web != null && icon.getWidth() > 0) {
-                // The mark's share of its drawing (splash_mark.xml); on the
-                // page it is as wide as its box. They are the same size, give
-                // or take. A phone that draws the splash in another way is
-                // not resized: that would be a jump of its own.
-                float d = getResources().getDisplayMetrics().density;
-                float scale = markSize * d / (icon.getWidth() * 0.36111f);
-                if (scale < 0.9f || scale > 1.1f) scale = 1f;
-                int[] a = new int[2], b = new int[2];
-                icon.getLocationInWindow(a);
-                web.getLocationInWindow(b);
-                float dx = b[0] + markX * d - (a[0] + icon.getWidth() / 2f);
-                float dy = b[1] + markY * d - (a[1] + icon.getHeight() / 2f);
-                icon.animate().translationXBy(dx).translationYBy(dy).scaleX(scale).scaleY(scale).setDuration(120)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator());
-                wait = 100;
+        // Never for long, whatever the page answers, or if it does not answer.
+        handler.postDelayed(() -> dropSplash(p), PLACE_MAX_MS + 1200);
+        if (!pageIsReady || markSize <= 0) { fadeSplash(p, 0); return; }
+        findMark(SystemClock.uptimeMillis() + PLACE_MAX_MS, null, 0, at -> {
+            if (splash != p) return;
+            long wait = 0;
+            try {
+                View icon = p.getIconView();
+                if (at != null && icon.getWidth() > 0) {
+                    // The mark's share of its drawing (splash_mark.xml); on the
+                    // page it is as wide as its box. They are the same size,
+                    // give or take. A phone that draws the splash in another
+                    // way is not resized: that would be a jump of its own.
+                    float scale = at[2] / (icon.getWidth() * 0.36111f);
+                    if (scale < 0.9f || scale > 1.1f) scale = 1f;
+                    int[] a = new int[2];
+                    icon.getLocationInWindow(a);
+                    float dx = at[0] - (a[0] + icon.getWidth() / 2f);
+                    float dy = at[1] - (a[1] + icon.getHeight() / 2f);
+                    // They are both in the middle, give or take the bars.
+                    float far = 48 * getResources().getDisplayMetrics().density;
+                    if (Math.abs(dx) < far && Math.abs(dy) < far) {
+                        icon.animate().translationXBy(dx).translationYBy(dy).scaleX(scale).scaleY(scale).setDuration(120)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator());
+                        wait = 140;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Some phones give no icon here: it fades where it is.
             }
-        } catch (Throwable ignored) {
-            // Some phones give no icon here: it fades where it is.
-        }
-        v.animate().alpha(0f).setStartDelay(wait).setDuration(160).withEndAction(() -> dropSplash(p));
+            fadeSplash(p, wait);
+        });
+    }
+
+    private void fadeSplash(SplashScreenViewProvider p, long wait) {
+        if (splash != p) return;
+        try {
+            p.getView().animate().alpha(0f).setStartDelay(wait).setDuration(160).withEndAction(() -> dropSplash(p));
+        } catch (Throwable ignored) { }
         // And gone for certain, whatever became of the animation.
         handler.postDelayed(() -> dropSplash(p), wait + 600);
     }
@@ -130,6 +200,7 @@ public class MainActivity extends BridgeActivity {
         // An older one's timer does not take a newer one's place.
         if (splash != p) return;
         splash = null;
+        tellSplashGone();
         try { p.remove(); } catch (Exception ignored) {
             // Out of reach at the least, whatever the phone made of it.
             try { p.getView().setVisibility(View.GONE); } catch (Exception gone) { }
@@ -231,6 +302,7 @@ public class MainActivity extends BridgeActivity {
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         dropSplash();
+        tellSplashGone();
         super.onDestroy();
     }
 
