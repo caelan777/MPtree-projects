@@ -563,35 +563,53 @@ a { color: inherit; text-decoration: none; }
 
 /* ── Download page, simple (November 2026) ─────────────────────────────── */
 .btn .heart { margin-right: 8px; flex: none; color: var(--mp-state-like); }
-.dlp { padding-top: 56px; padding-bottom: 24px; max-width: 760px; }
-.dlp-head { text-align: center; }
-.dlp-mark { display: block; margin: 0 auto 20px; }
-.dlp-head h1 {
+/* Copy on the left, the app itself on the right. The Windows window runs off
+   the page edge and is cut off there. */
+.dlp { padding-top: 72px; padding-bottom: 88px; overflow: clip; }
+.dlp-top { display: grid; grid-template-columns: 420px 1fr; gap: 72px; align-items: start; }
+.dlp-copy { min-width: 0; position: relative; z-index: 1; }
+.dlp-copy h1 {
   margin: 0;
-  font-size: clamp(34px, 6vw, 56px);
+  font-size: clamp(44px, 6vw, 72px);
   font-weight: var(--mp-weight-heavy);
-  letter-spacing: -0.04em;
-  line-height: 1.04;
+  letter-spacing: -0.045em;
+  line-height: 1;
 }
-.dlp-head p { margin: 14px auto 0; color: var(--mp-text-sub); font-size: var(--mp-text-body); max-width: 40ch; }
-.dlp-stores { margin-top: 44px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.dlp-card {
-  border: 1px solid var(--mp-border);
-  border-radius: var(--mp-radius-lg);
-  padding: 28px 20px 24px;
-  display: flex; flex-direction: column; align-items: center; text-align: center;
+.dlp-lede { margin: 18px 0 0; color: var(--mp-text-sub); font-size: 17px; max-width: 34ch; text-wrap: balance; }
+.dlp-stores { list-style: none; margin: 40px 0 0; padding: 0; border-bottom: 1px solid var(--mp-border); }
+.dlp-stores li {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  padding: 22px 0; border-top: 1px solid var(--mp-border);
 }
-.dlp-card h2 { margin: 0; font-size: var(--mp-text-title); font-weight: var(--mp-weight-bold); letter-spacing: -0.02em; }
-.dlp-card p { margin: 6px 0 22px; color: var(--mp-muted); font-size: var(--mp-text-small); }
-.dlp-card .store-badge { margin-top: auto; display: flex; align-items: center; height: 54px; }
-.dlp-card .store-badge img { height: 54px; width: auto; }
-.dlp-old { margin: 40px auto 0; max-width: 560px; color: var(--mp-text-sub); font-size: var(--mp-text-small); }
-.dlp-old summary { cursor: pointer; padding: 8px 0; text-align: center; color: var(--mp-muted); list-style: none; }
-.dlp-old summary::-webkit-details-marker { display: none; }
-.dlp-old summary:hover { color: var(--mp-text); }
-.dlp-old[open] summary { margin-bottom: 12px; color: var(--mp-text); }
+.dlp-stores h2 { margin: 0; font-size: var(--mp-text-heading); font-weight: var(--mp-weight-bold); letter-spacing: -0.02em; line-height: 1.2; }
+.dlp-stores p { margin: 4px 0 0; color: var(--mp-muted); font-size: var(--mp-text-small); }
+/* The two badges have different shapes. One width makes them a pair. */
+.dlp-stores .store-badge { flex: none; width: 180px; }
+.dlp-stores .store-badge img { width: 100%; height: auto; }
+.dlp-old { margin-top: 18px; color: var(--mp-text-sub); font-size: var(--mp-text-small); }
+.dlp-old summary { cursor: pointer; padding: 8px 0; color: var(--mp-muted); }
+.dlp-old summary:hover, .dlp-old[open] summary { color: var(--mp-text); }
+.dlp-old p { margin: 8px 0 0; }
 .dlp-old ol { margin: 12px 0 0; padding-left: 20px; line-height: 1.7; }
+.dlp-shots { position: relative; min-width: 0; height: 560px; }
+.dlp-desk { position: absolute; top: 0; left: 64px; width: 780px; max-width: none; margin: 0; }
+.dlp-phone {
+  position: absolute; left: 0; top: 84px; width: 238px; padding: 6px;
+  border: 1px solid #3a3a3a; border-radius: 30px; background: #000;
+}
+.dlp-phone img { width: 100%; height: auto; border-radius: 23px; }
+@media (max-width: 1020px) {
+  .dlp-top { grid-template-columns: 1fr; gap: 64px; }
+  .dlp-copy { max-width: 520px; }
+}
 @media (max-width: 560px) {
-  .dlp { padding-top: 36px; }
-  .dlp-stores { grid-template-columns: 1fr; }
+  .dlp { padding-top: 40px; padding-bottom: 56px; }
+  .dlp-top { gap: 44px; }
+  .dlp-stores { margin-top: 30px; }
+  .dlp-stores li { gap: 12px; padding: 18px 0; }
+  .dlp-stores .store-badge { width: 158px; }
+  .dlp-shots { height: 420px; }
+  .dlp-desk { left: 96px; top: 24px; width: 560px; }
+  .dlp-phone { width: 196px; top: 0; border-radius: 26px; }
+  .dlp-phone img { border-radius: 19px; }
 }
