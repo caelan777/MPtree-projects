@@ -14,12 +14,14 @@
 <!-- Canonical domain: mp-tree.net, attached to the Cloudflare Pages project. -->
 <link rel="canonical" href="https://mp-tree.net/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="MPTree">
 <meta property="og:title" content="MPTree: free offline music player for Android and Windows">
 <meta property="og:description" content="Free offline music player for Android and Windows. MPTree plays the MP3s and music files already on your device. No subscription, no internet needed.">
 <meta property="og:url" content="https://mp-tree.net/">
 <meta property="og:image" content="https://mp-tree.net/assets/img/og-image.png?v=45">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="MPTree. Your music. On your device.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://mp-tree.net/assets/img/og-image.png?v=45">
 
@@ -48,9 +50,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=51">
-<!-- Google AdSense: the one ad on the homepage. Only this page loads it; see privacy.html#site-ads. -->
-<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3909703327280410" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="assets/site.css?v=52">
 </head>
 <body>
 
@@ -66,7 +66,7 @@
       <a href="#look">How it looks</a>
       <a href="#features">Features</a>
       <a href="#support">Support</a>
-      <a class="btn btn-sm btn-violet" href="download.html"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download</a>
+      <a class="btn btn-sm btn-violet" href="/download"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download</a>
     </nav>
   </div>
 </header>
@@ -79,7 +79,11 @@
 
     <div class="hero-disc" aria-hidden="true">
       <div class="disc">
-        <img src="assets/img/vinyl.webp?v=45" alt="" width="1000" height="1000">
+        <!-- A phone gets the smaller record; it is dimmed there anyway. -->
+        <picture>
+          <source media="(max-width: 560px)" srcset="assets/img/vinyl-800.webp?v=1">
+          <img src="assets/img/vinyl.webp?v=45" alt="" width="1000" height="1000" fetchpriority="high">
+        </picture>
       </div>
       <div class="disc-label">
         <img src="assets/img/mptree-mark-black.svg" alt="" width="26" height="26">
@@ -111,7 +115,7 @@
   <!-- ── Interface. Real screenshots of the app, so they cannot drift from
        the real thing. The phones are MPTree 1.7.0, captured with
        Branding/store/app-screens/capture/flows-site-1.7.0.mjs; run it again
-       when the interface changes. ─────────────────────────────────────── -->
+       when the interface changes, then Branding/build-site-images.mjs. ─────────────────────────────────────── -->
   <section id="look" class="section wrap">
     <h2>How it looks</h2>
     <p class="section-lede">
@@ -131,21 +135,24 @@
       <div class="phone-row">
         <div class="phone">
           <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/songs.png?v=49"
+            <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=49"
+                 srcset="assets/img/screens/songs-720.webp?v=49 720w, assets/img/screens/songs-1080.webp?v=49 1080w" sizes="360px"
                  alt="The MPTree song list, with a track playing in the bar at the bottom"
                  width="1080" height="2160" loading="lazy">
           </div>
         </div>
         <div class="phone">
           <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/playlists.png?v=49"
+            <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=49"
+                 srcset="assets/img/screens/playlists-720.webp?v=49 720w, assets/img/screens/playlists-1080.webp?v=49 1080w" sizes="360px"
                  alt="The MPTree playlists page, with the automatic playlists above your own"
                  width="1080" height="2160" loading="lazy">
           </div>
         </div>
         <div class="phone">
           <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/discover.png?v=49"
+            <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=49"
+                 srcset="assets/img/screens/discover-720.webp?v=49 720w, assets/img/screens/discover-1080.webp?v=49 1080w" sizes="360px"
                  alt="Discover in MPTree: search free music, and the songs popular this week, each with a download button"
                  width="1080" height="2160" loading="lazy">
           </div>
@@ -157,7 +164,8 @@
     <div id="look-windows" role="tabpanel" hidden>
       <div class="desk">
         <div class="desk-bar" aria-hidden="true"><span></span><span></span><span></span></div>
-        <img class="desk-shot" src="assets/img/screens/windows.jpg?v=45"
+        <img class="desk-shot" src="assets/img/screens/windows-1920.webp?v=45"
+             srcset="assets/img/screens/windows-960.webp?v=45 960w, assets/img/screens/windows-1920.webp?v=45 1920w" sizes="(max-width: 1008px) 92vw, 960px"
              alt="MPTree on Windows: a sidebar, the song list as a table, and the record with what plays next on the right"
              width="1920" height="1140" loading="lazy">
       </div>
@@ -290,7 +298,7 @@
       </div>
     </div>
     <p>An offline music player. Built by Verkuijl.</p>
-    <p class="fine"><a href="/privacy.html">Privacy Policy</a></p>
+    <p class="fine"><a href="/privacy">Privacy Policy</a></p>
   </div>
 </footer>
 

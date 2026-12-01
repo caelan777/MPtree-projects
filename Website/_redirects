@@ -10,3 +10,6 @@
 # and the update notice in installed copies (version.json) land on it too.
 /windows.html  https://get.microsoft.com/installer/download/9PN3L88V4H58?cid=website_cta_psi  302
 /windows       https://get.microsoft.com/installer/download/9PN3L88V4H58?cid=website_cta_psi  302
+
+# The folder's own notes are for whoever works on the site, not for visitors.
+/README.md  /  302

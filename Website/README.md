@@ -1,51 +1,41 @@
 # MPTree Website
 
-The official site and download hub. One landing page, plain HTML and CSS, no build
-step and no dependencies.
+The official site, live at mp-tree.net. Plain HTML and CSS, no build step and no
+dependencies. `_redirects` keeps this file itself from being shown there.
 
 ```
 Website/
-├─ index.html          the whole page
+├─ index.html          the homepage
+├─ download.html       the two stores
+├─ privacy.html        privacy policy (Google Play links to it)
+├─ 404.html            every address that is not there
+├─ test.html           the test build page, unlisted and noindex
+├─ demo/               an old web build of the app, not linked
+├─ favicon.ico         for whoever asks for it by name; the pages use assets/icon/
+├─ robots.txt, sitemap.xml, ads.txt, app-ads.txt, version.json
 ├─ _headers            Cloudflare Pages caching and security headers
+├─ _redirects          old addresses
 └─ assets/
    ├─ site.css         all styling
-   ├─ site.js          scroll driven record, feedback form
+   ├─ site.js          the record, the Android/Windows switch, the folded features
    ├─ tokens.css       copied from Branding/tokens (do not edit here)
-   ├─ img/             mark SVGs, vinyl.webp hero
+   ├─ img/             mark SVGs, the record, the screenshots, the store badges
    └─ icon/            favicons and apple touch icon
 ```
 
-## Before it goes live
-
-Three placeholders must be replaced. Search the folder for `PLACEHOLDER`:
-
-| Placeholder | Where | Replace with |
-| --- | --- | --- |
-| `https://mp-tree.net` | `index.html` canonical and og:url | the real domain once registered |
-| `PLACEHOLDER_USER` | `index.html` download links | your GitHub username |
-| `PLACEHOLDER_REPO` | `index.html` download links | the repository name |
-
-The download buttons point at `/releases/latest` on GitHub, so once a release with an
-APK attached exists the links resolve on their own and never need touching again.
-
 ## Local preview
-
-No server required, just open `index.html`. To serve it properly:
 
 ```bash
 npx serve Website
 ```
 
-## Deploying to Cloudflare Pages
+Links between the pages leave out `.html` (`/privacy`, `/download`), as Cloudflare
+redirects the long ones. `npx serve` understands those; a plain file server does not.
 
-1. Push this repository to GitHub.
-2. In the Cloudflare dashboard: Workers and Pages, Create, Pages, then connect the repo.
-3. Build settings: framework preset **None**, build command **empty**, output directory
-   **Website**.
-4. Deploy. Every push to `main` republishes.
+## Deploying
 
-Attach a custom domain later under the project's Custom domains tab. Nothing in the page
-needs rebuilding, only the two `https://mp-tree.net` references.
+Cloudflare Pages, framework preset **None**, build command **empty**, output directory
+**Website**. Every push to `main` republishes.
 
 ## Notes
 
@@ -53,6 +43,8 @@ needs rebuilding, only the two `https://mp-tree.net` references.
   deliberate: dark is MPTree's home and the hero photograph only reads there.
 * `tokens.css` is a copy from `Branding/tokens/`, following the workspace rule of
   preferring duplication over shared packages. If brand tokens change, copy the file again.
+  The site's small grey text is set one step lighter at the top of `site.css`, so that all
+  of it passes WCAG AA.
 * **The record is the hero background and turns as you scroll.** `site.js` maps scroll
   position to a `--rot` custom property at 0.18 degrees per pixel, batched into one
   animation frame per scroll burst, and skipped entirely when the reader prefers reduced
@@ -63,43 +55,31 @@ needs rebuilding, only the two `https://mp-tree.net` references.
   a tumbling ball instead, which is exactly what the first attempt got wrong.
 * **The white label does not rotate with the record.** A real one would, but the brand
   forbids rotating the mark, so the label is a separate concentric layer.
+* **The screenshots are real.** `Branding/store/app-screens/capture/` and
+  `Desktop/scripts/site-shot.mjs` take them, as PNG and JPG. The pages load the small
+  versions that `node Branding/build-site-images.mjs` makes of those, so run it after a
+  new capture. It also makes the phone's record and `favicon.ico`.
+* **A new page** needs a title, a description, a canonical link, the `og:` lines, a line in
+  `sitemap.xml`, and the footer with Privacy Policy.
+* There is no form and no backend. Mail goes through `mailto` links, which Cloudflare hides
+  from address harvesters (Email Address Obfuscation).
+* Visitors are counted by Cloudflare from the requests themselves, without a script or a
+  cookie. See `Dashboard/README.md`.
 
 ## Asset versioning, do not skip this
 
 `_headers` tells Cloudflare to cache everything under `/assets/` as `immutable` for a year,
-and the filenames are not content hashed. So the asset links in `index.html` carry a version
-query, currently `?v=3`.
+and the filenames are not content hashed. So the asset links carry a version query.
 
-**Whenever you edit `site.css`, `site.js` or `vinyl.webp`, bump that number**, otherwise
-returning visitors keep the old file for up to a year:
+**Whenever you edit a file under `assets/`, bump the `?v=` on every link to it**, in all the
+pages, otherwise returning visitors keep the old file for up to a year. For the stylesheet:
 
 ```bash
-node -e "const f='Website/index.html',fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/\?v=\d+/g,'?v=4'))"
+grep -rn "site.css?v=" Website/*.html
 ```
-* **The phone mockup is HTML and CSS, not a screenshot.** The album art tiles use the app's
-  real colour formula from `AlbumArt.tsx`: `hsl(hue, 45%, 28%)` fill,
-  `hsl(hue, 45%, 38%)` border and `hsl(hue, 60%, 85%)` letter, where the hue is the sum of
-  the title's character codes modulo 360. Each row carries its hue as `style="--h:103"`.
-  Because it is built from tokens it can never show a stale or buggy build.
-* **Feedback opens the reader's email app.** There is no backend, so `site.js` builds a
-  `mailto:` link. The destination address sits at the top of that file as `FEEDBACK_TO`.
-* The in-app browser is described neutrally as "add music from the web" and no source
-  site is named, which keeps the copyright and hosting exposure low.
 
-## Heads up about the feedback address
-
-`FEEDBACK_TO` in `assets/site.js` is currently `caelanverycool@gmail.com`, and it will be
-visible in the page source to anyone who looks, including address harvesters. If that
-matters, swap it for a dedicated address such as `feedback@yourdomain`, or move to a form
-service that hides the destination.
-
-## Known gaps
-
-* No social share image, so the page uses a plain summary card. Add `og:image` and switch
-  `twitter:card` to `summary_large_image` when one exists.
-* The hero photograph is a generated image. It is the loosest fit to a brand that forbids
-  gradients and glows, so it is deliberately contained in a bordered panel rather than
-  used full bleed.
+Do not open the new `?v=` address before the deploy is live: Cloudflare would keep the old
+file under the new number.
 
 ## Pro on Windows: the web checkout
 

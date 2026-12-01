@@ -8,7 +8,11 @@
 # browser blocks the frame anyway. frame-ancestors 'self' says the same thing
 # that matters here, in one header: nobody else may embed these pages, but the
 # homepage may still frame its own /demo/.
+#
+# Strict-Transport-Security: Cloudflare already sends http to https; this makes
+# a browser that has been here before skip the http try altogether. Six months.
 /*
+  Strict-Transport-Security: max-age=15552000
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Content-Security-Policy: frame-ancestors 'self'

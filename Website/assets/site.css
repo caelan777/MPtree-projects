@@ -10,6 +10,11 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* The app's grey, #777, is 4.7:1 on pure black but falls under 4.5:1 (WCAG AA)
+   on the lighter panels and over the record. Small text on the site is one
+   step lighter. Here only: tokens.css stays as the app has it. */
+:root[data-theme="dark"] { --mp-text-sub: #8f8f8f; --mp-muted: #8f8f8f; }
+
 body {
   margin: 0;
   background: var(--mp-bg);
@@ -95,6 +100,8 @@ a { color: inherit; text-decoration: none; }
 .bar-nav a { color: var(--mp-muted); font-size: var(--mp-text-small); font-weight: var(--mp-weight-medium); }
 .bar-nav a:hover { color: var(--mp-text); }
 .bar-nav .btn, .bar-nav .btn:hover { color: var(--mp-on-accent); }
+/* White on the violet: black on it is only 3.7:1. */
+.bar-nav .btn-violet, .bar-nav .btn-violet:hover { color: #fff; }
 
 /* ── Hero. The record is the background layer, the copy sits over it. ─── */
 .hero {
@@ -421,7 +428,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ── Legal pages (privacy) ────────────────────────────────────────────── */
-.legal { padding-bottom: 20px; }
+.legal { padding-top: 40px; padding-bottom: 20px; }
 .prose { max-width: 660px; }
 .prose-date { margin: 0 0 8px; font-size: var(--mp-text-small); color: var(--mp-muted); }
 .prose h2 {
@@ -438,16 +445,18 @@ a { color: inherit; text-decoration: none; }
 .foot-in { display: flex; flex-direction: column; gap: 10px; }
 .foot-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .foot p { margin: 0; font-size: var(--mp-text-small); color: var(--mp-muted); max-width: 62ch; }
-.foot .fine { font-size: var(--mp-text-caption); opacity: 0.75; }
-.foot .fine a { color: var(--mp-muted); text-decoration: underline; }
+.foot .fine { font-size: var(--mp-text-caption); }
+.foot .fine a { display: inline-block; padding: 8px 0; margin-right: 20px; color: var(--mp-muted); text-decoration: underline; }
 .foot .fine a:hover { color: var(--mp-text); }
 .social {
   display: inline-flex; align-items: center; gap: 8px;
   color: var(--mp-muted); font-size: var(--mp-text-small); font-weight: var(--mp-weight-medium);
 }
 .social:hover { color: var(--mp-text); }
-.socials { display: inline-flex; align-items: center; gap: 16px; }
-.socials a { display: inline-flex; color: var(--mp-muted); transition: color var(--mp-motion-fast) var(--mp-ease); }
+/* The padding makes each icon a target a thumb can hit; the margin keeps the
+   last one lined up with the edge of the text. */
+.socials { display: inline-flex; align-items: center; margin-right: -11px; }
+.socials a { display: inline-flex; padding: 11px; color: var(--mp-muted); transition: color var(--mp-motion-fast) var(--mp-ease); }
 .socials a:hover { color: var(--mp-text); }
 
 /* ── Responsive ───────────────────────────────────────────────────────── */
@@ -477,7 +486,7 @@ a { color: inherit; text-decoration: none; }
   /* download.html's nav has no Download button to fall back on (the whole
      page IS the download), so its links must not disappear on mobile like
      the homepage's do. Without this the top-right nav was dead on a phone. */
-  .bar-nav-dl a { display: inline; font-size: 12px; }
+  .bar-nav-dl a:not(.btn) { display: inline-block; padding: 12px 0; font-size: 13px; }
 }
 @media (max-width: 560px) {
   .grid { grid-template-columns: 1fr; }
@@ -577,7 +586,7 @@ a { color: inherit; text-decoration: none; }
 .dlp-card .store-badge { margin-top: auto; display: flex; align-items: center; height: 54px; }
 .dlp-card .store-badge img { height: 54px; width: auto; }
 .dlp-old { margin: 40px auto 0; max-width: 560px; color: var(--mp-text-sub); font-size: var(--mp-text-small); }
-.dlp-old summary { cursor: pointer; text-align: center; color: var(--mp-muted); list-style: none; }
+.dlp-old summary { cursor: pointer; padding: 8px 0; text-align: center; color: var(--mp-muted); list-style: none; }
 .dlp-old summary::-webkit-details-marker { display: none; }
 .dlp-old summary:hover { color: var(--mp-text); }
 .dlp-old[open] summary { margin-bottom: 12px; color: var(--mp-text); }
