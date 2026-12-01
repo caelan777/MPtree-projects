@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type ReactNode, type MutableRefObject } from "react";
-import { BackButton, PAGE_IN, PageInStyle } from "./FullPage";
+import { BackButton, PAGE_IN, PageExit, PageInStyle } from "./FullPage";
 import { Browser } from "@capacitor/browser";
 import { TAB_MS, TAB_MOTION, makeSH, pageGround, type T } from "../themes";
 import { IC } from "./Icons";
@@ -588,16 +588,18 @@ export function SettingsSheet({
       {/* Outside the sheet's own box so they are not moved by its drag, and
           stopped here so a tap on their backdrop closes only them. */}
       <div onClick={e => e.stopPropagation()}>
-        {sub === "widget" && <WidgetSheet T={T} pro={pro} onNeedPro={onOpenPro} onClose={() => setSub(null)} />}
-        {sub === "language" && (
+        <PageExit open={sub === "widget"}>
+          <WidgetSheet T={T} pro={pro} onNeedPro={onOpenPro} onClose={() => setSub(null)} />
+        </PageExit>
+        <PageExit open={sub === "language"}>
           <LanguageSheet value={lang} onPick={v => { onSetLang(v); setSub(null); }} onClose={() => setSub(null)} T={T} />
-        )}
-        {sub === "about" && (
+        </PageExit>
+        <PageExit open={sub === "about"}>
           <AboutPage
             onShowTutorial={tv ? undefined : onShowTutorial} onFeedback={onFeedback} onRate={onRate} onPrivacy={onPrivacy}
             adPrivacy={adPrivacy} sub={aboutSub} setSub={setAboutSub} onClose={() => { setAboutSub(null); setSub(null); }} T={T}
           />
-        )}
+        </PageExit>
       </div>
     </div>
   );
@@ -666,8 +668,8 @@ function AboutPage({ onShowTutorial, onFeedback, onRate, onPrivacy, adPrivacy, s
         </div>
       </div>
 
-      {sub === "faq"      && <FaqSheet onClose={() => setSub(null)} T={T} />}
-      {sub === "licences" && <LicencesSheet onClose={() => setSub(null)} T={T} />}
+      <PageExit open={sub === "faq"}><FaqSheet onClose={() => setSub(null)} T={T} /></PageExit>
+      <PageExit open={sub === "licences"}><LicencesSheet onClose={() => setSub(null)} T={T} /></PageExit>
     </div>
   );
 }

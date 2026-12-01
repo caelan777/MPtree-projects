@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { LoadLine } from "./LoadLine";
+import { PAGE_IN } from "./FullPage";
 import { count, type CountEvent } from "../counter";
 import { Capacitor } from "@capacitor/core";
 import { makeSH, pageGround, type T } from "../themes";
@@ -201,7 +202,7 @@ export function ProSheet({ onClose, onToast, onOpenStore, onOpenAccount, onOpenL
   );
 
   if (bought) return (
-    <div style={{ position: "fixed", inset: 0, background: pageGround(T), zIndex: 450, display: "flex", flexDirection: "column" }}>
+    <div className={PAGE_IN} style={{ position: "fixed", inset: 0, background: pageGround(T), zIndex: 450, display: "flex", flexDirection: "column" }}>
       {top}
       <div style={{ ...column, flex: 1, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "0 26px calc(env(safe-area-inset-bottom, 0px) + 22px)" }}>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
@@ -225,7 +226,7 @@ export function ProSheet({ onClose, onToast, onOpenStore, onOpenAccount, onOpenL
   );
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: pageGround(T), zIndex: 450, display: "flex", flexDirection: "column" }}>
+    <div className={PAGE_IN} style={{ position: "fixed", inset: 0, background: pageGround(T), zIndex: 450, display: "flex", flexDirection: "column" }}>
         <LoadLine on={(busy !== null && busy !== "ad") || joining} T={T} />
         {top}
 

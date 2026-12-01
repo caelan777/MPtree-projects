@@ -66,6 +66,30 @@ public class MainActivity extends BridgeActivity {
         handler.postDelayed(() -> { pageIsReady = true; leaveSplash(); }, 50);
     }
 
+    /** Android hands its splash over, and it stays on top of the page until
+     *  it is taken away. Not only at the start: MPTree coming back from the
+     *  background can get one too, when Android has no picture of it left to
+     *  show. Only the first one was ever taken away, and any later one stood
+     *  there for good: a black screen that answers to nothing (Caelan, 1 Dec,
+     *  since 144). */
+    private void splashHere(SplashScreenViewProvider p) {
+        if (splash != null) dropSplash();
+        splash = p;
+        splashLeaving = false;
+        if (splashSeen) {
+            // The page is under it, as it was left: no mark to fly to.
+            markSize = 0;
+            leaveSplash();
+        } else if (pageIsReady) {
+            leaveSplash();
+        } else {
+            handler.postDelayed(this::leaveSplash, SPLASH_MAX_MS);
+        }
+        splashSeen = true;
+    }
+
+    private boolean splashSeen = false;
+
     private void leaveSplash() {
         if (splash == null || splashLeaving) return;
         splashLeaving = true;
@@ -95,15 +119,21 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable ignored) {
             // Some phones give no icon here: it fades where it is.
         }
-        v.animate().alpha(0f).setStartDelay(wait).setDuration(160).withEndAction(this::dropSplash);
+        v.animate().alpha(0f).setStartDelay(wait).setDuration(160).withEndAction(() -> dropSplash(p));
         // And gone for certain, whatever became of the animation.
-        handler.postDelayed(this::dropSplash, wait + 600);
+        handler.postDelayed(() -> dropSplash(p), wait + 600);
     }
 
-    private void dropSplash() {
-        if (splash == null) return;
-        try { splash.remove(); } catch (Exception ignored) { }
+    private void dropSplash() { if (splash != null) dropSplash(splash); }
+
+    private void dropSplash(SplashScreenViewProvider p) {
+        // An older one's timer does not take a newer one's place.
+        if (splash != p) return;
         splash = null;
+        try { p.remove(); } catch (Exception ignored) {
+            // Out of reach at the least, whatever the phone made of it.
+            try { p.getView().setVisibility(View.GONE); } catch (Exception gone) { }
+        }
     }
 
     /** Behind the page: its own ground, not black. */
@@ -206,11 +236,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        SplashScreen.installSplashScreen(this).setOnExitAnimationListener(p -> {
-            splash = p;
-            if (pageIsReady) leaveSplash();
-            else handler.postDelayed(this::leaveSplash, SPLASH_MAX_MS);
-        });
+        SplashScreen.installSplashScreen(this).setOnExitAnimationListener(this::splashHere);
 
         registerPlugin(MusicScannerPlugin.class);
         registerPlugin(AudioPlayerPlugin.class);

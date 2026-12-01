@@ -3,6 +3,7 @@ import { pageGround, type T } from "../themes";
 import { t, tn, fmtBytes, getLang } from "../i18n";
 import type { Playlist, Song, SongMeta } from "../types";
 import type { BackupData } from "../storage";
+import { PAGE_OUT } from "./FullPage";
 import { AlbumArt } from "./AlbumArt";
 import { SpinningDisc } from "./SpinningDisc";
 import { backupBytes, nothingPicked, songIdsFor, fileOf, backOf, pickText, CLOUD_NAME, type BackupPick, type BackupStep } from "../backupPick";
@@ -102,7 +103,7 @@ export function BackupPage(p: Props) {
   `;
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: pageGround(T), zIndex: 450, display: "flex", flexDirection: "column", color: T.text }}>
+    <div className={PAGE_OUT} style={{ position: "fixed", inset: 0, background: pageGround(T), zIndex: 450, display: "flex", flexDirection: "column", color: T.text }}>
       <style>{css}</style>
       <div style={{ ...column, padding: "calc(env(safe-area-inset-top, 0px) + 10px) 10px 0", flexShrink: 0, minHeight: 50 }}>
         {back !== "stay" && (

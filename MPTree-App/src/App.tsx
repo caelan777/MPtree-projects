@@ -34,6 +34,7 @@ import { WelcomeScreen, type MusicAccess } from "./components/WelcomeScreen";
 import { Switch } from "./components/Switch";
 import { applyLang, isLang, t, tn, fmtBytes, type LangPref } from "./i18n";
 import { BinView } from "./components/BinView";
+import { PageExit } from "./components/FullPage";
 import { MultiSelectBar, SelectCheck, SELECT_TOP_H, SELECT_BOTTOM_H } from "./components/MultiSelectBar";
 import { LoadingScreen } from "./components/LoadingScreen";
 import { readStart, saveStart } from "./startLook";
@@ -5334,7 +5335,7 @@ export default function App() {
             T={TH} />
         )}
 
-        {(lookOpen || lookWarm) && (() => {
+        <PageExit open={lookOpen || lookWarm} seen={lookOpen}>{(lookOpen || lookWarm) && (() => {
           // What the small player shows: the song that is on, or the first.
           const lookSong = currentSong ?? displayList[0];
           return (
@@ -5395,8 +5396,8 @@ export default function App() {
             T={TH} />
           </div>
           );
-        })()}
-        {cleanupOpen && (
+        })()}</PageExit>
+        <PageExit open={cleanupOpen}>{cleanupOpen && (
           <CleanupSheet
             suspects={cleanupSuspects}
             meta={meta}
@@ -5407,16 +5408,16 @@ export default function App() {
             isPlaying={isPlaying}
             onClose={() => setCleanupOpen(false)}
             T={TH} />
-        )}
-        {accountOpen && (
+        )}</PageExit>
+        <PageExit open={accountOpen}>{accountOpen && (
           <AccountSheet
             pro={pro}
             onClose={() => setAccountOpen(false)}
             onToast={showToast}
             backRef={accountBackRef}
             T={TH} />
-        )}
-        {proOpen && (
+        )}</PageExit>
+        <PageExit open={proOpen}>{proOpen && (
           <ProSheet
             onClose={() => setProOpen(false)}
             onToast={showToast}
@@ -5425,7 +5426,7 @@ export default function App() {
             onOpenLook={() => { setProOpen(false); openLook(); }}
             from={proFrom}
             T={TH} />
-        )}
+        )}</PageExit>
         {showAdPrompt && adStage !== null && (
           <AdDayPrompt stage={adStage} onWatch={adWatch} onBought={() => { setProOffNote(false); showToast(t("Pro unlocked. Thank you!")); }} onToast={showToast} onNotNow={adNotNow} T={TH} />
         )}
@@ -5448,7 +5449,7 @@ export default function App() {
           />
         )}
 
-        {binOpen && (
+        <PageExit open={binOpen}>{binOpen && (
           <BinView
             removedSongs={removedSongs}
             meta={meta}
@@ -5472,9 +5473,9 @@ export default function App() {
             onClose={() => setBinOpen(false)}
             T={TH}
           />
-        )}
+        )}</PageExit>
 
-        {backupStep && (
+        <PageExit open={!!backupStep}>{backupStep && (
           <BackupPage
             step={backupStep}
             onStep={setBackupStep}
@@ -5495,7 +5496,7 @@ export default function App() {
             onRestore={pick => { void doRestoreBackup(pick); }}
             T={TH}
           />
-        )}
+        )}</PageExit>
 
         {(playerExpanded || expandDrag !== null) && currentSong && (() => {
           return (
@@ -5576,7 +5577,7 @@ export default function App() {
 
         {/* After the player, so the question comes over it. */}
         {removeSong && <ConfirmSheet title={t("Remove song")} body={t("\"{name}\" will be moved to the bin. You can restore it from Settings.", { name: dispName(removeSong) })} confirmLabel={t("Move to bin")} onConfirm={() => doRemove(removeSong)} onCancel={() => setRemoveSong(null)} T={TH} />}
-        {eqOpen && (
+        <PageExit open={eqOpen}>{eqOpen && (
           <EQSheet
             eqInfo={eqInfo}
             eqEnabled={eqEnabled}
@@ -5587,7 +5588,7 @@ export default function App() {
             onCrossfadeChange={setCrossfadeMs}
             onClose={() => setEqOpen(false)}
             T={TH} />
-        )}
+        )}</PageExit>
 
         {toast && <Toast msg={toast.msg} action={toast.action} onDone={() => setToast(null)} T={TH} />}
         {!isInitializing && libraryReady && showOnboarding && !welcome && !isTv && (
