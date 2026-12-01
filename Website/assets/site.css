@@ -269,6 +269,23 @@ a { color: inherit; text-decoration: none; }
    cropped at the bottom, which keeps the header and the first rows sharp at
    the frame's aspect ratio. */
 .phone-shot { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
+/* The films show the whole screen: the player opens from the bottom, so the
+   frame is not cut short and faded like a still one was. 360 x 640, the size
+   the app was filmed at. */
+.phone-loop { -webkit-mask-image: none; mask-image: none; }
+.phone-loop .phone-screen { height: 640px; }
+.loop-toggle {
+  display: block; margin: 18px auto 0; padding: 8px 14px;
+  font: inherit; font-size: var(--mp-text-small); color: var(--mp-muted);
+  background: none; border: 0; cursor: pointer;
+}
+@media (max-width: 440px) {
+  .phone-row { gap: 14px; }
+  .phone-loop { width: calc(100vw - 88px); }
+  .phone-loop .phone-screen { height: auto; aspect-ratio: 9 / 16; }
+}
+.loop-toggle[hidden] { display: none; }
+.loop-toggle:hover { color: var(--mp-text); }
 /* ── Download block ───────────────────────────────────────────────────── */
 .claim { max-width: 700px; }
 .get {

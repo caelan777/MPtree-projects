@@ -46,6 +46,44 @@
     });
   }
 
+  /* ── How it looks: the films ─────────────────────────────────────────
+   * Nothing is fetched until the phones are near, and a film only runs while
+   * it is on screen. The button stops all of them. Someone who asked for less
+   * motion gets the stills and can start the films themselves.
+   */
+  var loops = document.querySelectorAll(".phone-loop video");
+  var loopBtn = document.querySelector(".loop-toggle");
+  if (loops.length && loopBtn && "IntersectionObserver" in window) {
+    var loopsOn = !reduceMotion;
+    var seen = [];
+    var setLoop = function (v) {
+      if (loopsOn && seen.indexOf(v) > -1) {
+        v.muted = true;
+        var p = v.play();
+        if (p && p.catch) p.catch(function () {});
+      } else {
+        v.pause();
+      }
+    };
+    var label = function () { loopBtn.textContent = loopsOn ? "Pause the videos" : "Play the videos"; };
+    var watch = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        var at = seen.indexOf(e.target);
+        if (e.isIntersecting && at < 0) seen.push(e.target);
+        if (!e.isIntersecting && at > -1) seen.splice(at, 1);
+        setLoop(e.target);
+      });
+    }, { threshold: 0.35 });
+    for (var v = 0; v < loops.length; v++) watch.observe(loops[v]);
+    loopBtn.hidden = false;
+    label();
+    loopBtn.addEventListener("click", function () {
+      loopsOn = !loopsOn;
+      label();
+      for (var i = 0; i < loops.length; i++) setLoop(loops[i]);
+    });
+  }
+
   /* ── What it does: folded on a phone ─────────────────────────────────
    * Each feature name becomes a button that opens its line. The folding
    * itself is CSS and only applies on a narrow screen (see site.css), so on
