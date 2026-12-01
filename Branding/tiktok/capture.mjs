@@ -24,17 +24,13 @@
  * "show taps" circles.
  *
  * Options: --fps 30  --dsf 4  --lang en|nl  --rebuild  --quality 92
- *          --takes site  --view 360x612  --app <folder of the app>
  */
 import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HERE, ROOT, CACHE, arg, flag, serve, launchChrome, loaded, ensureFonts } from "./lib.mjs";
+import { TAKES } from "./takes.mjs";
 import { SLEEVES } from "./covers.mjs";
-
-// --takes site films takes-site.mjs, the loops on the website.
-const SET = arg("takes", "");
-const { TAKES } = await import(SET ? `./takes-${SET}.mjs` : "./takes.mjs");
 
 const FPS  = Number(arg("fps", 30));
 // 4 rather than the phone's own 3: the frame is 1440 wide and render.mjs scales
@@ -48,18 +44,17 @@ const TRACE = arg("trace", "");
 
 // A 360 css px wide phone, the commonest Android width, as tall as a 9:16
 // frame leaves once the status bar is drawn above it: (1920 - 84) / 3.
-const [viewW, viewH] = arg("view", "360x612").split("x").map(Number);
-export const VIEW = { w: viewW, h: viewH };
+export const VIEW = { w: 360, h: 612 };
 
 const BUILD = join(CACHE, "app");
-const APP   = arg("app", join(ROOT, "MPTree-App"));
+const APP   = join(ROOT, "MPTree-App");
 
 if (flag("list")) {
   for (const [name, t] of Object.entries(TAKES)) console.log(`  ${name.padEnd(12)} ${t.length}s${t.speed ? ` at ${t.speed}x` : ""}  ${t.about || ""}`);
   process.exit(0);
 }
 
-const wanted = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && !(all[i - 1] || "").match(/^--(fps|dsf|lang|quality|jobs|trace|takes|view|app)$/));
+const wanted = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && !(all[i - 1] || "").match(/^--(fps|dsf|lang|quality|jobs|trace)$/));
 const names = wanted.length ? wanted : Object.keys(TAKES);
 for (const n of names) if (!TAKES[n]) { console.error(`No take called "${n}". Try --list.`); process.exit(1); }
 
@@ -303,7 +298,7 @@ async function film(name, take, origin, fontsReady) {
     });
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await cdp.send("Emulation.setEmulatedMedia", { features: [
-      { name: "prefers-color-scheme", value: take.theme || "dark" },
+      { name: "prefers-color-scheme", value: "dark" },
       { name: "prefers-reduced-motion", value: "no-preference" },
     ] });
 
@@ -313,7 +308,7 @@ async function film(name, take, origin, fontsReady) {
     const vclock = readFileSync(join(HERE, "vclock.js"), "utf8");
     // `date`: the moment a take is set at, for one that depends on the day.
     const epoch = take.date ? `window.__vclockEpoch = ${Date.parse(take.date)};\n` : "";
-    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: epoch + vclock + "\n" + PAGE_HELPERS + ";" + (take.inject || "") });
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: epoch + vclock + "\n" + PAGE_HELPERS });
     await loaded(cdp, () => cdp.send("Page.navigate", { url: origin + "/" }));
 
     // `speed` films in slow motion: at 0.25 each frame moves the app on by a

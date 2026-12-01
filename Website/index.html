@@ -50,7 +50,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=55">
+<link rel="stylesheet" href="assets/site.css?v=56">
 </head>
 <body>
 
@@ -112,10 +112,10 @@
 
   </section>
 
-  <!-- ── Interface. Films of the real app, so they cannot drift from the real
-       thing. MPTree 1.7.5, filmed with Branding/tiktok/takes-site.mjs and cut
-       by Branding/build-site-loops.mjs; run both again when the interface
-       changes. assets/site.js plays them only while they are on screen. ── -->
+  <!-- ── Interface. Real screenshots of the app, so they cannot drift from
+       the real thing. The phones are MPTree 1.7.0, captured with
+       Branding/store/app-screens/capture/flows-site-1.7.0.mjs; run it again
+       when the interface changes, then Branding/build-site-images.mjs. ─────────────────────────────────────── -->
   <section id="look" class="section wrap">
     <h2>How it looks</h2>
     <p class="section-lede">
@@ -133,32 +133,31 @@
     <div id="look-android" role="tabpanel">
     <div class="phone-strip">
       <div class="phone-row">
-        <div class="phone phone-loop">
+        <div class="phone">
           <div class="phone-screen">
-            <video class="phone-shot" muted loop playsinline preload="none" disablepictureinpicture
-                   poster="assets/video/look-swipe.webp?v=2" width="720" height="1280" aria-label="The MPTree song list being scrolled, then a swipe to the playlists and back">
-              <source src="assets/video/look-swipe.mp4?v=2" type="video/mp4">
-            </video>
+            <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=49"
+                 srcset="assets/img/screens/songs-720.webp?v=49 720w, assets/img/screens/songs-1080.webp?v=49 1080w" sizes="360px"
+                 alt="The MPTree song list, with a track playing in the bar at the bottom"
+                 width="1080" height="2160" loading="lazy">
           </div>
         </div>
-        <div class="phone phone-loop">
+        <div class="phone">
           <div class="phone-screen">
-            <video class="phone-shot" muted loop playsinline preload="none" disablepictureinpicture
-                   poster="assets/video/look-player.webp?v=2" width="720" height="1280" aria-label="The player open on a turning record, skipping to the next song">
-              <source src="assets/video/look-player.mp4?v=2" type="video/mp4">
-            </video>
+            <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=49"
+                 srcset="assets/img/screens/playlists-720.webp?v=49 720w, assets/img/screens/playlists-1080.webp?v=49 1080w" sizes="360px"
+                 alt="The MPTree playlists page, with the automatic playlists above your own"
+                 width="1080" height="2160" loading="lazy">
           </div>
         </div>
-        <div class="phone phone-loop">
+        <div class="phone">
           <div class="phone-screen">
-            <video class="phone-shot" muted loop playsinline preload="none" disablepictureinpicture
-                   poster="assets/video/look-discover.webp?v=2" width="720" height="1280" aria-label="Discover opening over the songs, with free music to download">
-              <source src="assets/video/look-discover.mp4?v=2" type="video/mp4">
-            </video>
+            <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=49"
+                 srcset="assets/img/screens/discover-720.webp?v=49 720w, assets/img/screens/discover-1080.webp?v=49 1080w" sizes="360px"
+                 alt="Discover in MPTree: search free music, and the songs popular this week, each with a download button"
+                 width="1080" height="2160" loading="lazy">
           </div>
         </div>
       </div>
-      <button type="button" class="loop-toggle" hidden>Pause the videos</button>
     </div>
     </div>
 
@@ -303,6 +302,6 @@
   </div>
 </footer>
 
-<script src="assets/site.js?v=50" defer></script>
+<script src="assets/site.js?v=51" defer></script>
 </body>
 </html>
