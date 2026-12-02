@@ -24,27 +24,44 @@ and the published page is safe to open anywhere.
 
 ## Refreshing it
 
-```bash
-node Dashboard/collect.mjs
-```
+The scheduled task "MPTree dashboard verversen" (Claude desktop app, every three
+hours) does it on its own:
 
-Then ask Claude to refresh the dashboard. That is two steps:
+1. runs `node Dashboard/collect.mjs` (PowerShell),
+2. writes the whole `data.json` into the artifact's database as `live/latest`,
+3. writes `snapshot` as `history/<snapshot.date>`.
 
-1. Republish `dashboard.build.html` to the artifact (the latest numbers).
-2. Write `snapshot` from `data.json` into the artifact's database as
-   `history/<snapshot.date>`. The Geschiedenis section draws its lines from
-   those rows. A second refresh on the same day replaces that day's row.
+The page listens to `live/latest` and redraws by itself when a newer
+`collectedAt` arrives, so a refresh needs no republish. Republish
+`dashboard.build.html` only when `dashboard.html` itself changed (or
+RELEASES did). The numbers baked into that file are the fallback for when the
+database cannot be reached.
 
-The database rules let only the owner write (`write: "owner"` on the root), so
-nobody the page is shared with can change the history. Step 2 can run without
-step 1; the history then grows while the baked numbers stay as they were.
-
-Note: the "MPTree TV numbers" task runs `collect.mjs` every hour, so
-`data.json` is usually fresh already. It does not write to the database.
+How fresh that is depends on the source, not on the page: Cloudflare and the
+app counter are minutes old, Google Play's reports arrive 2 to 4 days late (the
+page says "t/m" per source), AdMob is not connected yet.
 
 The page shows the time of the last refresh, and says so plainly when that is
-more than two days old. A dashboard quietly showing last week's numbers is
-worse than no dashboard.
+more than two days old.
+
+## The page
+
+White and black ink, with violet as the one accent: the open source, the
+selected range and tile, the main line in each chart, and every explanation.
+(The app keeps violet for selection only; this internal page uses it as its
+accent because Caelan asked for one.)
+
+A side panel lists each source as its own view (`#overzicht`, `#play`, `#app`,
+`#pro`, `#web`, `#releases`, `#geschiedenis`, `#bronnen`); on a phone it turns
+into a row of buttons. Each view opens with a "Zo lees je dit" box, and every
+metric carries a plain Dutch explanation (`info` in `buildMetrics`).
+
+The overview starts with "Vandaag tot nu toe": the unfinished day from the app
+counter and Cloudflare, which both count in UTC days. Google Play is not in it,
+because Google delivers days late. Below that, a range picker (7, 28, 90 days,
+all) and a compare switch scope everything; the tiles pick the metric in the
+large chart; every chart has a crosshair tooltip (mouse, touch, arrow keys).
+Sources keep 180 days so 90 days can be compared with the 90 before.
 
 ## What needs setting up
 

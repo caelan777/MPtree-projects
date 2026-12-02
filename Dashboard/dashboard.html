@@ -1,688 +1,882 @@
 <title>MPTree Cijfers</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;900&display=swap">
 <style>
-/* Layout: a fixed side panel (sections, layout settings, the screen map) and one scrolling work area.
-   The brand is black and white, so state is shown by shape (arrows, filled or outlined pills), never by colour. */
-/* Glossy black like the reference: a soft light from the top, cards that catch it, fine grain,
-   and three small colours used sparingly: an ember accent for the one thing to look at,
-   green for up and red for down. Internal tool only; the app itself stays black and white. */
+/* Layout: a side panel lists every source, the main area shows one at a time.
+   White ground and black ink like the light app theme. One accent, violet, does
+   the guiding: the open source, the selected range and tile, the main line in a
+   chart, and every explanation. Deliberately light only: Caelan asked for white. */
 :root {
-  --bg: #eeeef0; --panel: #ffffff; --raise: #ececee; --line: #dedee2;
-  --ink: #0b0b0d; --soft: #5d5e64; --faint: #a3a4aa; --inv: #ffffff;
-  --card-hi: #ffffff; --glow: rgba(255, 255, 255, .9); --shine: rgba(0, 0, 0, .04);
-  --accent: #e8480c; --accent-soft: rgba(232, 72, 12, .14);
-  --up: #12a150; --up-soft: rgba(18, 161, 80, .13); --down: #d92d2d; --down-soft: rgba(217, 45, 45, .12);
-  --grain-op: .025;
-  --display: "Schibsted Grotesk", "Segoe UI", Roboto, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+  --bg: #ffffff; --side: #faf9fc; --raise: #f4f3f7; --line: #dcdae2; --hair: #ecebf0;
+  --ink: #15131a; --soft: #5f5c68; --faint: #94919c; --alt: #a19eaa;
+  --acc: #6d28d9; --acc-ink: #4c1d95; --acc-soft: #f3eefd; --acc-mid: #e4d9fb;
+  --font: "Schibsted Grotesk", "Segoe UI", Roboto, system-ui, sans-serif;
+  --head: 57px;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #060607; --panel: #0f0f11; --raise: #1b1b1f; --line: rgba(255, 255, 255, .07);
-  --ink: #f4f4f5; --soft: #a3a4aa; --faint: #5d5e64; --inv: #08080a;
-  --card-hi: #1c1c20; --glow: rgba(255, 255, 255, .07); --shine: rgba(255, 255, 255, .06);
-  --accent: #ff5a1f; --accent-soft: rgba(255, 90, 31, .16);
-  --up: #3ddc84; --up-soft: rgba(61, 220, 132, .14); --down: #ff4d4d; --down-soft: rgba(255, 77, 77, .15);
-  --grain-op: .06; color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #060607; --panel: #0f0f11; --raise: #1b1b1f; --line: rgba(255, 255, 255, .07);
-  --ink: #f4f4f5; --soft: #a3a4aa; --faint: #5d5e64; --inv: #08080a;
-  --card-hi: #1c1c20; --glow: rgba(255, 255, 255, .07); --shine: rgba(255, 255, 255, .06);
-  --accent: #ff5a1f; --accent-soft: rgba(255, 90, 31, .16);
-  --up: #3ddc84; --up-soft: rgba(61, 220, 132, .14); --down: #ff4d4d; --down-soft: rgba(255, 77, 77, .15);
-  --grain-op: .06; color-scheme: dark }
-
 * { box-sizing: border-box; }
-html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 400 14px/1.45 var(--display); display: flex; overflow: hidden; }
-main { background: radial-gradient(1100px 520px at 55% -180px, var(--glow), transparent 70%), var(--bg); }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { font: 400 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--bg); }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.num, .v, .big, td.n { font-variant-numeric: tabular-nums; }
+h1, h2, h3 { text-wrap: balance; }
 
-/* Grain: one tiny noise tile, laid over every card */
-.card, .kpi, .side { position: relative; isolation: isolate; }
-.card::after, .kpi::after, .side::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1; opacity: var(--grain-op);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
-button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Top bar */
+header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); border-bottom: 1px solid var(--hair); }
+.bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-height: var(--head); padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--ink); }
+.brand svg { width: 24px; height: 24px; }
+.brand b { font-size: 18px; font-weight: 900; letter-spacing: -0.03em; }
+.brand span { color: var(--soft); font-weight: 500; }
+.status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); margin-left: auto; }
+.status i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--acc); flex: none; }
+.status.live i { background: var(--acc); }
+.status.old { color: var(--ink); font-weight: 700; }
+.btn { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; font-weight: 500; }
+.btn:hover { border-color: var(--acc); color: var(--acc-ink); }
 
-/* ── Side panel ─────────────────────────────────────────── */
-.side { flex: 0 0 248px; display: flex; flex-direction: column; gap: 18px; padding: 20px 14px 16px max(14px, env(safe-area-inset-left, 0px)); border-right: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; }
-.brand svg { width: 26px; height: 26px; color: var(--ink); }
-.brand b { font-size: 19px; font-weight: 900; letter-spacing: -0.03em; }
-.brand span { font-family: var(--mono); font-size: 11px; color: var(--soft); margin-left: auto; }
-.grp { display: flex; flex-direction: column; gap: 2px; }
-.grp h3 { margin: 0 0 4px; padding: 0 10px; font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
-.nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--soft); text-decoration: none; font-weight: 500; }
-.nav a:hover { background: var(--raise); color: var(--ink); }
-.nav a[aria-current="page"] { background: linear-gradient(180deg, var(--card-hi), var(--raise)); color: var(--ink); box-shadow: inset 0 1px 0 var(--shine), 0 0 0 1px var(--line); }
-.nav a[aria-current="page"] svg { color: var(--accent); }
-.nav a svg { width: 17px; height: 17px; flex: none; }
-.nav a .n { margin-left: auto; font: 500 11px var(--mono); padding: 1px 7px; border-radius: 99px; border: 1px solid currentColor; opacity: .75; }
-.stamp { margin-top: auto; padding: 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 12.5px; color: var(--soft); }
-.stamp b { display: block; color: var(--ink); font-weight: 700; font-size: 13px; }
-.stamp code { font-family: var(--mono); font-size: 11.5px; color: var(--ink); background: var(--raise); padding: 1px 5px; border-radius: 4px; }
-.stamp.old { border-color: var(--ink); border-width: 2px; }
+/* Side panel and main */
+.layout { display: grid; grid-template-columns: 252px minmax(0, 1fr); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.side { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--head)); align-self: start; max-height: calc(100vh - var(--head)); overflow-y: auto; padding-block: 18px 30px; padding-right: 18px; border-right: 1px solid var(--hair); }
+.side .cap { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 0 10px 8px; }
+.side nav { display: flex; flex-direction: column; gap: 2px; }
+.nav { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; column-gap: 9px; row-gap: 1px; align-items: baseline; padding: 9px 10px; border-radius: 10px; text-decoration: none; color: var(--ink); }
+.nav:hover { background: var(--raise); }
+.nav .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); align-self: center; }
+.nav .dot.ok { background: var(--ink); border-color: var(--ink); }
+.nav .nm { font-weight: 700; font-size: 14px; }
+.nav .fr { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.nav .ds { grid-column: 2 / -1; font-size: 12.5px; color: var(--soft); line-height: 1.35; }
+.nav[aria-current="page"] { background: var(--acc-soft); }
+.nav[aria-current="page"] .nm { color: var(--acc-ink); }
+.nav[aria-current="page"] .dot.ok { background: var(--acc); border-color: var(--acc); }
+.nav[aria-current="page"] .fr { color: var(--acc); }
+.side .key { margin: 18px 10px 0; font-size: 12px; color: var(--soft); display: flex; flex-direction: column; gap: 5px; }
+.side .key span { display: flex; align-items: center; gap: 8px; }
+.side .key i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); flex: none; }
+.side .key i.ok { background: var(--ink); border-color: var(--ink); }
 
-/* ── Work area ──────────────────────────────────────────── */
-main { flex: 1 1 auto; min-width: 0; overflow-y: auto; }
-.wrap { max-width: 1320px; margin: 0 auto; padding-block: 22px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 18px; }
-.top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
-.top .crumb { font: 500 12px var(--mono); color: var(--soft); }
-.top h1 { margin: 2px 0 0; font-size: clamp(26px, 3.4vw, 36px); font-weight: 900; letter-spacing: -0.035em; line-height: 1.05; text-wrap: balance; }
-.top p { margin: 4px 0 0; color: var(--soft); max-width: 62ch; }
-.top .tools { margin-left: auto; display: flex; gap: 6px; }
-.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 6px 13px; cursor: pointer; font-weight: 500; font-size: 13px; }
-.btn:hover { border-color: var(--ink); }
-a.btn { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; }
-a.btn.primary { color: #fff; }
-.btn.on { background: var(--ink); color: var(--inv); border-color: var(--ink); }
-.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 6px 18px -6px var(--accent); }
+main { min-width: 0; padding-block: 22px 70px; padding-left: 30px; }
+.vh h1 { margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -0.035em; line-height: 1.1; }
+.vh p { margin: 4px 0 0; color: var(--soft); max-width: 68ch; }
 
+/* The explanation box: the accent says "this tells you how to read it" */
+.explain { margin-top: 16px; background: var(--acc-soft); border-radius: 14px; padding: 14px 18px 14px 16px; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px 12px; max-width: 900px; }
+.explain .q { width: 26px; height: 26px; border-radius: 50%; background: var(--acc); color: #fff; font-weight: 900; font-size: 14px; display: grid; place-items: center; }
+.explain h2 { margin: 2px 0 2px; font-size: 14px; font-weight: 700; color: var(--acc-ink); }
+.explain ul { grid-column: 2; margin: 0; padding-left: 18px; color: var(--ink); display: flex; flex-direction: column; gap: 3px; }
+.explain li::marker { color: var(--acc); }
+.explain .x { grid-column: 2; justify-self: start; margin-top: 4px; border: 0; background: none; padding: 0; color: var(--acc-ink); font-size: 12.5px; font-weight: 500; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.explain.shut { grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; padding-block: 9px; }
+.explain.shut ul { display: none; }
+.explain.shut .x { grid-column: 3; margin: 0; }
+
+/* Controls: one row above everything they scope */
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 18px 0 16px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; padding: 2px; gap: 2px; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--soft); }
+.seg button:hover { background: var(--raise); color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--acc); color: #fff; }
+.check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; user-select: none; }
+.check input { width: 16px; height: 16px; accent-color: var(--acc); margin: 0; }
+.check input:disabled + span { color: var(--faint); }
+.controls .hint { font-size: 12.5px; color: var(--soft); }
+
+/* Today so far: the one place where an unfinished day is shown, so it is set apart */
+.today { border: 1.5px solid var(--acc); border-radius: 14px; padding: 13px 16px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+.today-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.today-h h2 { margin: 0; font-size: 15px; font-weight: 900; color: var(--acc-ink); display: flex; align-items: center; gap: 8px; }
+.today-h h2 i { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); flex: none; }
+.today-h span { font-size: 12.5px; color: var(--soft); }
+.today-g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.today-g div { background: var(--acc-soft); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.today-g .sc { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--acc); }
+.today-g .l { font-size: 13px; color: var(--soft); font-weight: 500; }
+.today-g .v { font-size: 26px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; color: var(--acc-ink); font-variant-numeric: tabular-nums; }
+.today-g .h { font-size: 12px; color: var(--soft); }
+@media (max-width: 760px) { .today-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Tiles: Play Console style metric cards; the selected one feeds the big chart */
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 14px 14px 0 0; overflow: hidden; }
+.tile { all: unset; box-sizing: border-box; cursor: pointer; padding: 13px 16px 12px; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tile:hover { background: var(--raise); }
+.tile[aria-pressed="true"] { background: var(--acc-soft); }
+.tile[aria-pressed="true"] .v { color: var(--acc-ink); }
+.tile:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.tile .sc { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
+.tile[aria-pressed="true"] .sc { color: var(--acc); }
+.tile .l { font-size: 13px; color: var(--soft); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .v { font-size: 24px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; }
+.tile .d { font-size: 12px; color: var(--soft); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.tile svg { width: 100%; height: 26px; display: block; margin-top: 4px; }
+.tile svg path { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.tile[aria-pressed="true"] svg path { stroke: var(--acc); }
+.tile svg path.p, .tile[aria-pressed="true"] svg path.p { stroke: var(--alt); stroke-dasharray: 3 3; stroke-width: 1.2; }
+.chg { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.chg.flat { color: var(--soft); font-weight: 500; }
+
+.hero { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 10px; }
+.hero-h { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 18px; }
+.hero-h h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.hero-h .big { font-size: 34px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; color: var(--acc-ink); }
+.hero-h .meta { font-size: 12.5px; color: var(--soft); }
+.hero-h .legend { margin-left: auto; }
+
+/* Cards */
 .grid { display: grid; gap: 14px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
-.card { background: linear-gradient(180deg, var(--card-hi), var(--panel) 46%); box-shadow: inset 0 1px 0 var(--shine), 0 10px 30px -18px rgba(0,0,0,.5); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.s3 { grid-column: span 3; } .s4 { grid-column: span 4; } .s5 { grid-column: span 5; } .s6 { grid-column: span 6; } .s7 { grid-column: span 7; } .s8 { grid-column: span 8; } .s12 { grid-column: span 12; }
-@media (max-width: 1100px) { .s3 { grid-column: span 6; } .s4, .s5, .s7, .s8 { grid-column: span 12; } .s6 { grid-column: span 12; } }
-.card h2 { margin: 0; font-size: 13px; font-weight: 500; color: var(--soft); display: flex; align-items: center; gap: 8px; }
-.card h2 .src { margin-left: auto; font: 400 11px var(--mono); color: var(--faint); white-space: nowrap; }
-.big { font-size: 34px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
-.big small { font-size: 16px; font-weight: 500; letter-spacing: 0; color: var(--soft); margin-left: 4px; }
-.sub { font-size: 12.5px; color: var(--soft); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.chip { display: inline-flex; align-items: center; gap: 3px; font: 500 11.5px var(--mono); padding: 1px 7px; border-radius: 99px; border: 1px solid var(--ink); white-space: nowrap; }
-.chip.up { background: var(--up-soft); color: var(--up); border-color: transparent; }
-.chip.down { background: var(--down-soft); color: var(--down); border-color: transparent; }
-.chip.flat { border-color: var(--line); color: var(--soft); }
-.note { font-size: 12px; color: var(--soft); margin: 0; }
-
-/* KPI tiles: small, many, same edges */
-.kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-.kpi { background: linear-gradient(180deg, var(--card-hi), var(--panel) 70%); box-shadow: inset 0 1px 0 var(--shine); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.kpi .l { font-size: 12px; color: var(--soft); }
-.kpi .v { font-size: 25px; font-weight: 900; letter-spacing: -0.035em; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.kpi .v small { font-size: 13px; font-weight: 500; color: var(--soft); letter-spacing: 0; margin-left: 3px; }
-.kpi .h { font: 400 11px var(--mono); color: var(--faint); }
-.kpi.missing .v { color: var(--faint); }
+.card { border: 1px solid var(--line); border-radius: 14px; padding: 15px 17px; background: var(--bg); min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.s4 { grid-column: span 4; } .s6 { grid-column: span 6; } .s8 { grid-column: span 8; } .s12 { grid-column: span 12; }
+@media (max-width: 1100px) { .s4, .s6, .s8 { grid-column: span 12; } }
+@media (min-width: 1101px) and (max-width: 1320px) { .s4 { grid-column: span 6; } .s8 { grid-column: span 12; } }
+.card h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.card h3 .src { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--faint); white-space: nowrap; }
+.card .val { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.card .val b { font-size: 26px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; }
+.card .val span { font-size: 12.5px; color: var(--soft); }
+.why { margin: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--acc-ink); }
+.why .i, .hero .i { width: 16px; height: 16px; border-radius: 50%; background: var(--acc-mid); color: var(--acc-ink); font-size: 10.5px; font-weight: 900; display: grid; place-items: center; margin-top: 1px; font-style: normal; }
+.why b { font-weight: 700; }
+.why + .why { margin-top: -3px; }
+.note { margin: 0; font-size: 12px; color: var(--soft); }
+.mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.mini div { border: 1px solid var(--hair); border-radius: 10px; padding: 10px 12px; }
+.mini .l { font-size: 12px; color: var(--soft); }
+.mini .v { font-size: 20px; font-weight: 900; letter-spacing: -0.02em; }
+.mini .h { font-size: 11.5px; color: var(--acc-ink); }
 
 /* Charts */
-.chart { width: 100%; height: auto; display: block; overflow: visible; }
-.chart text { font: 400 10.5px var(--mono); fill: var(--faint); }
-.chart .grid-l { stroke: var(--line); stroke-width: 1; }
-.chart .ln { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
-.chart .ln2 { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; opacity: .9; }
-.chart .ar { fill: url(#fade); }
-.chart .fade-top { stop-color: var(--ink); stop-opacity: .16; }
-.chart .fade-bot { stop-color: var(--ink); stop-opacity: 0; }
-.chart .bar { fill: var(--raise); stroke: var(--line); }
-.chart .bar2 { fill: var(--faint); opacity: .55; }
-.chart .bar-hi { fill: url(#hot); }
-.chart .hot-top { stop-color: var(--accent); }
-.chart .hot-bot { stop-color: var(--accent); stop-opacity: .25; }
-.chart .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
-.chart .halo { fill: var(--accent); opacity: .22; }
-.chart .tip rect { fill: var(--raise); stroke: var(--line); }
-.chart .tip text { fill: var(--ink); font-weight: 500; }
-.chart .tip .d { fill: var(--soft); font-weight: 400; }
+.ch { position: relative; outline: none; touch-action: pan-y; }
+.ch svg { display: block; width: 100%; overflow: visible; }
+.ch text { font: 400 10.5px var(--font); fill: var(--faint); font-variant-numeric: tabular-nums; }
+.ch .g { stroke: var(--hair); }
+.ch .base { stroke: var(--line); }
+.ch .l0 { fill: none; stroke: var(--acc); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ch .l1 { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ch .lp { fill: none; stroke: var(--alt); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.ch .ar { fill: url(#fadeAcc); }
+.ch .x { stroke: var(--ink); stroke-width: 1; opacity: 0; }
+.ch .dt { stroke: #fff; stroke-width: 2; opacity: 0; }
+.ch.on .x, .ch.on .dt { opacity: 1; }
+.ch .bar { fill: var(--acc); }
+.ch .bar.dim { opacity: .35; }
+.tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 6px 20px -8px rgba(20,10,40,.25); padding: 8px 10px; font-size: 12px; min-width: 130px; opacity: 0; transition: opacity .08s; z-index: 5; white-space: nowrap; }
+.ch.on .tip { opacity: 1; }
+.tip .t { color: var(--soft); margin-bottom: 4px; }
+.tip .r { display: flex; align-items: center; gap: 8px; }
+.tip .r i, .legend i { width: 14px; height: 0; border-top: 2px solid var(--acc); flex: none; }
+.tip .r i.alt, .legend i.alt { border-color: var(--ink); }
+.tip .r i.prev, .legend i.prev { border-top: 2px dashed var(--alt); }
+.tip .r b { font-weight: 700; font-size: 13px; }
+.tip .r span { color: var(--soft); }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--soft); }
-.legend i { display: inline-block; width: 14px; height: 3px; background: var(--ink); vertical-align: middle; margin-right: 6px; border-radius: 2px; }
-.legend i.b { background: var(--faint); height: 8px; width: 8px; }
-.legend i.d { background: var(--accent); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
 
-/* Heatmap: one square per day, weeks as columns, like the reference's cash grid */
-.heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(8px, 20px); gap: 4px; }
-.heat i { aspect-ratio: 1; border-radius: 3px; background: var(--ink); min-width: 0; }
-.heat i.z { background: var(--raise); }
-.heat i.hi { background: var(--accent); box-shadow: 0 0 10px var(--accent-soft); }
-.heat-wrap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: stretch; }
-.heat-days { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 4px; font: 400 10px var(--mono); color: var(--faint); align-items: center; }
-
-/* Ranked lists */
-.rank { display: flex; flex-direction: column; gap: 7px; }
+/* Ranked lists and tables */
+.rank { display: flex; flex-direction: column; gap: 8px; }
 .rank .r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; font-size: 13px; }
-.rank .r .bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--raise); overflow: hidden; }
-.rank .r .bar span { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
-.rank .r:first-child .bar span { background: linear-gradient(90deg, var(--accent-soft), var(--accent)); }
-.rank .r .v { font: 500 12px var(--mono); }
-
-/* Funnel */
-.funnel { display: flex; flex-direction: column; gap: 6px; }
-.funnel .st { display: grid; grid-template-columns: 150px minmax(0, 1fr) 70px; align-items: center; gap: 10px; font-size: 13px; }
-.funnel .st .track { height: 26px; background: var(--raise); border-radius: 7px; overflow: hidden; }
-.funnel .st .track span { display: block; height: 100%; background: linear-gradient(90deg, var(--faint), var(--ink)); border-radius: 7px; min-width: 2px; }
-.funnel .st:last-child .track span { background: linear-gradient(90deg, var(--accent-soft), var(--accent)); }
-.funnel .st .v { font: 500 12px var(--mono); text-align: right; }
-@media (max-width: 560px) { .funnel .st { grid-template-columns: 100px minmax(0, 1fr) 54px; } }
-
+.rank .r span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank .r .v { font-weight: 700; }
+.rank .r .track { grid-column: 1 / -1; height: 4px; background: var(--raise); border-radius: 2px; }
+.rank .r .track span { display: block; height: 100%; background: var(--acc); border-radius: 2px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { text-align: left; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding: 0 8px 8px 0; border-bottom: 1px solid var(--line); }
-td { padding: 9px 8px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-td.num { font: 500 12.5px var(--mono); text-align: right; white-space: nowrap; }
-th.num { text-align: right; }
+th { text-align: left; font-size: 11.5px; font-weight: 500; color: var(--faint); padding: 0 10px 8px 0; border-bottom: 1px solid var(--line); }
+td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--hair); vertical-align: top; }
+td.n, th.n { text-align: right; white-space: nowrap; }
 .tw { overflow-x: auto; }
-.pill { display: inline-block; font: 500 11px var(--mono); border-radius: 99px; padding: 1px 8px; border: 1px solid var(--ink); white-space: nowrap; }
-.pill.fill { background: var(--up-soft); color: var(--up); border-color: transparent; }
-.pill.ready { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.pill { display: inline-block; font-size: 11.5px; font-weight: 500; border-radius: 99px; padding: 1px 8px; border: 1px solid var(--ink); white-space: nowrap; }
+.pill.fill { background: var(--ink); color: #fff; }
 .pill.ghost { border-color: var(--line); color: var(--soft); }
+.review { border-top: 1px solid var(--hair); padding-top: 8px; font-size: 13px; }
+.review:first-of-type { border-top: 0; padding-top: 0; }
+.review .m { font-size: 12px; color: var(--soft); }
 
-/* Layout editor */
-.edit-list { display: flex; flex-direction: column; gap: 6px; }
-.edit-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-.edit-row b { font-weight: 700; }
-.edit-row span { color: var(--soft); font-size: 12.5px; }
-.edit-row .ctl { margin-left: auto; display: flex; gap: 4px; }
-.edit-row .ctl button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
-.edit-row .ctl button:hover:not(:disabled) { border-color: var(--ink); }
-.edit-row .ctl button:disabled { opacity: .3; cursor: default; }
-.edit-row.off b, .edit-row.off span { opacity: .45; text-decoration: line-through; }
-.sw { position: relative; width: 38px; height: 22px; flex: none; }
-.sw input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.sw i { position: absolute; inset: 0; border-radius: 99px; background: var(--raise); border: 1px solid var(--line); pointer-events: none; }
-.sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--faint); transition: transform .15s; }
-.sw input:checked + i { background: var(--accent); border-color: var(--accent); }
-.sw input:checked + i::after { background: var(--inv); transform: translateX(16px); }
-.sw input:focus-visible + i { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Screen map overlay */
+.map { position: fixed; inset: 0; z-index: 50; background: #fff; display: none; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
+.map.open { display: flex; }
+.map .mh { display: flex; align-items: center; gap: 10px; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); border-bottom: 1px solid var(--hair); }
+.map iframe { flex: 1; border: 0; width: 100%; }
 
-/* Screen map view: the map fills the work area */
-.map-host { flex: 1 1 auto; min-height: 520px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--panel); }
-.map-host iframe { width: 100%; height: 100%; border: 0; display: block; }
-main.full .wrap { height: 100%; max-width: none; }
-
-/* Phone: the side panel becomes a scrolling strip on top */
-@media (max-width: 820px) {
-  body { flex-direction: column; }
-  .side { flex: 0 0 auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-  .side::-webkit-scrollbar { display: none; }
-  .brand { padding: 0 8px 0 0; } .brand span, .grp h3, .stamp { display: none; }
-  .grp { flex-direction: row; gap: 2px; }
-  .nav a { white-space: nowrap; padding: 7px 10px; } .nav a .n { display: none; }
-  .top .tools { margin-left: 0; }
+/* Phone and small tablet: the side panel becomes a strip of source buttons */
+@media (max-width: 880px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .side { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--head)); z-index: 15; background: var(--bg); max-height: none; overflow: visible; padding: 8px 0; border-right: 0; border-bottom: 1px solid var(--hair); margin: 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding-left: max(16px, env(safe-area-inset-left, 0px)); }
+  .side .cap, .side .key { display: none; }
+  .side nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 6px; padding-right: 16px; }
+  .nav { display: flex; gap: 7px; align-items: center; padding: 6px 11px; border: 1px solid var(--line); border-radius: 99px; white-space: nowrap; }
+  .nav .ds, .nav .fr { display: none; }
+  .nav .nm { font-size: 13px; }
+  .nav[aria-current="page"] { border-color: var(--acc); }
+  main { padding-left: 0; padding-top: 16px; }
+  .status { margin-left: 0; order: 3; width: 100%; }
+}
+@media (max-width: 620px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile .v { font-size: 20px; }
+  .hero-h .legend { margin-left: 0; }
+  .vh h1 { font-size: 24px; }
+  .bar { gap: 8px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
-<aside class="side" aria-label="Onderdelen">
-  <div class="brand">__MARK__<b>MPTree</b><span id="ver"></span></div>
-  <nav class="grp nav" id="nav-main" aria-label="Cijfers"><h3>Cijfers</h3></nav>
-  <nav class="grp nav" id="nav-app" aria-label="App"><h3>App</h3></nav>
-  <nav class="grp nav" id="nav-tools" aria-label="Ordenen"><h3>Ordenen</h3></nav>
-  <div class="stamp" id="stamp"></div>
-</aside>
-<main id="main"><div class="wrap" id="view"></div></main>
+<header><div class="bar">
+  <a class="brand" href="#overzicht" aria-label="MPTree Cijfers, naar het overzicht">__MARK__<b>MPTree</b><span>Cijfers</span></a>
+  <div class="status" id="status" role="status"></div>
+  <button class="btn" id="openMap" type="button">Schermkaart</button>
+</div></header>
+
+<div class="layout">
+  <aside class="side" aria-label="Bronnen">
+    <p class="cap">Kies een bron</p>
+    <nav id="nav"></nav>
+    <div class="key"><span><i class="ok"></i>bron werkt</span><span><i></i>bron mist of is niet gekoppeld</span></div>
+  </aside>
+  <main id="main">
+    <div class="vh" id="vh"></div>
+    <div class="explain" id="explain"></div>
+    <div class="controls" id="controls">
+      <div class="seg" role="group" aria-label="Periode" id="range"></div>
+      <label class="check"><input type="checkbox" id="compare"><span>Vergelijk met de periode ervoor</span></label>
+      <span class="hint" id="hint"></span>
+    </div>
+    <div id="content"></div>
+  </main>
+</div>
+
+<div class="map" id="map" role="dialog" aria-label="Schermkaart" aria-modal="true">
+  <div class="mh"><b>Schermkaart</b><button class="btn" id="closeMap" type="button" style="margin-left:auto">Sluiten</button></div>
+</div>
 
 <script>
-const DATA = __SNAPSHOT__;
+/* The numbers baked in at publish, so the page is never blank. The page then
+   listens to its own database: live/latest holds the newest collect.mjs output,
+   written there every few hours, and history/<date> one row per day. */
+const BAKED = __SNAPSHOT__;
+let DATA = BAKED;
+const LIVE = { state: "laden", hist: [], histState: "laden" };
 
-/* What is out and what waits on Caelan. Not in any API, so kept here by hand. */
+/* What is out and what waits. Not in any API, so kept here by hand. */
 const RELEASES = [
-  { what: "Android, Google Play", ver: "1.7.0", code: 175, state: "live", note: "Live sinds 22 november: eigen audio-engine, sync-fix, menu's blijven open" },
-  { what: "Android, testbuild", ver: "141", code: 175, state: "test", note: "mp-tree.net/test.html" },
+  { what: "Android, Google Play", ver: "1.7.7", code: 182, state: "live", note: "Live sinds 2 december, testbuild 148" },
+  { what: "Android, testbuild", ver: "148", code: 182, state: "test", note: "mp-tree.net/test.html" },
   { what: "Windows, Microsoft Store", ver: "0.1.3", code: null, state: "live", note: "Live sinds 15 oktober" },
   { what: "Windows, Pro-winkel", ver: "", code: null, state: "wacht", note: "Lemon Squeezy-checkout nog in review" },
   { what: "iPhone", ver: "", code: null, state: "wacht", note: "Branch ios, sideloaden geblokkeerd door Apple" },
 ];
-
-/* KPIs that can be added, with what it takes. */
 const LATER = [
-  { kpi: "Omzet van Pro (per dag, per land)", how: "Play Console: geef het service-account de rechten Financiële gegevens. Dan schrijft Google sales- en earnings-rapporten in dezelfde bucket.", effort: "5 min" },
-  { kpi: "Reclame-inkomsten en eCPM", how: "AdMob API met een eigen OAuth-toegang. Leest inkomsten per dag en per land.", effort: "30 min" },
-  { kpi: "Windows-installaties en crashes", how: "Microsoft Partner Center analytics API, via een Azure AD-app.", effort: "45 min" },
-  { kpi: "Windows-gebruik (opens, Pro-pagina)", how: "De Windows-app de teller laten aanroepen met /a/windows/..., net als Android. Komt dan vanzelf hier binnen.", effort: "1 build" },
-  { kpi: "Verkopen via de webwinkel", how: "Lemon Squeezy API-sleutel, zodra de checkout live is.", effort: "15 min" },
-  { kpi: "Accounts en sync-apparaten", how: "Telgebeurtenissen sign-in en sync toevoegen aan de teller. Geen id, alleen aantallen.", effort: "1 build" },
-  { kpi: "Opslag in Drive per account", how: "Bewust niet: MPTree kan andermans Drive niet inzien en dat moet zo blijven.", effort: "nee" },
-  { kpi: "Retentie dag 1, 7, 30", how: "Alleen in Play Console (Gebruikersbehoud). Geen API. De teller kan het niet zonder id, en een id komt er niet.", effort: "handmatig" },
-  { kpi: "TikTok, Instagram, X volgers", how: "Geen bruikbare gratis API. Kan als handmatig getal met datum.", effort: "handmatig" },
+  { kpi: "AdMob: inkomsten, eCPM, vertoningen", how: "AdMob API met een eigen OAuth-toegang op deze laptop. Google zet de cijfers van vandaag binnen een paar uur klaar.", effort: "30 min" },
+  { kpi: "Omzet van Pro", how: "Play Console: geef het service-account de rechten Financiële gegevens. Dan komen sales-rapporten in dezelfde bucket.", effort: "5 min" },
+  { kpi: "Windows-installaties", how: "Microsoft Partner Center analytics API, via een Azure AD-app.", effort: "45 min" },
+  { kpi: "Windows-gebruik", how: "De Windows-app de teller laten aanroepen met /a/windows/..., net als Android.", effort: "1 build" },
+  { kpi: "Webwinkel-verkopen", how: "Lemon Squeezy API-sleutel, zodra de checkout live is.", effort: "15 min" },
+  { kpi: "Retentie dag 1, 7, 30", how: "Alleen in Play Console. Geen API, en de teller heeft geen id.", effort: "handmatig" },
 ];
 
 // ── Helpers ─────────────────────────────────────────────────────────────
-const S = DATA.sources || {};
-const fmt = (n, d = 0) => n == null || Number.isNaN(n) ? "–" : Number(n).toLocaleString("nl-NL", { maximumFractionDigits: d, minimumFractionDigits: d });
-const pct = (a, b, d = 0) => b ? fmt(a / b * 100, d) + "%" : "–";
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n, d = 0) => n == null || !Number.isFinite(+n) ? "geen" : Number(n).toLocaleString("nl-NL", { maximumFractionDigits: d, minimumFractionDigits: d });
+const short = n => Math.abs(n) >= 1e6 ? fmt(n / 1e6, 1) + "M" : Math.abs(n) >= 1e4 ? fmt(n / 1e3, 0) + "k" : Math.abs(n) >= 1e3 ? fmt(n / 1e3, 1) + "k" : fmt(n, n % 1 ? 1 : 0);
+const D = iso => new Date(iso + "T12:00:00Z");
+const day = iso => D(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+const dayLong = iso => D(iso).toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
+const addDays = (iso, n) => { const d = D(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const sum = (rows, f) => rows.reduce((t, r) => t + (f(r) || 0), 0);
-const dayLabel = d => new Date(d + "T12:00:00Z").toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
-const ago = iso => { const h = (Date.now() - new Date(iso)) / 36e5; return h < 1 ? "net" : h < 24 ? Math.round(h) + " uur geleden" : Math.round(h / 24) + " dagen geleden"; };
-function delta(now, before, unit = "") {
-  if (before == null || now == null || before === 0) return "";
-  const d = (now - before) / before * 100;
-  if (Math.abs(d) < 0.5) return `<span class="chip flat">= 0%</span>`;
-  return `<span class="chip ${d > 0 ? "up" : "down"}">${d > 0 ? "↗" : "↘"} ${fmt(Math.abs(d))}%${unit}</span>`;
-}
-const kpi = (label, value, hint = "", unit = "") =>
-  `<div class="kpi${value === "–" ? " missing" : ""}"><div class="l">${label}</div><div class="v">${value}${unit ? `<small>${unit}</small>` : ""}</div>${hint ? `<div class="h">${hint}</div>` : ""}</div>`;
-
-/* One line or area chart, with optional second line and bars. All marks share one scale. */
-function lineChart(rows, { y, y2, bars, h = 190, area = true, label = "", fmtY = v => fmt(v) }) {
-  if (!rows.length) return `<p class="note">Nog geen gegevens.</p>`;
-  const W = 640, P = { l: 36, r: 10, t: 12, b: 24 }, iw = W - P.l - P.r, ih = h - P.t - P.b;
-  const vals = rows.flatMap(r => [y(r), y2 ? y2(r) : 0, bars ? bars(r) : 0]).filter(v => v != null);
-  const max = Math.max(1, ...vals), step = niceStep(max), top = Math.ceil(max / step) * step;
-  const X = i => P.l + (rows.length === 1 ? iw / 2 : i / (rows.length - 1) * iw), Y = v => P.t + ih - v / top * ih;
-  let g = "";
-  for (let v = 0; v <= top + 1e-9; v += step) g += `<line class="grid-l" x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${P.l - 6}" y="${Y(v) + 3.5}" text-anchor="end">${fmtY(v)}</text>`;
-  const every = Math.max(1, Math.ceil(rows.length / 7));
-  rows.forEach((r, i) => { if (i % every === 0 || i === rows.length - 1) g += `<text x="${X(i)}" y="${h - 6}" text-anchor="middle">${dayLabel(r.date)}</text>`; });
-  g = `<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="fade-top"/><stop offset="1" class="fade-bot"/></linearGradient><linearGradient id="hot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="hot-top"/><stop offset="1" class="hot-bot"/></linearGradient></defs>` + g;
-  if (bars) {
-    const bw = Math.max(2, iw / rows.length * 0.55), bmax = Math.max(...rows.map(r => bars(r) || 0));
-    rows.forEach((r, i) => { const v = bars(r) || 0; g += `<rect class="${v && v === bmax ? "bar-hi" : "bar2"}" x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Y(0) - Y(v)}" rx="${Math.min(3, bw / 2)}"/>`; });
-  }
-  const pts = rows.map((r, i) => [X(i), Y(y(r) || 0)]);
-  const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("");
-  if (area) g += `<path class="ar" d="${d}L${X(rows.length - 1)} ${Y(0)}L${X(0)} ${Y(0)}Z"/>`;
-  if (y2) g += `<path class="ln2" d="${rows.map((r, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(y2(r) || 0).toFixed(1)).join("")}"/>`;
-  g += `<path class="ln" d="${d}"/>`;
-  // The last point gets a glow and a small label, like the tooltip in the reference.
-  const e = pts[pts.length - 1], lr = rows[rows.length - 1], txt = fmtY(y(lr) || 0), tw = Math.max(txt.length, 6) * 6.6 + 16;
-  const tx = Math.min(Math.max(e[0] - tw / 2, P.l), W - P.r - tw), ty = e[1] - 44 < 0 ? e[1] + 12 : e[1] - 44;
-  g += `<circle class="halo" cx="${e[0]}" cy="${e[1]}" r="10"/><circle class="dot" cx="${e[0]}" cy="${e[1]}" r="4.5"/>`;
-  g += `<g class="tip"><rect x="${tx}" y="${ty}" width="${tw}" height="32" rx="7"/><text class="d" x="${tx + 8}" y="${ty + 13}">${dayLabel(lr.date)}</text><text x="${tx + 8}" y="${ty + 26}">${txt}</text></g>`;
-  return `<svg class="chart" viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(label)}">${g}</svg>`;
-}
-function niceStep(max) { const raw = max / 4, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
-const rank = (items, name, val, fmtV = fmt) => {
-  const top = Math.max(1, ...items.map(val));
-  return `<div class="rank">${items.map(it => `<div class="r"><span>${esc(name(it))}</span><span class="v">${fmtV(val(it))}</span><div class="bar"><span style="width:${val(it) / top * 100}%"></span></div></div>`).join("")}</div>`;
-};
-const funnel = steps => {
-  const top = Math.max(1, steps[0][1]);
-  return `<div class="funnel">${steps.map(([l, v], i) => `<div class="st"><span>${l}</span><div class="track"><span style="width:${v / top * 100}%"></span></div><span class="v">${fmt(v)}${i ? ` · ${pct(v, steps[0][1])}` : ""}</span></div>`).join("")}</div>`;
-};
 const country = c => { try { return new Intl.DisplayNames(["nl"], { type: "region" }).of(c) || c; } catch { return c; } };
-const unavailable = (src, what) => `<div class="card s12"><h2>${what}</h2><p class="note">Niet beschikbaar: ${esc(src?.reason || src?.error || src?.note || "geen gegevens")}</p></div>`;
+const ago = iso => { const m = (Date.now() - new Date(iso)) / 6e4; return m < 2 ? "net" : m < 60 ? Math.round(m) + " min geleden" : m < 48 * 60 ? Math.round(m / 60) + " uur geleden" : Math.round(m / 1440) + " dagen geleden"; };
+const clock = iso => new Date(iso).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const why = text => `<p class="why"><i class="i" aria-hidden="true">i</i><span>${text}</span></p>`;
 
-// ── Derived numbers ─────────────────────────────────────────────────────
-const play = S.play || {}, inst = play.installs || {}, pdays = inst.days || [];
-const cnt = S.counter || {}, today = new Date().toISOString().slice(0, 10);
-const cdays = (cnt.days || []).map(d => ({ date: d.date, ...(d.android || {}) }));
-const full = cdays.filter(d => d.date < today);            // whole days only
-const last7 = full.slice(-7), prev7 = full.slice(-14, -7);
-const ev = (rows, k) => sum(rows, r => r[k]);
-const avg = (rows, k) => rows.length ? ev(rows, k) / rows.length : null;
-const cf = (S.cloudflare || {}).traffic || {}, wdays = cf.days || [];
-const gh = S.github || {};
-const store = play.store || {}, sdays = store.days || [];
-const active = inst.activeDevices, dau7 = avg(last7, "open");
-const pInst7 = pdays.slice(-7), pPrev7 = pdays.slice(-14, -7);
-
-// ── Sections. Each one renders a full view and offers tiles for the overview. ──
-const SECTIONS = [
-  { id: "groei", name: "Groei", icon: "M3 17l6-6 4 4 8-8M15 7h6v6", desc: "Installaties, verwijderingen en actieve apparaten op Google Play.",
-    tiles: () => [
-      kpi("Actieve apparaten", fmt(active), `Play, t/m ${inst.through ? dayLabel(inst.through) : "–"}`),
-      kpi("Installs, 7 dagen", fmt(ev(pInst7, "installs")), pPrev7.length ? `vorige 7: ${fmt(ev(pPrev7, "installs"))}` : ""),
-      kpi("Netto groei, 7 dagen", fmt(ev(pInst7, "installs") - ev(pInst7, "uninstalls")), "installs min verwijderd"),
-    ],
-    render: () => {
-      if (!pdays.length) return unavailable(inst, "Google Play installaties");
-      const i7 = ev(pInst7, "installs"), u7 = ev(pInst7, "uninstalls"), first = pdays.find(d => d.active > 0);
-      const a30 = pdays[Math.max(0, pdays.length - 31)]?.active;
-      const ratings = play.ratings || {}, crashes = (play.crashes || {}).days || [];
-      return `
-      <div class="kpis s12">
-        ${kpi("Actieve apparaten", fmt(active), "nu op Play")}
-        ${kpi("Groei actief, 30 dagen", a30 ? pct(active - a30, a30) : "–", `was ${fmt(a30)}`)}
-        ${kpi("Installs vandaag", fmt(inst.dailyInstalls), `laatste dag: ${inst.through ? dayLabel(inst.through) : "–"}`)}
-        ${kpi("Installs, 7 dagen", fmt(i7), pPrev7.length ? `vorige 7: ${fmt(ev(pPrev7, "installs"))}` : "")}
-        ${kpi("Verwijderd, 7 dagen", fmt(u7))}
-        ${kpi("Netto groei, 7 dagen", fmt(i7 - u7))}
-        ${kpi("Verwijderd per install", pct(u7, i7), "lager is beter")}
-        ${kpi("Gem. installs per dag", fmt(i7 / Math.max(1, pInst7.length), 1), "laatste 7 dagen")}
-        ${kpi("Updates, 7 dagen", fmt(ev(pInst7, "updates")), "apparaten die bijwerkten")}
-        ${kpi("Totaal geïnstalleerd", fmt(sum(pdays, d => d.installs)), `sinds ${dayLabel(pdays[0].date)}`)}
-        ${kpi("Gem. score", ratings.total ? fmt(ratings.total, 2) : "–", "Play, alle tijd", "/ 5")}
-        ${kpi("Crashes, 30 dagen", fmt(sum(crashes.filter(d => d.date >= isoDaysAgo(30)), d => d.crashes)), `ANR's: ${fmt(sum(crashes, d => d.anrs))}`)}
-      </div>
-      <div class="card s8"><h2>Actieve apparaten en installs per dag<span class="src">Play-rapporten</span></h2>
-        ${lineChart(pdays.filter(d => !first || d.date >= first.date), { y: d => d.active, bars: d => d.installs, label: "Actieve apparaten" })}
-        <div class="legend"><span><i></i>Actieve apparaten</span><span><i class="b"></i>Installs per dag</span></div></div>
-      <div class="card s4"><h2>Actieve apparaten per land<span class="src">Play</span></h2>
-        ${(inst.countries || []).length ? rank(inst.countries.slice(0, 10), c => country(c.country), c => c.active) : `<p class="note">Geen landrapport.</p>`}</div>
-      <div class="card s6"><h2>Installs en verwijderingen<span class="src">laatste 30 dagen</span></h2>
-        ${lineChart(pdays.slice(-30), { y: d => d.installs, y2: d => d.uninstalls, area: false, label: "Installs en verwijderingen" })}
-        <div class="legend"><span><i></i>Installs</span><span><i class="d"></i>Verwijderd</span></div></div>
-      <div class="card s6"><h2>Crashes per dag<span class="src">Play</span></h2>
-        ${crashes.length ? lineChart(fillDays(crashes, 30), { y: d => d.crashes, bars: d => d.anrs, area: false, label: "Crashes" }) : `<p class="note">Geen crashrapporten.</p>`}
-        <div class="legend"><span><i></i>Crashes</span><span><i class="b"></i>ANR's</span></div></div>
-      <div class="card s12"><h2>Installs per dag, laatste 90 dagen<span class="src">Play</span></h2>
-        ${heatmap(pdays.filter(d => !first || d.date >= first.date), "installs", "Installs per dag")}
-        <p class="note">Hoe donkerder hoe meer installs. De oranje dag is de beste.</p></div>`;
-    } },
-
-  { id: "gebruik", name: "Gebruik", icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3 2", desc: "Uit de anonieme teller: hoe vaak MPTree open gaat en welke delen gebruikt worden. Geen id, alleen aantallen.",
-    tiles: () => [
-      kpi("Dagelijks gebruik", fmt(dau7), "telefoons per dag, gem. 7 dagen"),
-      kpi("Plakkerigheid", pct(dau7, active), "dagelijks gebruik / actieve apparaten"),
-    ],
-    render: () => {
-      if (!cnt.ok) return unavailable(cnt, "De anonieme teller");
-      const o7 = ev(last7, "open");
-      const disc = cdays.filter(d => d.discover);
-      return `
-      <div class="kpis s12">
-        ${kpi("Dagelijks gebruik", fmt(dau7), "telefoons per dag, gem. 7 dagen")}
-        ${kpi("Gisteren geopend", fmt(full.at(-1)?.open), full.at(-1) ? dayLabel(full.at(-1).date) : "")}
-        ${kpi("Hoogste dag", fmt(Math.max(0, ...full.map(d => d.open || 0))), dayLabel((full.slice().sort((a, b) => (b.open || 0) - (a.open || 0))[0] || {}).date || today))}
-        ${kpi("Plakkerigheid", pct(dau7, active), "per dag gebruikt / actieve apparaten")}
-        ${kpi("Songs-tab gebruikt", pct(ev(last7, "tab-songs"), o7), "van de opens, 7 dagen")}
-        ${kpi("Playlists-tab gebruikt", pct(ev(last7, "tab-playlists"), o7), "van de opens, 7 dagen")}
-        ${kpi("Ontdekken geopend", pct(ev(last7, "discover"), o7), disc.length ? "van de opens, 7 dagen" : "vanaf 1.4.0")}
-        ${kpi("Ontdekken: afgespeeld", fmt(ev(full, "discover-play")), "sinds de start van de teller")}
-        ${kpi("Ontdekken: gedownload", fmt(ev(full, "discover-download")), "nummers naar de telefoon")}
-        ${kpi("Opens, 7 dagen", fmt(o7), prev7.length ? `vorige 7: ${fmt(ev(prev7, "open"))}` : "")}
-      </div>
-      <div class="card s8"><h2>Telefoons die MPTree openden, per dag<span class="src">teller, ${cnt.span} dagen</span></h2>
-        ${lineChart(cdays, { y: d => d.open, y2: d => d["tab-songs"], label: "Opens per dag" })}
-        <div class="legend"><span><i></i>Geopend</span><span><i class="d"></i>Songs-tab</span></div>
-        <p class="note">Cloudflare telt bij drukte een steekproef en rekent die op, vandaar de ronde getallen. Vandaag is nog niet af.</p></div>
-      <div class="card s4"><h2>Waar wordt MPTree geopend<span class="src">teller</span></h2>
-        ${rank(Object.entries((cnt.countries || {}).android || {}).sort((a, b) => b[1] - a[1]).slice(0, 10), ([c]) => country(c), ([, n]) => n)}</div>
-      <div class="card s4"><h2>Opens per dag<span class="src">teller</span></h2>
-        ${heatmap(full, "open", "Opens per dag")}
-        <p class="note">De oranje dag is de drukste.</p></div>
-      <div class="card s8"><h2>Welke delen worden gebruikt, laatste 7 hele dagen<span class="src">teller</span></h2>
-        ${funnel([["App geopend", o7], ["Songs-tab", ev(last7, "tab-songs")], ["Playlists-tab", ev(last7, "tab-playlists")], ["Ontdekken", ev(last7, "discover")], ["Pro-pagina", ev(last7, "pro-open")]])}</div>`;
-    } },
-
-  { id: "pro", name: "Pro en reclame", icon: "M12 2l3 7h7l-5.5 4.5L18.5 21 12 16.5 5.5 21l2-7.5L2 9h7z", desc: "Hoe mensen bij Pro komen: de Pro-pagina, een dag via een reclame, of kopen.",
-    tiles: () => [
-      kpi("Pro-pagina geopend", fmt(ev(full, "pro-open")), `${cnt.span || "–"} dagen`),
-      kpi("Pro gekocht", fmt(ev(full, "pro-buy")), "via de teller"),
-    ],
-    render: () => {
-      if (!cnt.ok) return unavailable(cnt, "De anonieme teller");
-      const po = ev(full, "pro-open"), pb = ev(full, "pro-buy"), as = ev(full, "ad-start"), ad = ev(full, "ad-done"), am = ev(full, "ad-missing"), op = ev(full, "open");
-      return `
-      <div class="kpis s12">
-        ${kpi("Pro-pagina geopend", fmt(po), `${cnt.span} dagen`)}
-        ${kpi("Pro-pagina per 100 opens", op ? fmt(po / op * 100, 1) : "–")}
-        ${kpi("Pro gekocht", fmt(pb), "€2,99 per keer")}
-        ${kpi("Kopers per paginabezoek", pct(pb, po, 1))}
-        ${kpi("Geschatte omzet", pb ? "€" + fmt(pb * 2.99 * 0.85, 2) : "€0", "na 15% Google, voor btw")}
-        ${kpi("Reclame gestart", fmt(as))}
-        ${kpi("Reclame afgekeken", fmt(ad), "gaf een dag Pro")}
-        ${kpi("Afkijkpercentage", pct(ad, as))}
-        ${kpi("Dag Pro zonder reclame", fmt(am), "geen reclame beschikbaar, vanaf 1.4.0")}
-      </div>
-      <div class="card s7"><h2>Van Pro-pagina naar Pro<span class="src">teller, ${cnt.span} dagen</span></h2>
-        ${funnel([["Pro-pagina", po], ["Reclame gestart", as], ["Reclame afgekeken", ad], ["Gekocht", pb]])}
-        <p class="note">Omzet zelf staat nog niet in de cijfers: daarvoor moet het service-account de financiële rapporten mogen lezen (zie Nog te koppelen).</p></div>
-      <div class="card s5"><h2>Pro-pagina per dag<span class="src">teller</span></h2>
-        ${lineChart(cdays, { y: d => d["pro-open"], bars: d => (d["ad-done"] || 0), area: false, label: "Pro-pagina per dag" })}
-        <div class="legend"><span><i></i>Pro-pagina</span><span><i class="b"></i>Reclame afgekeken</span></div></div>`;
-    } },
-
-  { id: "store", name: "Play Store", icon: "M5 3l14 9-14 9z", desc: "Wie de Play-pagina van MPTree ziet en hoeveel daarvan installeren.",
-    tiles: () => [ kpi("Store-conversie", pct(sum(sdays.slice(-7), d => d.acquisitions), sum(sdays.slice(-7), d => d.visitors)), "bezoek naar install, 7 dagen") ],
-    render: () => {
-      if (!sdays.length) return unavailable(store, "Play Store-pagina");
-      const r = (play.reviews || {}), ratings = play.ratings || {};
-      const v7 = sum(sdays.slice(-7), d => d.visitors), a7 = sum(sdays.slice(-7), d => d.acquisitions);
-      const srch = (store.sources || []).find(s => /^Zoeken/.test(s.source));
-      return `
-      <div class="kpis s12">
-        ${kpi("Bezoekers Play-pagina, 7 dagen", fmt(v7))}
-        ${kpi("Installs via de pagina, 7 dagen", fmt(a7))}
-        ${kpi("Store-conversie", pct(a7, v7), "bezoek naar install")}
-        ${kpi("Conversie bij zoeken op mptree", srch ? pct(srch.acquisitions, srch.visitors) : "–")}
-        ${kpi("Gem. score", ratings.total ? fmt(ratings.total, 2) : "–", "alle tijd", "/ 5")}
-        ${kpi("Geschreven reviews", fmt(r.count ?? 0), r.average ? `gem. ${fmt(r.average, 1)} ster` : "via de API")}
-      </div>
-      <div class="card s8"><h2>Bezoekers en installs van de Play-pagina<span class="src">Play-rapporten</span></h2>
-        ${lineChart(sdays, { y: d => d.visitors, bars: d => d.acquisitions, label: "Bezoekers Play-pagina" })}
-        <div class="legend"><span><i></i>Bezoekers</span><span><i class="b"></i>Installs</span></div></div>
-      <div class="card s4"><h2>Waar bezoekers vandaan komen<span class="src">Play</span></h2>
-        ${rank(store.sources || [], s => s.source === "Other" ? "Overig (o.a. links)" : s.source === "Ads and referrals" ? "Reclame en verwijzingen" : s.source, s => s.visitors)}</div>
-      ${(r.latest || []).length ? `<div class="card s12"><h2>Laatste reviews<span class="src">Play API</span></h2><div class="tw"><table><thead><tr><th>Sterren</th><th>Review</th><th>Versie</th></tr></thead><tbody>${r.latest.map(x => `<tr><td>${"★".repeat(x.stars || 0)}</td><td>${esc(x.text)}</td><td>${esc(x.version)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
-    } },
-
-  { id: "website", name: "Website", icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18", desc: "mp-tree.net, gemeten aan Cloudflare's eigen tellingen. Geen script en geen cookie op de site.",
-    tiles: () => [ kpi("Bezoekers, 7 dagen", fmt(cf.last7?.uniques), "per dag opgeteld") ],
-    render: () => {
-      if (!wdays.length) return unavailable(cf, "Website");
-      const site = S.site || {}, pages = (S.cloudflare || {}).pages || {}, dep = (pages.deployments || [])[0];
-      const w7 = wdays.slice(-7), p7 = wdays.slice(-14, -7);
-      return `
-      <div class="kpis s12">
-        ${kpi("Bezoekers, 7 dagen", fmt(cf.last7?.uniques), "per dag opgeteld")}
-        ${kpi("Bezoekers, 30 dagen", fmt(cf.last30?.uniques))}
-        ${kpi("Paginaweergaven, 7 dagen", fmt(cf.last7?.pageViews))}
-        ${kpi("Pagina's per bezoek", cf.last7?.uniques ? fmt(cf.last7.pageViews / cf.last7.uniques, 1) : "–")}
-        ${kpi("Verzoeken, 30 dagen", fmt(cf.last30?.requests), "incl. teller en bots")}
-        ${kpi("Site bereikbaar", site.reachable ? "Ja" : site.ok === false ? "–" : "Nee", site.responseMs ? `${site.responseMs} ms` : "")}
-        ${kpi("version.json klopt", site.ok ? (site.agrees ? "Ja" : "Nee") : "–", site.ok ? `Android ${site.liveVersion}, Windows ${site.liveWindows}` : "")}
-        ${kpi("Laatste deploy", dep ? (dep.status === "success" ? "Gelukt" : dep.status) : "–", dep ? ago(dep.created) : "")}
-      </div>
-      <div class="card s8"><h2>Bezoekers per dag<span class="src">Cloudflare</span></h2>
-        ${lineChart(wdays, { y: d => d.uniques, y2: d => d.pageViews, label: "Bezoekers per dag" })}
-        <div class="legend"><span><i></i>Bezoekers</span><span><i class="d"></i>Paginaweergaven</span></div>
-        <div class="sub">Deze week tegen vorige week ${delta(sum(w7, d => d.uniques), sum(p7, d => d.uniques))}</div></div>
-      <div class="card s4"><h2>Verzoeken per land<span class="src">30 dagen</span></h2>
-        ${rank(cf.topCountries || [], c => country(c.country), c => c.requests)}</div>
-      <div class="card s12"><h2>Laatste deploys<span class="src">Cloudflare Pages</span></h2><div class="tw"><table><thead><tr><th>Wanneer</th><th>Branch</th><th>Wat</th><th>Status</th></tr></thead><tbody>
-        ${(pages.deployments || []).map(d => `<tr><td>${ago(d.created)}</td><td><span class="pill ghost">${esc(d.branch)}</span></td><td>${esc(d.message)}</td><td><span class="pill ${d.status === "success" ? "fill" : ""}">${d.status === "success" ? "gelukt" : esc(d.status)}</span></td></tr>`).join("")}
-      </tbody></table></div></div>`;
-    } },
-
-  { id: "releases", name: "Releases", icon: "M4 4h16v4H4zM4 10h16v10H4zM9 14h6", desc: "Wat er uit is, wat klaarstaat, en de testbuilds op GitHub.",
-    tiles: () => [ kpi("Testbuild-downloads", fmt(gh.total), "alle GitHub-releases") ],
-    render: () => {
-      const rel = (gh.releases || []).filter(r => /test/i.test(r.tag));
-      const recent = rel.slice(0, 12).reverse();
-      return `
-      <div class="card s12"><h2>Versies<span class="src">bijgehouden met de hand</span></h2><div class="tw"><table><thead><tr><th>Waar</th><th>Versie</th><th class="num">versionCode</th><th>Stand</th><th>Toelichting</th></tr></thead><tbody>
-        ${RELEASES.map(r => `<tr><td>${r.what}</td><td>${r.ver || "–"}</td><td class="num">${r.code ?? "–"}</td><td><span class="pill ${r.state === "live" ? "fill" : r.state === "wacht" ? "ghost" : r.state === "klaar" ? "ready" : ""}">${r.state}</span></td><td>${esc(r.note)}</td></tr>`).join("")}
-      </tbody></table></div><p class="note">Volgende versionCode: 146.</p></div>
-      <div class="kpis s12">
-        ${kpi("Downloads van testbuilds", fmt(gh.total), "alle releases samen")}
-        ${kpi("Testbuilds gepubliceerd", fmt(rel.length))}
-        ${kpi("Gem. downloads per testbuild", fmt(avg(rel.slice(0, 10), "total"), 1), "laatste 10")}
-        ${kpi("Laatste push", gh.repo?.pushedAt ? ago(gh.repo.pushedAt) : "–")}
-        ${kpi("Sterren op GitHub", fmt(gh.repo?.stars))}
-        ${kpi("Open issues", fmt(gh.repo?.openIssues))}
-      </div>
-      <div class="card s12"><h2>Downloads per testbuild, laatste 12<span class="src">GitHub</span></h2>
-        ${recent.length ? barChart(recent) : `<p class="note">Geen testbuilds.</p>`}</div>`;
-    } },
-  { id: "geschiedenis", name: "Geschiedenis", icon: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2", desc: "Hoe de cijfers veranderen. Elke keer dat Claude de cijfers ophaalt, komt er een meetpunt bij, een per dag.",
-    tiles: () => [ kpi("Meetpunten", fmt(histRows().length), HIST.state === "ok" ? "geschiedenis" : "alleen deze publicatie") ],
-    render: () => historyView() },
-];
-
-// ── History: one row per day in the page's database (history/<date>), written by
-// Claude after collect.mjs. The row baked into this publish is merged in, so the
-// page shows at least today when the database cannot be reached.
-const HIST = { rows: [], state: "laden" };
-const HIST_KEYS = ["playActive", "playAllTime", "siteDownloads", "totalDownloads", "testDownloads", "reviews", "rating", "opensPerDay", "siteVisitors7"];
-function cleanRow(r) {
-  if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date))) return null;
-  const out = { date: String(r.date) };
-  for (const k of HIST_KEYS) { const v = Number(r[k]); out[k] = r[k] != null && Number.isFinite(v) ? v : null; }
+/* A daily series without gaps: every day from the first to `last`, missing days as `gap`. */
+function daily(rows, pick, { last, gap = 0, first } = {}) {
+  const by = {};
+  for (const r of rows || []) if (r?.date) by[r.date] = pick(r);
+  const dates = Object.keys(by).sort();
+  if (!dates.length) return [];
+  const end = last || dates.at(-1), out = [];
+  for (let d = first || dates[0]; d <= end; d = addDays(d, 1)) out.push({ date: d, v: d in by ? by[d] : gap });
   return out;
 }
+
+// ── Metrics: every series the page can chart, rebuilt whenever DATA changes ──
+/* `info` is the plain explanation shown with the number: what it counts, in words. */
+let M = {};
+function buildMetrics() {
+  const S = DATA.sources || {}, today = (DATA.collectedAt || "").slice(0, 10);
+  const pl = S.play?.ok ? S.play : {}, inst = pl.installs || {}, st = pl.store || {};
+  const cdays = (S.counter?.days || []).filter(d => d.date < today).map(d => ({ date: d.date, ...(d.android || {}) }));
+  const cf = S.cloudflare?.traffic?.days?.filter(d => d.date < today) || [];
+  const thru = inst.through;
+  const ev = k => daily(cdays, d => d[k] || 0, { last: cdays.at(-1)?.date });
+  const evs = ks => daily(cdays, d => ks.reduce((t, k) => t + (d[k] || 0), 0), { last: cdays.at(-1)?.date });
+  const PLAY = "Google Play", CTR = "App-teller", CF = "Website";
+  const list = [
+    { id: "installs", label: "Installs", src: PLAY, kind: "sum", s: daily(inst.days, d => d.installs),
+      info: "Hoe vaak MPTree via Google Play op een telefoon is gezet. Wie opnieuw installeert, telt opnieuw." },
+    { id: "uninstalls", label: "Verwijderd", src: PLAY, kind: "sum", s: daily(inst.days, d => d.uninstalls),
+      info: "Hoe vaak iemand MPTree weer van de telefoon heeft gehaald." },
+    { id: "net", label: "Netto groei", src: PLAY, kind: "sum", s: daily(inst.days, d => d.installs - d.uninstalls),
+      info: "Installs min verwijderd. Boven nul: er komen meer mensen bij dan er weggaan." },
+    { id: "active", label: "Actieve apparaten", src: PLAY, kind: "last", s: daily(inst.days, d => d.active, { gap: null }),
+      info: "Op hoeveel telefoons MPTree staat die de laatste 30 dagen aan zijn geweest. Dit is je echte aantal gebruikers volgens Google." },
+    { id: "storeVisitors", label: "Bezoekers Play-pagina", src: PLAY, kind: "sum", s: daily(st.days, d => d.visitors),
+      info: "Hoeveel mensen de MPTree-pagina in de Play Store hebben bekeken." },
+    { id: "storeAcq", label: "Installs via Play-pagina", src: PLAY, kind: "sum", s: daily(st.days, d => d.acquisitions),
+      info: "Hoeveel van die bezoekers daarna op Installeren drukten." },
+    { id: "storeConv", label: "Store-conversie", src: PLAY, kind: "ratio", pct: true,
+      s: daily(st.days, d => ({ n: d.acquisitions, d: d.visitors }), { gap: { n: 0, d: 0 } }).map(r => ({ date: r.date, n: r.v.n, d: r.v.d, v: r.v.d ? r.v.n / r.v.d * 100 : null })),
+      info: "Van elke 100 mensen die de Play-pagina zien, zoveel installeren MPTree. Hoger is beter: dan overtuigt de pagina." },
+    { id: "crashes", label: "Crashes en vastlopers", src: PLAY, kind: "sum", s: daily(pl.crashes?.days, d => (d.crashes || 0) + (d.anrs || 0), { last: thru }),
+      info: "Hoe vaak de app crashte of vastliep (Google noemt vastlopen ANR: 5 seconden geen reactie). Lager is beter." },
+    { id: "rating", label: "Sterren per dag", src: PLAY, kind: "avg", dec: 2, s: daily(pl.ratings?.days, d => d.avg, { gap: null }),
+      info: "Het gemiddelde aantal sterren (1 tot 5) dat mensen die dag gaven. Dagen zonder beoordeling blijven leeg." },
+    { id: "opens", label: "App geopend", src: CTR, kind: "sum", s: ev("open"),
+      info: "Hoe vaak MPTree is geopend, alle telefoons bij elkaar. Eén persoon kan de app vaak per dag openen." },
+    { id: "firsts", label: "Nieuwe gebruikers", src: CTR, kind: "sum", s: evs(["first-songs", "first-empty", "first-denied"]),
+      info: "Hoe vaak iemand MPTree voor het allereerst opende. Dit is ongeveer het aantal nieuwe mensen." },
+    { id: "proOpen", label: "Pro-pagina bekeken", src: CTR, kind: "sum", s: evs(["pro-open", "pro-open-settings"]),
+      info: "Hoe vaak iemand de Pro-pagina in de app opende." },
+    { id: "adDone", label: "Reclame afgekeken", src: CTR, kind: "sum", s: ev("ad-done"),
+      info: "Hoe vaak iemand een reclame helemaal uitkeek en daarvoor 24 uur Pro kreeg." },
+    { id: "adStart", label: "Reclame gestart", src: CTR, kind: "sum", s: ev("ad-start"),
+      info: "Hoe vaak iemand op de knop drukte om een reclame te kijken." },
+    { id: "discover", label: "Ontdekken geopend", src: CTR, kind: "sum", s: ev("discover"),
+      info: "Hoe vaak het Ontdekken-scherm werd geopend." },
+    { id: "visitors", label: "Websitebezoekers", src: CF, kind: "sum", s: daily(cf, d => d.uniques),
+      info: "Hoeveel verschillende mensen mp-tree.net bezochten. Wie op twee dagen komt, telt twee keer." },
+    { id: "pageViews", label: "Paginaweergaven", src: CF, kind: "sum", s: daily(cf, d => d.pageViews),
+      info: "Hoeveel pagina's er in totaal werden geopend. Eén bezoeker kan meerdere pagina's bekijken." },
+    { id: "requests", label: "Verzoeken aan de site", src: CF, kind: "sum", s: daily(cf, d => d.requests),
+      info: "Elk los bestand dat de site laadt: pagina's, plaatjes, scripts, ook van zoekmachines en bots. Daarom veel hoger dan het aantal bezoekers." },
+  ];
+  M = Object.fromEntries(list.map(m => [m.id, m]));
+}
+const TILE_IDS = ["installs", "active", "net", "firsts", "opens", "storeConv", "visitors", "crashes"];
+
+/* The current range of a metric and the same length before it. Each source ends
+   on its own last full day: Play lags a few days, the counter and Cloudflare do not. */
+function win(m, range) {
+  const s = m.s || [];
+  if (range === "all" || !range) return { cur: s, prev: [] };
+  const cur = s.slice(-range), prev = s.slice(-2 * range, -range);
+  return { cur, prev: prev.length >= range * 0.6 ? prev : [] };
+}
+function agg(m, rows) {
+  const vals = rows.filter(r => r.v != null);
+  if (!vals.length) return null;
+  if (m.kind === "sum") return sum(vals, r => r.v);
+  if (m.kind === "last") return vals.at(-1).v;
+  if (m.kind === "avg") return sum(vals, r => r.v) / vals.length;
+  if (m.kind === "ratio") { const d = sum(rows, r => r.d); return d ? sum(rows, r => r.n) / d * 100 : null; }
+}
+const show = (m, v) => v == null ? "geen" : m.pct ? fmt(v, 1) + "%" : fmt(v, m.dec || 0);
+function change(m, a, b) {
+  if (a == null || b == null) return "";
+  if (m.pct) { const d = a - b; return Math.abs(d) < 0.05 ? `<span class="chg flat">gelijk</span>` : `<span class="chg">${d > 0 ? "▲ +" : "▼ "}${fmt(d, 1)} pp</span>`; }
+  if (b === 0) return a === 0 ? `<span class="chg flat">gelijk</span>` : "";
+  const d = (a - b) / Math.abs(b) * 100;
+  return Math.abs(d) < 0.5 ? `<span class="chg flat">gelijk</span>` : `<span class="chg">${d > 0 ? "▲ +" : "▼ "}${fmt(d, Math.abs(d) < 10 ? 1 : 0)}%</span>`;
+}
+const spanText = rows => rows.length ? `${day(rows[0].date)} tot ${day(rows.at(-1).date)}` : "geen gegevens";
+const howAgg = m => m.kind === "last" ? "op de laatste dag" : m.kind === "avg" ? "gemiddeld per dag" : m.kind === "ratio" ? "over de hele periode" : "alle dagen opgeteld";
+
+// ── State, per viewer ───────────────────────────────────────────────────
+const KEY = "mptree-dash-v3";
+const ST = Object.assign({ range: 28, compare: true, metric: "installs", shut: {} }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch {} };
+const RANGES = [[7, "7 dagen"], [28, "28 dagen"], [90, "90 dagen"], ["all", "Alles"]];
+
+// ── Charts ──────────────────────────────────────────────────────────────
+function niceStep(max) { const raw = max / 4 || 1, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+const LINE_INK = { l0: "#6d28d9", l1: "#15131a", lp: "#a19eaa" };
+
+/* A line chart that redraws at its real width. lines: [{name, rows, cls: l0|l1|lp, area}].
+   Lines are aligned on their last point, so the period before sits under this one.
+   Hover, touch or the arrow keys move a crosshair; the tooltip lists every line. */
+function lineChart(host, { lines, h = 200, fmtV = v => fmt(v), label = "" }) {
+  host.className = "ch"; host.tabIndex = 0; host.setAttribute("role", "img"); host.setAttribute("aria-label", label);
+  lines = lines.filter(l => l.rows.length);
+  if (!lines.length) { host.innerHTML = `<p class="note">Geen gegevens in deze periode.</p>`; return; }
+  const n = Math.max(...lines.map(l => l.rows.length));
+  const tip = document.createElement("div"); tip.className = "tip";
+  let geo = null, idx = -1;
+  const draw = () => {
+    const W = Math.max(260, Math.round(host.clientWidth)), P = { l: 40, r: 12, t: 10, b: 24 }, iw = W - P.l - P.r, ih = h - P.t - P.b;
+    const vals = lines.flatMap(l => l.rows.map(r => r.v)).filter(v => v != null);
+    const min = Math.min(0, ...vals), max = Math.max(1e-9, ...vals);
+    const step = niceStep(max - min), lo = Math.floor(min / step) * step, top = Math.ceil(max / step) * step || step;
+    const X = i => P.l + (n === 1 ? iw / 2 : i / (n - 1) * iw), Y = v => P.t + ih - (v - lo) / (top - lo) * ih;
+    let g = `<defs><linearGradient id="fadeAcc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d28d9" stop-opacity=".16"/><stop offset="1" stop-color="#6d28d9" stop-opacity="0"/></linearGradient></defs>`;
+    for (let v = lo; v <= top + 1e-9; v += step) g += `<line class="${v === 0 ? "base" : "g"}" x1="${P.l}" x2="${W - P.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${P.l - 7}" y="${(Y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(short(+v.toFixed(6)))}</text>`;
+    const ref = lines.find(l => l.rows.length === n).rows, ticks = Math.max(2, Math.min(7, Math.floor(iw / 80)));
+    const every = Math.max(1, Math.ceil((n - 1) / (ticks - 1)));
+    for (let i = n - 1; i >= 0; i -= every) g += `<text x="${X(i).toFixed(1)}" y="${h - 6}" text-anchor="${i === n - 1 ? "end" : i - every < 0 ? "start" : "middle"}">${esc(day(ref[i].date))}</text>`;
+    const paths = lines.map(l => {
+      const off = n - l.rows.length; let d = "", pen = false;
+      l.rows.forEach((r, i) => { if (r.v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(i + off).toFixed(1) + " " + Y(r.v).toFixed(1); pen = true; });
+      return { l, d, off };
+    });
+    for (const p of paths.slice().reverse()) {
+      if (p.l.area && p.d && !p.l.rows.some(r => r.v == null)) g += `<path class="ar" d="${p.d}L${X(n - 1).toFixed(1)} ${Y(Math.max(lo, 0)).toFixed(1)}L${X(p.off).toFixed(1)} ${Y(Math.max(lo, 0)).toFixed(1)}Z"/>`;
+      g += `<path class="${p.l.cls}" d="${p.d}"/>`;
+    }
+    if (n === 1 || paths.some(p => p.l.rows.length === 1)) for (const p of paths) p.l.rows.forEach((r, i) => { if (r.v != null) g += `<circle cx="${X(i + p.off)}" cy="${Y(r.v)}" r="4" fill="${LINE_INK[p.l.cls]}"/>`; });
+    g += `<line class="x" x1="0" x2="0" y1="${P.t}" y2="${P.t + ih}"/>`;
+    paths.forEach((p, k) => g += `<circle class="dt" data-k="${k}" r="4.5" fill="${LINE_INK[p.l.cls]}"/>`);
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${h}" height="${h}" aria-hidden="true">${g}</svg>`;
+    host.appendChild(tip);
+    geo = { X, Y, P, iw, W, paths };
+    if (idx >= 0) place(idx);
+  };
+  const place = i => {
+    idx = Math.max(0, Math.min(n - 1, i));
+    const svg = host.querySelector("svg"), x = geo.X(idx);
+    svg.querySelector(".x").setAttribute("x1", x); svg.querySelector(".x").setAttribute("x2", x);
+    let rows = "", head = "";
+    geo.paths.forEach((p, k) => {
+      const r = p.l.rows[idx - p.off], dot = svg.querySelector(`.dt[data-k="${k}"]`);
+      const cls = p.l.cls === "l0" ? "" : p.l.cls === "lp" ? "prev" : "alt";
+      if (!r || r.v == null) { dot.setAttribute("cy", -99); if (r) rows += `<div class="r"><i class="${cls}"></i><b>geen</b><span>${esc(p.l.name)}</span></div>`; return; }
+      dot.setAttribute("cx", x); dot.setAttribute("cy", geo.Y(r.v));
+      if (!head) head = dayLong(r.date);
+      rows += `<div class="r"><i class="${cls}"></i><b>${esc(fmtV(r.v))}</b><span>${esc(p.l.name)}${p.l.cls === "lp" ? ", " + esc(day(r.date)) : ""}</span></div>`;
+    });
+    tip.innerHTML = `<div class="t">${esc(head)}</div>${rows}`;
+    const tw = tip.offsetWidth || 150;
+    tip.style.left = Math.max(0, Math.min(geo.W - tw, x > geo.W / 2 ? x - tw - 14 : x + 14)) + "px";
+    tip.style.top = "6px";
+    host.classList.add("on");
+  };
+  const at = e => { const r = host.getBoundingClientRect(); return Math.round((e.clientX - r.left - geo.P.l) / geo.iw * (n - 1)); };
+  host.onpointermove = e => place(at(e));
+  host.onpointerdown = e => place(at(e));
+  host.onpointerleave = () => { host.classList.remove("on"); idx = -1; };
+  host.onblur = host.onpointerleave;
+  host.onkeydown = e => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); place((idx < 0 ? n - 1 : idx) + (e.key === "ArrowLeft" ? -1 : 1)); }
+    if (e.key === "Escape") host.onpointerleave();
+  };
+  host.onfocus = () => { if (idx < 0) place(n - 1); };
+  draw();
+  if (host._ro) host._ro.disconnect();
+  let lastW = host.clientWidth;
+  host._ro = new ResizeObserver(() => { if (Math.abs(host.clientWidth - lastW) > 1) { lastW = host.clientWidth; draw(); } });
+  host._ro.observe(host);
+}
+
+/* Bars with a hover per bar (test builds). */
+function barChart(host, items, { h = 170, label = "" } = {}) {
+  host.className = "ch"; host.setAttribute("role", "img"); host.setAttribute("aria-label", label);
+  if (!items.length) { host.innerHTML = `<p class="note">Geen gegevens.</p>`; return; }
+  const tip = document.createElement("div"); tip.className = "tip";
+  const draw = () => {
+    const W = Math.max(260, host.clientWidth), P = { l: 30, r: 4, t: 8, b: 22 }, iw = W - P.l - P.r, ih = h - P.t - P.b;
+    const max = Math.max(1, ...items.map(i => i.v)), step = niceStep(max), top = Math.ceil(max / step) * step;
+    const bw = iw / items.length, Y = v => P.t + ih - v / top * ih;
+    let g = "";
+    for (let v = 0; v <= top; v += step) g += `<line class="${v ? "g" : "base"}" x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${P.l - 6}" y="${Y(v) + 3.5}" text-anchor="end">${esc(short(v))}</text>`;
+    const lab = Math.max(1, Math.ceil(items.length / Math.floor(iw / 34)));
+    items.forEach((it, i) => {
+      const x = P.l + i * bw + Math.min(2, bw * .15), w = Math.max(2, bw - Math.min(4, bw * .3)), y = Y(it.v);
+      g += `<rect class="bar" data-i="${i}" x="${x}" y="${y}" width="${w}" height="${Math.max(0, Y(0) - y)}" rx="${Math.min(3, w / 2)}"/><rect data-i="${i}" x="${P.l + i * bw}" y="${P.t}" width="${bw}" height="${ih}" fill="transparent"/>`;
+      if (i % lab === 0 || i === items.length - 1) g += `<text x="${x + w / 2}" y="${h - 6}" text-anchor="middle">${esc(it.short)}</text>`;
+    });
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${h}" height="${h}" aria-hidden="true">${g}</svg>`;
+    host.appendChild(tip);
+    host.querySelector("svg").onpointermove = e => {
+      const i = e.target.dataset?.i; if (i == null) return;
+      const it = items[i];
+      host.querySelectorAll(".bar").forEach(b => b.classList.toggle("dim", b.dataset.i !== i));
+      tip.innerHTML = `<div class="t">${esc(it.name)}</div><div class="r"><i></i><b>${esc(fmt(it.v))}</b><span>${esc(it.unit || "")}</span></div>`;
+      const x = P.l + (+i + .5) * bw, tw = tip.offsetWidth || 140;
+      tip.style.left = Math.max(0, Math.min(W - tw, x > W / 2 ? x - tw - 10 : x + 10)) + "px"; tip.style.top = "4px";
+      host.classList.add("on");
+    };
+    host.querySelector("svg").onpointerleave = () => { host.classList.remove("on"); host.querySelectorAll(".bar").forEach(b => b.classList.remove("dim")); };
+  };
+  draw();
+  let lastW = host.clientWidth;
+  new ResizeObserver(() => { if (Math.abs(host.clientWidth - lastW) > 1) { lastW = host.clientWidth; draw(); } }).observe(host);
+}
+
+/* Sparkline for a tile, current range plus the period before (dashed). */
+function spark(cur, prev) {
+  const all = [...cur, ...prev].map(r => r.v).filter(v => v != null);
+  if (cur.length < 2 || !all.length) return "";
+  const W = 160, H = 26, min = Math.min(...all), max = Math.max(...all), n = cur.length;
+  const X = i => i / (n - 1) * W, Y = v => H - 2 - (max === min ? .5 : (v - min) / (max - min)) * (H - 4);
+  const path = rows => { const off = n - rows.length; let d = "", pen = false; rows.forEach((r, i) => { if (r.v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(i + off).toFixed(1) + " " + Y(r.v).toFixed(1); pen = true; }); return d; };
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${prev.length && ST.compare ? `<path class="p" d="${path(prev.slice(-n))}" vector-effect="non-scaling-stroke"/>` : ""}<path d="${path(cur)}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+// ── Building blocks ─────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const rangeName = () => ST.range === "all" ? "alles" : ST.range + " dagen";
+let CHARTS = [];
+
+/* A card with one or two metrics on one chart, scoped by the range, with the
+   plain explanation of each metric under the chart. */
+function metricCard(ids, { size = "s6", title, h = 170, note = "" } = {}) {
+  const ms = ids.map(i => M[i]).filter(Boolean);
+  if (!ms.length) return "";
+  const id = "c" + Math.random().toString(36).slice(2, 8);
+  CHARTS.push(() => {
+    const host = document.getElementById(id); if (!host) return;
+    const lines = ms.map((m, k) => ({ name: m.label, rows: win(m, ST.range).cur, cls: k ? "l1" : "l0", area: ms.length === 1 }));
+    if (ms.length === 1 && ST.compare) { const p = win(ms[0], ST.range).prev; if (p.length) lines.push({ name: "periode ervoor", rows: p, cls: "lp" }); }
+    lineChart(host, { lines, h, label: title || ms[0].label, fmtV: v => show(ms[0], v) });
+  });
+  const vals = ms.map(m => { const w = win(m, ST.range), a = agg(m, w.cur), b = w.prev.length ? agg(m, w.prev) : null;
+    return `<b>${esc(show(m, a))}</b><span>${ms.length > 1 ? esc(m.label.toLowerCase()) + " " : esc(howAgg(m)) + " "}${ST.compare ? change(m, a, b) : ""}</span>`; }).join("");
+  const cur = win(ms[0], ST.range).cur;
+  const legend = ms.length > 1 ? `<div class="legend">${ms.map((m, k) => `<span><i class="${k ? "alt" : ""}"></i>${esc(m.label)}</span>`).join("")}</div>`
+    : ST.compare && win(ms[0], ST.range).prev.length ? `<div class="legend"><span><i></i>${esc(rangeName())}</span><span><i class="prev"></i>periode ervoor</span></div>` : "";
+  const whys = ms.map(m => why(ms.length > 1 ? `<b>${esc(m.label)}:</b> ${esc(m.info)}` : esc(m.info))).join("");
+  return `<div class="card ${size}"><h3>${esc(title || ms[0].label)}<span class="src">${esc(spanText(cur))}</span></h3>
+    <div class="val">${vals}</div>${legend}<div id="${id}"></div>${whys}${note ? `<p class="note">${note}</p>` : ""}</div>`;
+}
+const card = (size, title, src, body, info) => `<div class="card ${size}"><h3>${esc(title)}${src ? `<span class="src">${esc(src)}</span>` : ""}</h3>${body}${info ? why(esc(info)) : ""}</div>`;
+const rank = (items, name, val, fmtV = v => fmt(v)) => {
+  if (!items.length) return `<p class="note">Geen gegevens.</p>`;
+  const top = Math.max(1, ...items.map(val));
+  return `<div class="rank">${items.map(it => `<div class="r"><span>${esc(name(it))}</span><span class="v">${esc(fmtV(val(it)))}</span><div class="track"><span style="width:${(val(it) / top * 100).toFixed(1)}%"></span></div></div>`).join("")}</div>`;
+};
+const miniTiles = list => `<div class="mini">${list.map(([l, v, h]) => `<div><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div>${h ? `<div class="h">${esc(h)}</div>` : ""}</div>`).join("")}</div>`;
+const off = (src, what) => card("s12", what, "", `<p class="note">Niet beschikbaar: ${esc(src?.reason || src?.error || src?.note || "geen gegevens")}</p>`, "Deze bron gaf bij de laatste ophaalronde niets terug. De andere bronnen werken gewoon door.");
+
+// ── The views, one per source ───────────────────────────────────────────
+const S_ = () => DATA.sources || {};
+const today_ = () => (DATA.collectedAt || "").slice(0, 10);
+function counterWin() {
+  const days = (S_().counter?.days || []).filter(d => d.date < today_()).map(d => ({ date: d.date, ...(d.android || {}) }));
+  return ST.range === "all" ? days : days.slice(-ST.range);
+}
+
+const VIEWS = [
+  { id: "overzicht", name: "Overzicht", ds: "De belangrijkste cijfers van alles bij elkaar", ranged: true,
+    ok: () => true, fresh: () => "",
+    lead: "Eerst wat er vandaag al gebeurd is, daaronder acht cijfers over hele dagen.",
+    explain: [
+      "Het blok 'Vandaag tot nu toe' telt de dag die nog bezig is. Het getal groeit dus tot de dag om is. Google Play staat er niet in, want Google levert pas dagen later.",
+      "Klik op een tegel. De grote grafiek eronder laat dat cijfer dan per dag zien, met uitleg erbij.",
+      "Beweeg met je muis of vinger over een grafiek: je ziet de waarde van die ene dag.",
+      "De paarse lijn is de gekozen periode. De grijze stippellijn is even lang, maar daarvoor. Zo zie je of het beter gaat.",
+      "▲ betekent meer dan de periode ervoor, ▼ minder. Of dat goed is hangt af van het cijfer: minder crashes is goed.",
+      "Links kies je een bron voor alle details van die bron."],
+    render: () => `<div class="today" id="today"></div><div class="tiles" id="tiles"></div><div class="hero" id="hero"></div>`,
+    after: () => { renderToday(); renderTiles(); renderHero(); } },
+
+  { id: "play", name: "Google Play", ds: "Installs, gebruikers, sterren en crashes", ranged: true,
+    ok: () => !!S_().play?.ok, fresh: () => S_().play?.installs?.through ? "t/m " + day(S_().play.installs.through) : "",
+    lead: "Wat Google bijhoudt over MPTree in de Play Store.",
+    explain: [
+      "Google zet elke dag rapporten klaar over MPTree: wie installeert, wie verwijdert, hoeveel sterren en hoeveel crashes.",
+      "Google levert die 2 tot 4 dagen te laat. Daarom staat er 't/m' met een datum: tot en met die dag is het compleet.",
+      "Play Console zelf laat precies dezelfde dagen zien, dus de cijfers horen gelijk te zijn."],
+    render: () => {
+      const pl = S_().play || {}, inst = pl.installs || {};
+      if (!pl.ok) return `<div class="grid">${off(pl, "Google Play")}</div>`;
+      const reviews = (pl.reviews?.latest || []).slice(0, 4);
+      let h = `<div class="grid">`;
+      h += metricCard(["installs", "uninstalls"], { size: "s8", title: "Installs en verwijderd per dag", h: 200 });
+      h += card("s4", "Actieve apparaten per land", inst.through ? "t/m " + day(inst.through) : "", rank((inst.countries || []).slice(0, 8), c => country(c.country), c => c.active), "In welke landen de telefoons staan waarop MPTree actief is.");
+      h += metricCard(["active"], { size: "s4", h: 140 });
+      h += metricCard(["storeVisitors", "storeAcq"], { size: "s4", title: "Play-pagina: bekeken en geïnstalleerd", h: 140 });
+      h += metricCard(["storeConv"], { size: "s4", h: 140 });
+      h += metricCard(["crashes"], { size: "s4", h: 140 });
+      h += metricCard(["rating"], { size: "s4", h: 140, note: `Gemiddelde over alle tijd: ${esc(pl.ratings?.total ? fmt(pl.ratings.total, 2) : "geen")} van 5.` });
+      h += card("s4", "Waar Play-bezoekers vandaan komen", "laatste 2 maanden", rank((pl.store?.sources || []).slice(0, 6), s => s.source, s => s.visitors), "Hoe mensen op de Play-pagina terechtkwamen: zoeken in de Play Store, rondkijken, of een link van buiten (bijvoorbeeld de website of TikTok).");
+      h += card("s12", "Nieuwste reviews", `${fmt(pl.reviews?.count ?? 0)} met tekst, gemiddeld ${pl.reviews?.average ? fmt(pl.reviews.average, 1) : "geen"} sterren`,
+        reviews.length ? reviews.map(r => `<div class="review"><div class="m">${"★".repeat(Math.max(0, Math.min(5, r.stars | 0)))}${"☆".repeat(5 - Math.max(0, Math.min(5, r.stars | 0)))} · ${esc(r.author)} · ${esc(r.at ? day(r.at.slice(0, 10)) : "")}${r.version ? " · " + esc(r.version) : ""}</div><div>${esc(String(r.text || "").trim())}</div></div>`).join("") : `<p class="note">Nog geen reviews met tekst.</p>`,
+        "Reviews met tekst uit de Play Store, de nieuwste bovenaan. Beantwoorden doe je in Play Console.");
+      return h + `</div>`;
+    } },
+
+  { id: "app", name: "App", ds: "Wat mensen in MPTree zelf doen", ranged: true,
+    ok: () => !!S_().counter?.ok, fresh: () => S_().counter?.days?.length ? "t/m gisteren" : "",
+    lead: "De anonieme teller in de app: hoe vaak MPTree opent en wat er gebruikt wordt.",
+    explain: [
+      "Als iemand iets doet in MPTree, stuurt de app een anoniem seintje, zoals 'app geopend'. Geen naam, geen id: alleen tellen.",
+      "Bijna live: gisteren is compleet, vandaag loopt nog.",
+      "Bij drukte telt Cloudflare een steekproef en rekent die op. Daarom zijn de getallen soms rond.",
+      "Deze teller kijkt 30 dagen terug. 90 dagen of Alles toont dus ook maar 30 dagen."],
+    render: () => {
+      const ctr = S_().counter || {};
+      if (!ctr.ok) return `<div class="grid">${off(ctr, "App-teller")}</div>`;
+      const cw = counterWin(), ce = k => sum(cw, d => d[k]);
+      let h = `<div class="grid">`;
+      h += metricCard(["opens"], { size: "s8", h: 200, title: "App geopend per dag" });
+      h += card("s4", "Wat er gebruikt wordt", rangeName(), rank([
+        ["App geopend", ce("open")], ["Songs-tab", ce("tab-songs")], ["Playlists-tab", ce("tab-playlists")], ["Ontdekken", ce("discover")],
+        ["Ontdekken: afgespeeld", ce("discover-play")], ["Ontdekken: gedownload", ce("discover-download")], ["Luisterkaart", ce("listen-card")]], r => r[0], r => r[1]),
+        "Hoe vaak elk onderdeel van de app werd geopend. Zo zie je wat mensen echt gebruiken.");
+      h += metricCard(["firsts"], { size: "s4", h: 140 });
+      h += card("s4", "Eerste start: wat er gebeurt", rangeName(), rank([["Muziek gevonden", ce("first-songs")], ["Geen muziek op de telefoon", ce("first-empty")], ["Toestemming geweigerd", ce("first-denied")]], r => r[0], r => r[1]),
+        "Bij de eerste start vraagt MPTree om toegang tot muziek. Dit laat zien hoe dat afloopt: muziek gevonden, een lege telefoon, of nee gezegd.");
+      h += card("s4", "Waar MPTree geopend wordt", "laatste 30 dagen", rank(Object.entries(ctr.countries?.android || {}).sort((a, b) => b[1] - a[1]).slice(0, 7), ([c]) => country(c), ([, n]) => n),
+        "In welk land de app werd geopend, op basis van het netwerk. Er wordt geen locatie gevraagd.");
+      return h + `</div>`;
+    } },
+
+  { id: "pro", name: "Pro en reclame", ds: "Hoe mensen bij Pro komen", ranged: true,
+    ok: () => !!S_().counter?.ok, fresh: () => S_().counter?.days?.length ? "t/m gisteren" : "",
+    lead: "De weg naar Pro: de Pro-pagina, 24 uur Pro via een reclame, of kopen.",
+    explain: [
+      "Deze cijfers komen uit dezelfde anonieme teller als bij App.",
+      "Een reclame helemaal kijken geeft 24 uur Pro. Daarom tellen 'gestart' en 'afgekeken' apart: het verschil zijn mensen die stopten.",
+      "Wat de reclames opleveren in geld staat hier nog niet. AdMob is nog niet gekoppeld (zie Bronnen)."],
+    render: () => {
+      const ctr = S_().counter || {};
+      if (!ctr.ok) return `<div class="grid">${off(ctr, "App-teller")}</div>`;
+      const cw = counterWin(), ce = k => sum(cw, d => d[k]);
+      const po = ce("pro-open") + ce("pro-open-settings"), as = ce("ad-start"), ad = ce("ad-done");
+      let h = `<div class="grid">`;
+      h += card("s12", "Van Pro-pagina tot Pro", rangeName(), miniTiles([
+        ["Pro-pagina bekeken", fmt(po), "iemand opende de Pro-pagina"], ["Reclame gestart", fmt(as), "drukte op reclame kijken"], ["Reclame afgekeken", fmt(ad), as ? fmt(ad / as * 100) + "% van wie begon" : "keek tot het eind"],
+        ["Geen reclame beschikbaar", fmt(ce("ad-missing")), "kreeg de Pro-dag toch"], ["Pro gekocht", fmt(ce("pro-buy")), "volgens de teller"], ["Pro-dag voorbij", fmt(ce("pro-day-over")), "24 uur om, terug naar gratis"]]),
+        "Lees van links naar rechts: hoeveel mensen elke stap op weg naar Pro zetten.");
+      h += metricCard(["proOpen", "adDone"], { size: "s12", title: "Pro-pagina en afgekeken reclame per dag", h: 180 });
+      return h + `</div>`;
+    } },
+
+  { id: "web", name: "Website", ds: "Bezoek aan mp-tree.net", ranged: true,
+    ok: () => !!S_().cloudflare?.ok, fresh: () => S_().cloudflare?.traffic?.days?.length ? "t/m gisteren" : "",
+    lead: "Bezoek aan mp-tree.net, geteld door Cloudflare, de dienst die de site host.",
+    explain: [
+      "Er staat geen tracker en geen cookie op de site. Cloudflare telt zelf mee wie de site opvraagt.",
+      "Bijna live: gisteren is compleet, vandaag loopt nog.",
+      "Bezoekers zijn per dag uniek. Wie op twee dagen komt, telt twee keer."],
+    render: () => {
+      const cf = S_().cloudflare || {}, site = S_().site || {};
+      if (!cf.ok || !cf.traffic?.days) return `<div class="grid">${off(cf.traffic || cf, "Cloudflare")}</div>`;
+      const deps = cf.pages?.deployments || [];
+      let h = `<div class="grid">`;
+      h += metricCard(["visitors"], { size: "s8", h: 200, title: "Websitebezoekers per dag" });
+      h += card("s4", "Landen", "verzoeken, " + spanText(cf.traffic.days), rank((cf.traffic.topCountries || []).slice(0, 8), c => country(c.country), c => c.requests), "Uit welk land de site werd opgevraagd. Bots tellen hier ook mee.");
+      h += metricCard(["pageViews", "requests"], { size: "s8", title: "Paginaweergaven en verzoeken", h: 160 });
+      h += card("s4", "Staat van de site", "nu", miniTiles([
+        ["Live versie Android", site.liveVersion || "geen", site.agrees ? "klopt met de code" : "wijkt af van de code"],
+        ["Live versie Windows", site.liveWindows || "geen", "wat de site aanbiedt"], ["Antwoordtijd", site.responseMs != null ? fmt(site.responseMs) + " ms" : "geen", site.reachable ? "bereikbaar" : "niet bereikbaar"]])
+        + `<h3 style="margin-top:6px">Laatste updates van de site</h3>${deps.slice(0, 4).map(d => `<div class="review"><div class="m">${esc(d.created ? clock(d.created) : "")} · ${esc(d.branch)} · ${esc(d.status)}</div><div>${esc(d.message)}</div></div>`).join("") || `<p class="note">Geen.</p>`}`,
+        "Of de site online is, hoe snel hij antwoordt, en welke versie hij aanbiedt. Onder 500 ms is snel.");
+      return h + `</div>`;
+    } },
+
+  { id: "releases", name: "Releases", ds: "Wat er uit is en testbuild-downloads", ranged: false,
+    ok: () => !!S_().github?.ok, fresh: () => "nu",
+    lead: "Welke versie waar live staat, en hoe vaak elke testbuild is gedownload.",
+    explain: [
+      "De tabel bovenaan wordt met de hand bijgehouden, want geen enkele winkel geeft dit door.",
+      "De downloads komen rechtstreeks van GitHub en zijn dus altijd actueel.",
+      "Een testbuild wordt meestal door een paar testers gedownload. Een hoge balk betekent dat hij gedeeld is."],
+    render: () => {
+      const gh = S_().github || {};
+      const tests = (gh.releases || []).filter(r => /pro-test\.\d+$/.test(r.tag)).slice(0, 30).reverse();
+      CHARTS.push(() => { const el = $("testBars"); if (el) barChart(el, tests.map(r => ({ name: r.name, short: (r.tag.match(/\d+$/) || [""])[0], v: r.total, unit: "downloads" })), { label: "Downloads per testbuild" }); });
+      return `<div class="grid">
+        ${card("s12", "Wat er waar live staat", "met de hand bijgehouden", `<div class="tw"><table><thead><tr><th>Wat</th><th>Versie</th><th class="n">Code</th><th>Staat</th><th>Opmerking</th></tr></thead><tbody>
+        ${RELEASES.map(r => `<tr><td>${esc(r.what)}</td><td>${esc(r.ver)}</td><td class="n">${esc(r.code ?? "")}</td><td><span class="pill ${r.state === "live" ? "fill" : r.state === "wacht" ? "ghost" : ""}">${esc(r.state)}</span></td><td>${esc(r.note)}</td></tr>`).join("")}</tbody></table></div>`,
+        "Code is het versienummer dat Google intern gebruikt. Elke nieuwe versie moet een hoger nummer hebben.")}
+        ${card("s8", "Downloads per testbuild", "GitHub, laatste " + tests.length, `<div id="testBars"></div>`, "Elke balk is een testbuild; het getal onder de balk is het buildnummer. Beweeg erover voor het aantal.")}
+        ${card("s4", "GitHub", "alle tijd", miniTiles([["Publieke downloads", fmt(gh.publicDownloads), "van de website, zonder testbuilds"], ["Alle downloads", fmt(gh.total), "inclusief testbuilds"], ["Open issues", fmt(gh.repo?.openIssues), "gemelde problemen"]]), "")}
+      </div>`;
+    } },
+
+  { id: "geschiedenis", name: "Geschiedenis", ds: "Een meetpunt per dag, sinds 24 november", ranged: false,
+    ok: () => LIVE.histState !== "fout", fresh: () => { const r = histRows(); return r.length ? r.length + " dagen" : ""; },
+    lead: "Cijfers die geen enkele bron voor ons bewaart.",
+    explain: [
+      "Sommige bronnen vergeten oude cijfers. Daarom bewaart deze pagina elke dag zelf een meetpunt.",
+      "Deze grafieken laten alles zien wat er is. De periodeknoppen werken hier niet.",
+      "Hoe langer de dashboard draait, hoe langer deze lijnen worden."],
+    render: () => `<div class="grid" id="histGrid"></div>`,
+    after: () => renderHistory() },
+
+  { id: "bronnen", name: "Bronnen", ds: "Waar alles vandaan komt en wat nog mist", ranged: false,
+    ok: () => true, fresh: () => "",
+    lead: "Waar elk cijfer vandaan komt, hoe vers het is, en wat nog gekoppeld kan worden.",
+    explain: [
+      "Een pagina als deze mag zelf niets van internet ophalen, en wachtwoorden horen er niet in.",
+      "Daarom haalt een script op je laptop (collect.mjs) alles op en zet het elke 3 uur in de database van deze pagina. De pagina tekent zich dan vanzelf opnieuw.",
+      "Dat werkt alleen als je laptop aan staat en de Claude-app open is. Staat hij uit, dan zie je de laatste cijfers en bovenaan hoe oud ze zijn."],
+    render: () => {
+      const S = S_(), cf = S.cloudflare || {}, inst = S.play?.installs || {}, ctr = S.counter || {};
+      const LAG = { github: "direct", site: "direct", cloudflare: "direct, vandaag nog niet af", play: "2 tot 4 dagen, zo levert Google het", counter: "direct, steekproef bij drukte" };
+      const NAMES = { github: "GitHub releases", site: "Website-check", cloudflare: "Cloudflare (website)", play: "Google Play", counter: "App-teller" };
+      const thru = { cloudflare: cf.traffic?.days?.at(-1)?.date, play: inst.through, counter: ctr.days?.at(-1)?.date };
+      return `<div class="grid">
+        ${card("s12", "Elke bron", "", `<div class="tw"><table><thead><tr><th>Bron</th><th>Staat</th><th>Gegevens t/m</th><th>Vertraging</th></tr></thead><tbody>
+        ${Object.keys(NAMES).map(k => { const s = S[k] || {}; return `<tr><td>${esc(NAMES[k])}</td><td>${s.ok ? `<span class="pill fill">werkt</span>` : `<span class="pill ghost">mist</span> ${esc(s.reason || "")}`}</td><td>${esc(thru[k] ? day(thru[k]) : clock(DATA.collectedAt))}</td><td>${esc(LAG[k])}</td></tr>`; }).join("")}
+        </tbody></table></div>`, "Vertraging is hoe lang het duurt voordat een dag in de bron staat. Dat ligt aan de bron, niet aan deze pagina.")}
+        ${card("s12", "Nog te koppelen", "", `<div class="tw"><table><thead><tr><th>Cijfer</th><th>Wat ervoor nodig is</th><th class="n">Werk</th></tr></thead><tbody>
+        ${LATER.map(l => `<tr><td>${esc(l.kpi)}</td><td>${esc(l.how)}</td><td class="n">${esc(l.effort)}</td></tr>`).join("")}</tbody></table></div>`, "Cijfers die er nog niet zijn, en wat er nodig is om ze toe te voegen.")}
+      </div>`;
+    } },
+];
+const VIEW = id => VIEWS.find(v => v.id === id) || VIEWS[0];
+const viewFromHash = () => VIEW(decodeURIComponent(location.hash.slice(1))).id;
+ST.view = viewFromHash();
+
+// ── Render ──────────────────────────────────────────────────────────────
+function renderStatus() {
+  const at = DATA.collectedAt, el = $("status");
+  const old = Date.now() - new Date(at) > 2 * 864e5;
+  const how = LIVE.state === "live" ? "ververst vanzelf" : LIVE.state === "laden" ? "verbinden" : "vast in deze publicatie";
+  el.className = "status" + (LIVE.state === "live" && !old ? " live" : "") + (old ? " old" : "");
+  el.innerHTML = `<i aria-hidden="true"></i><span>Bijgewerkt ${esc(clock(at))}, ${esc(ago(at))}${old ? ". Ouder dan twee dagen" : ""} <span style="color:var(--faint)">(${esc(how)})</span></span>`;
+}
+
+function renderNav() {
+  $("nav").innerHTML = VIEWS.map(v => {
+    const fr = v.fresh();
+    return `<a class="nav" href="#${v.id}"${v.id === ST.view ? ` aria-current="page"` : ""}><i class="dot${v.ok() ? " ok" : ""}" aria-hidden="true"></i><span class="nm">${esc(v.name)}</span><span class="fr">${esc(fr)}</span><span class="ds">${esc(v.ds)}</span></a>`;
+  }).join("");
+}
+
+function renderControls() {
+  const v = VIEW(ST.view);
+  $("controls").hidden = !v.ranged;
+  $("range").innerHTML = RANGES.map(([r, l]) => `<button type="button" data-r="${r}" aria-pressed="${ST.range === r}">${l}</button>`).join("");
+  $("compare").checked = !!ST.compare;
+  $("compare").disabled = ST.range === "all";
+  const pl = DATA.sources?.play?.installs?.through;
+  $("hint").textContent = v.id === "overzicht" || v.id === "play" ? (pl ? `Google Play is compleet t/m ${day(pl)}, de rest t/m gisteren.` : "") : "";
+}
+
+function renderHead() {
+  const v = VIEW(ST.view), shut = !!ST.shut[v.id];
+  $("vh").innerHTML = `<h1>${esc(v.name)}</h1><p>${esc(v.lead)}</p>`;
+  const ex = $("explain");
+  ex.className = "explain" + (shut ? " shut" : "");
+  ex.innerHTML = `<span class="q" aria-hidden="true">?</span><h2>Zo lees je dit</h2><ul>${v.explain.map(t => `<li>${esc(t)}</li>`).join("")}</ul><button type="button" class="x" id="toggleExplain" aria-expanded="${!shut}">${shut ? "Uitleg tonen" : "Uitleg verbergen"}</button>`;
+}
+
+/* The day that is still running, from the two sources that know it: the app
+   counter and Cloudflare. Both count in UTC days, so today starts at 01:00 Dutch
+   winter time. Compared with yesterday as a whole day, never as a percentage:
+   half a day against a whole one would always look like a drop. */
+function renderToday() {
+  const el = $("today"); if (!el) return;
+  const S = S_(), t = today_();
+  const cdays = S.counter?.days || [], cfdays = S.cloudflare?.traffic?.days || [];
+  const ct = cdays.find(d => d.date === t)?.android, cy = cdays.filter(d => d.date < t).at(-1);
+  const wt = cfdays.find(d => d.date === t), wy = cfdays.filter(d => d.date < t).at(-1);
+  const firsts = d => d ? ["first-songs", "first-empty", "first-denied"].reduce((n, k) => n + (d[k] || 0), 0) : null;
+  const cyA = cy?.android;
+  const items = [
+    ["App-teller", "Nieuwe gebruikers", ct ? firsts(ct) : null, cyA ? firsts(cyA) : null],
+    ["App-teller", "App geopend", ct ? ct.open || 0 : null, cyA ? cyA.open || 0 : null],
+    ["Website", "Websitebezoekers", wt ? wt.uniques : null, wy?.uniques],
+    ["App-teller", "Reclame afgekeken", ct ? ct["ad-done"] || 0 : null, cyA ? cyA["ad-done"] || 0 : null],
+  ];
+  const hm = new Date(DATA.collectedAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  el.innerHTML = `<div class="today-h"><h2><i aria-hidden="true"></i>Vandaag tot nu toe</h2><span>${esc(dayLong(t))}, geteld tot ${esc(hm)}. De dag is nog niet af.</span></div>
+    <div class="today-g">${items.map(([sc, l, v, y]) => `<div><div class="sc">${esc(sc)}</div><div class="l">${esc(l)}</div><div class="v">${esc(v == null ? "geen" : fmt(v))}</div><div class="h">${y == null ? "" : "gisteren de hele dag: " + esc(fmt(y))}</div></div>`).join("")}</div>
+    ${why("Een dag begint hier om 01:00 Nederlandse tijd, want de bronnen tellen in wereldtijd. Nieuwe gebruikers is ongeveer het aantal installs van vandaag. Het blok wordt elke 3 uur bijgewerkt.")}`;
+}
+
+function renderTiles() {
+  const el = $("tiles"); if (!el) return;
+  el.innerHTML = TILE_IDS.map(id => {
+    const m = M[id]; if (!m) return "";
+    const { cur, prev } = win(m, ST.range), a = agg(m, cur), b = prev.length ? agg(m, prev) : null;
+    return `<button type="button" class="tile" data-m="${id}" aria-pressed="${ST.metric === id}">
+      <span class="sc">${esc(m.src)}</span><span class="l">${esc(m.label)}</span><span class="v">${esc(show(m, a))}</span>
+      <span class="d">${ST.compare ? change(m, a, b) : ""}<span>${esc(cur.length ? "t/m " + day(cur.at(-1).date) : "")}</span></span>
+      ${spark(cur, prev)}</button>`;
+  }).join("");
+}
+
+function renderHero() {
+  const el = $("hero"); if (!el) return;
+  const m = M[ST.metric] || M.installs, { cur, prev } = win(m, ST.range);
+  const a = agg(m, cur), b = prev.length ? agg(m, prev) : null, cmp = ST.compare && prev.length;
+  el.innerHTML = `<div class="hero-h"><div><h2>${esc(m.label)}</h2><div class="meta">${esc(m.src)}, ${esc(spanText(cur))}</div></div>
+    <div class="big">${esc(show(m, a))}</div>
+    <div class="meta">${esc(howAgg(m))}${cmp ? ` · ${change(m, a, b)} tegen ${esc(show(m, b))} in de periode ervoor` : ""}</div>
+    <div class="legend"><span><i></i>${esc(rangeName())}</span>${cmp ? `<span><i class="prev"></i>periode ervoor</span>` : ""}</div></div>
+    ${why(esc(m.info))}
+    <div id="heroChart"></div>`;
+  lineChart($("heroChart"), { h: 260, label: m.label + " per dag", fmtV: v => show(m, v),
+    lines: [{ name: m.label, rows: cur, cls: "l0", area: true }, ...(cmp ? [{ name: "periode ervoor", rows: prev, cls: "lp" }] : [])] });
+}
+
+function renderView() {
+  const v = VIEW(ST.view);
+  CHARTS = [];
+  $("content").innerHTML = v.render();
+  CHARTS.forEach(f => f());
+  v.after?.();
+}
+
+const HIST_KEYS = [
+  ["totalDownloads", "Downloads totaal", "website plus Play", "Alle downloads ooit: van de website en via Google Play bij elkaar. Dit getal staat ook op de tv."],
+  ["playActive", "Actieve apparaten op Play", "loopt een paar dagen achter", "Telefoons waarop MPTree staat en die de laatste 30 dagen aan waren."],
+  ["reviews", "Reviews op Play", "met tekst", "Hoeveel reviews met tekst MPTree in totaal heeft."],
+  ["opensPerDay", "App geopend per dag", "gemiddelde van 7 dagen", "Hoe vaak de app gemiddeld per dag opent, over de week ervoor. Een week middelen haalt de pieken eruit."]];
 function histRows() {
   const by = {};
-  for (const r of [DATA.snapshot, ...HIST.rows].map(cleanRow).filter(Boolean)) by[r.date] = r;
+  for (const r of [...LIVE.hist, DATA.snapshot]) if (r && /^\d{4}-\d{2}-\d{2}$/.test(String(r.date))) by[r.date] = r;
   return Object.values(by).sort((a, b) => a.date < b.date ? -1 : 1);
 }
-const HIST_SERIES = [
-  ["totalDownloads", "Downloads totaal", "website plus Play, het getal op de tv"],
-  ["playActive", "Actieve apparaten op Play", "Play loopt een paar dagen achter"],
-  ["siteDownloads", "Downloads via de website", "publieke GitHub-releases"],
-  ["reviews", "Reviews op Play", "aantal met tekst"],
-  ["opensPerDay", "Telefoons die MPTree openden", "per dag, gemiddelde van 7 dagen"],
-  ["siteVisitors7", "Bezoekers van de website", "laatste 7 dagen"],
-  ["testDownloads", "Downloads van testbuilds", "alle GitHub-releases"],
-];
-function historyView() {
+function renderHistory() {
+  const grid = $("histGrid"); if (!grid) return;
   const rows = histRows();
-  const state = {
-    laden: "De geschiedenis wordt geladen.",
-    traag: "De database reageert nog niet. Je ziet alleen het meetpunt van deze publicatie.",
-    geen: "De database is hier niet bereikbaar. Je ziet alleen het meetpunt van deze publicatie.",
-    fout: "De geschiedenis kon niet worden geladen. Je ziet alleen het meetpunt van deze publicatie.",
-    ok: rows.length < 2 ? "Nog een meetpunt. De lijnen verschijnen na de volgende verversing." : `${fmt(rows.length)} meetpunten, van ${dayLabel(rows[0].date)} tot ${dayLabel(rows.at(-1).date)}.`,
-  }[HIST.state];
-  return `<div class="card s12"><p class="note">${esc(state)}</p></div>` + HIST_SERIES.map(([k, name, hint]) => {
-    const pts = rows.filter(r => r[k] != null), last = pts.at(-1)?.[k], first = pts[0]?.[k];
-    return `<div class="card s6"><h2>${name}<span class="src">${hint}</span></h2>
-      <div class="big">${fmt(last)}</div>
-      <div class="sub">${pts.length > 1 ? `${delta(last, first)} <span>sinds ${dayLabel(pts[0].date)}</span>` : `<span>${pts.length ? "eerste meetpunt" : "geen gegevens"}</span>`}</div>
-      ${pts.length ? lineChart(pts, { y: r => r[k], h: 130, label: name }) : ""}</div>`;
+  const msg = { laden: "De geschiedenis wordt geladen.", geen: "De database is hier niet bereikbaar; je ziet alleen het meetpunt van deze publicatie.", fout: "De geschiedenis kon niet worden geladen." }[LIVE.histState];
+  grid.innerHTML = (msg ? `<div class="card s12"><p class="note">${esc(msg)}</p></div>` : "") + HIST_KEYS.map(([k, name, hint, info], i) => {
+    const pts = rows.filter(r => Number.isFinite(+r[k]) && r[k] != null);
+    return `<div class="card s6"><h3>${esc(name)}<span class="src">${esc(hint)}</span></h3><div class="val"><b>${esc(fmt(pts.at(-1)?.[k]))}</b><span>${pts.length > 1 ? "sinds " + esc(day(pts[0].date)) + ": " + (pts.at(-1)[k] - pts[0][k] >= 0 ? "+" : "") + esc(fmt(pts.at(-1)[k] - pts[0][k])) : "eerste meetpunt"}</span></div><div id="h${i}"></div>${why(esc(info))}</div>`;
   }).join("");
+  HIST_KEYS.forEach(([k, name], i) => {
+    const pts = rows.filter(r => Number.isFinite(+r[k]) && r[k] != null).map(r => ({ date: r.date, v: +r[k] }));
+    lineChart($("h" + i), { h: 130, label: name, lines: [{ name, rows: pts, cls: "l0", area: true }] });
+  });
 }
-function refreshHist() {
-  const v = location.hash.slice(1) || "overzicht";
-  if (v !== "geschiedenis" && v !== "overzicht") return;
-  const main = document.getElementById("main"), top = main.scrollTop;
-  render(); main.scrollTop = top;
+
+function renderAll(keepScroll = true) {
+  const y = window.scrollY;
+  buildMetrics(); renderStatus(); renderNav(); renderHead(); renderControls(); renderView();
+  if (keepScroll) window.scrollTo(0, y);
 }
+
+// ── Events ──────────────────────────────────────────────────────────────
+$("range").onclick = e => { const b = e.target.closest("button"); if (!b) return; ST.range = b.dataset.r === "all" ? "all" : +b.dataset.r; save(); renderAll(); };
+$("compare").onchange = e => { ST.compare = e.target.checked; save(); renderAll(); };
+$("content").addEventListener("click", e => { const t = e.target.closest(".tile"); if (!t) return; ST.metric = t.dataset.m; save(); renderTiles(); renderHero(); $("tiles").querySelector(`[data-m="${t.dataset.m}"]`)?.focus(); });
+$("explain").addEventListener("click", e => { if (!e.target.closest("#toggleExplain")) return; ST.shut[ST.view] = !ST.shut[ST.view]; save(); renderHead(); $("toggleExplain")?.focus(); });
+window.addEventListener("hashchange", () => {
+  ST.view = viewFromHash(); renderAll(false); window.scrollTo(0, 0);
+  document.querySelector('.nav[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+});
+$("openMap").onclick = () => {
+  const map = $("map");
+  if (!map.querySelector("iframe")) { const f = document.createElement("iframe"); f.src = "schermkaart.html"; f.title = "MPTree schermkaart"; map.appendChild(f); }
+  map.classList.add("open"); $("closeMap").focus();
+};
+$("closeMap").onclick = () => { $("map").classList.remove("open"); $("openMap").focus(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("map").classList.contains("open")) $("closeMap").onclick(); });
+setInterval(renderStatus, 60000);
+
+renderAll(false);
+
+// ── Live: the page's own database ───────────────────────────────────────
 (async () => {
-  if (!window.claude?.use) { HIST.state = "geen"; return; }
-  const timer = setTimeout(() => { if (HIST.state === "laden") { HIST.state = "traag"; refreshHist(); } }, 10000);
-  const db = await window.claude.use("db");
-  if (!db) { clearTimeout(timer); HIST.state = "geen"; refreshHist(); return; }
+  const timer = setTimeout(() => { if (LIVE.state === "laden") { LIVE.state = "vast"; renderStatus(); } if (LIVE.histState === "laden") { LIVE.histState = "geen"; renderHistory(); renderNav(); } }, 10000);
+  const db = window.claude?.use ? await window.claude.use("db") : null;
+  if (!db) { clearTimeout(timer); LIVE.state = "vast"; LIVE.histState = "geen"; renderStatus(); renderHistory(); renderNav(); return; }
+  db.doc("live/latest").onSnapshot(snap => {
+    const d = snap.exists ? snap.data() : null;
+    LIVE.state = "live";
+    if (d && typeof d.collectedAt === "string" && d.sources && d.collectedAt > DATA.collectedAt) { DATA = d; renderAll(); }
+    else renderStatus();
+  }, () => { LIVE.state = "vast"; renderStatus(); });
   db.collection("history").onSnapshot(snap => {
-    HIST.rows = snap.docs.map(d => d.data()).filter(Boolean);
-    if (!snap.metadata.fromCache) { clearTimeout(timer); HIST.state = "ok"; }
-    refreshHist();
-  }, () => { clearTimeout(timer); HIST.state = "fout"; refreshHist(); });
+    clearTimeout(timer);
+    LIVE.hist = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!snap.metadata?.fromCache) LIVE.histState = "ok";
+    renderHistory(); renderNav();
+  }, () => { clearTimeout(timer); LIVE.histState = "fout"; renderHistory(); renderNav(); });
 })();
-
-function barChart(rows) {
-  const W = 640, h = 170, P = { l: 30, r: 6, t: 10, b: 26 }, iw = W - P.l - P.r, ih = h - P.t - P.b;
-  const max = Math.max(1, ...rows.map(r => r.total)), step = niceStep(max), top = Math.ceil(max / step) * step;
-  const Y = v => P.t + ih - v / top * ih, bw = iw / rows.length;
-  let g = "";
-  for (let v = 0; v <= top; v += step) g += `<line class="grid-l" x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${P.l - 6}" y="${Y(v) + 3.5}" text-anchor="end">${fmt(v)}</text>`;
-  g = `<defs><linearGradient id="hot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="hot-top"/><stop offset="1" class="hot-bot"/></linearGradient></defs>` + g;
-  rows.forEach((r, i) => { const x = P.l + i * bw + bw * 0.2; g += `<rect class="${r.total === max ? "bar-hi" : "bar"}" x="${x}" y="${Y(r.total)}" width="${bw * 0.6}" height="${Y(0) - Y(r.total)}" rx="2"/><text x="${x + bw * 0.3}" y="${h - 8}" text-anchor="middle">${esc((r.tag.match(/\d+$/) || [r.tag])[0])}</text>`; });
-  return `<svg class="chart" viewBox="0 0 ${W} ${h}" role="img" aria-label="Downloads per testbuild">${g}</svg>`;
-}
-/* Days as squares: columns are weeks (Monday on top), shade is the value, the best day glows. */
-function heatmap(rows, key, label) {
-  if (!rows.length) return `<p class="note">Nog geen gegevens.</p>`;
-  const by = Object.fromEntries(rows.map(r => [r.date, r[key] || 0]));
-  const last = new Date(rows[rows.length - 1].date + "T12:00:00Z"), first = new Date(rows[0].date + "T12:00:00Z");
-  const start = new Date(first); start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
-  const max = Math.max(1, ...Object.values(by)); let cells = "";
-  for (let d = new Date(start); d <= last; d.setUTCDate(d.getUTCDate() + 1)) {
-    const k = d.toISOString().slice(0, 10), v = by[k];
-    if (v == null || v === 0) { cells += `<i class="z" title="${k}: 0"></i>`; continue; }
-    cells += v === max ? `<i class="hi" title="${k}: ${fmt(v)}"></i>` : `<i style="opacity:${(0.15 + 0.85 * v / max).toFixed(2)}" title="${k}: ${fmt(v)}"></i>`;
-  }
-  return `<div class="heat-wrap" role="img" aria-label="${esc(label)}"><div class="heat-days"><span>ma</span><span></span><span>wo</span><span></span><span>vr</span><span></span><span>zo</span></div><div class="heat">${cells}</div></div>`;
-}
-function isoDaysAgo(n) { return new Date(Date.now() - n * 864e5).toISOString().slice(0, 10); }
-function fillDays(rows, n) { const by = Object.fromEntries(rows.map(r => [r.date, r])); return Array.from({ length: n }, (_, i) => { const d = isoDaysAgo(n - 1 - i); return by[d] || { date: d, crashes: 0, anrs: 0 }; }); }
-
-// ── Layout: which sections the overview shows, and in which order. Kept per viewer. ──
-const KEY = "mptree-dash-layout";
-let layout = (() => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.order) return s; } catch {} return null; })();
-const ids = SECTIONS.map(s => s.id);
-if (!layout) layout = { order: ids.slice(), hidden: [] };
-layout.order = [...layout.order.filter(id => ids.includes(id)), ...ids.filter(id => !layout.order.includes(id))];
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch {} };
-const ordered = () => layout.order.map(id => SECTIONS.find(s => s.id === id));
-
-// ── Views ───────────────────────────────────────────────────────────────
-const head = (crumb, title, text, tools = "") => `<div class="top"><div><div class="crumb">${crumb}</div><h1>${title}</h1>${text ? `<p>${text}</p>` : ""}</div>${tools}</div>`;
-
-function overview() {
-  const shown = ordered().filter(s => !layout.hidden.includes(s.id));
-  const tiles = shown.flatMap(s => s.tiles().map(t => t.replace('<div class="kpi', `<div data-s="${s.id}" class="kpi`)));
-  const sp = pdays.filter(d => d.active > 0);
-  return head("Overzicht", "Hoe gaat het met MPTree", `Alle cijfers op een plek, opgehaald ${DATA.collectedAt ? ago(DATA.collectedAt) : "nooit"}. Kies links een onderdeel voor alles daarover, of zet onder Indeling wat hier staat.`,
-    `<div class="tools"><a class="btn primary" href="#schermkaart" style="text-decoration:none">Schermkaart</a><a class="btn" href="#indeling" style="text-decoration:none">Indeling</a></div>`) + `
-    <div class="grid">
-      <div class="card s5"><h2>Actieve apparaten op Play<span class="src">t/m ${inst.through ? dayLabel(inst.through) : "–"}</span></h2>
-        <div class="big">${fmt(active)}</div>
-        <div class="sub">${delta(active, sp.at(-8)?.active)} <span>tegen een week eerder</span></div>
-        ${lineChart(sp.slice(-45), { y: d => d.active, h: 130, label: "Actieve apparaten" })}</div>
-      <div class="card s4"><h2>Telefoons die MPTree openden<span class="src">teller</span></h2>
-        <div class="big">${fmt(dau7)}<small>per dag</small></div>
-        <div class="sub">${prev7.length === 7 ? delta(dau7, avg(prev7, "open")) : ""} <span>${prev7.length === 7 ? "tegen de week ervoor" : "gemiddelde van de laatste 7 hele dagen"}</span></div>
-        ${lineChart(full, { y: d => d.open, h: 130, label: "Opens per dag" })}</div>
-      <div class="card s3"><h2>Score op Play<span class="src">Play</span></h2>
-        <div class="big">${play.ratings?.total ? fmt(play.ratings.total, 1) : "–"}<small>/ 5</small></div>
-        <div class="sub"><span>Store-conversie ${pct(sum(sdays.slice(-7), d => d.acquisitions), sum(sdays.slice(-7), d => d.visitors))}</span></div>
-        <div class="sub"><span>Crashes 30 dagen: ${fmt(sum(((play.crashes || {}).days || []).filter(d => d.date >= isoDaysAgo(30)), d => d.crashes))}</span></div>
-        <h2 style="margin-top:6px">Installs per dag</h2>${heatmap(pdays.slice(-42), "installs", "Installs per dag")}</div>
-      <div class="kpis s12">${tiles.join("")}</div>
-    </div>`;
-}
-
-function section(s) {
-  return head(`Cijfers / ${s.name}`, s.name, s.desc) + `<div class="grid">${s.render()}</div>`;
-}
-
-function editor() {
-  const rows = ordered().map((s, i, a) => {
-    const on = !layout.hidden.includes(s.id);
-    return `<div class="edit-row${on ? "" : " off"}">
-      <label class="sw" title="Op het overzicht"><input type="checkbox" id="sw-${s.id}" data-t="${s.id}" ${on ? "checked" : ""} aria-label="${s.name} op het overzicht"><i></i></label>
-      <div><b>${s.name}</b><br><span>${s.tiles().length} tegels op het overzicht</span></div>
-      <div class="ctl"><button type="button" data-u="${s.id}" ${i ? "" : "disabled"} aria-label="${s.name} omhoog">↑</button><button type="button" data-d="${s.id}" ${i < a.length - 1 ? "" : "disabled"} aria-label="${s.name} omlaag">↓</button></div></div>`;
-  }).join("");
-  return head("Ordenen / Indeling", "Indeling", "Zet onderdelen aan of uit op het overzicht en zet ze in de volgorde die je wilt. De volgorde geldt ook voor het zijpaneel. Dit onthoudt alleen deze browser.",
-    `<div class="tools"><button class="btn" id="reset" type="button">Standaard</button></div>`) + `<div class="edit-list">${rows}</div>`;
-}
-
-function later() {
-  return head("Ordenen / Nog te koppelen", "Nog te koppelen", "Cijfers die er nog niet in staan, en wat er nodig is om ze erbij te krijgen.") + `
-    <div class="card"><div class="tw"><table><thead><tr><th>Cijfer</th><th>Wat er nodig is</th><th>Moeite</th></tr></thead><tbody>
-      ${LATER.map(l => `<tr><td><b>${l.kpi}</b></td><td>${l.how}</td><td><span class="pill ${l.effort === "nee" ? "ghost" : ""}">${l.effort}</span></td></tr>`).join("")}
-    </tbody></table></div></div>`;
-}
-
-function screenMap() {
-  return `<div class="map-host"><iframe src="schermkaart.html" title="MPTree schermkaart"></iframe></div>`;
-}
-
-// ── Side panel ──────────────────────────────────────────────────────────
-const ico = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
-function sideNav() {
-  const link = (id, name, icon, n = "") => `<a href="#${id}" data-v="${id}">${ico(icon)}${name}${n !== "" ? `<span class="n">${n}</span>` : ""}</a>`;
-  document.getElementById("nav-main").innerHTML = `<h3>Cijfers</h3>` + link("overzicht", "Overzicht", "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z") +
-    ordered().map(s => link(s.id, s.name, s.icon)).join("");
-  document.getElementById("nav-app").innerHTML = `<h3>App</h3>` + link("schermkaart", "Schermkaart", "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2", 50);
-  document.getElementById("nav-tools").innerHTML = `<h3>Ordenen</h3>` + link("indeling", "Indeling", "M4 6h16M4 12h10M4 18h6") + link("koppelen", "Nog te koppelen", "M9 15l6-6M10 6l1-1a4 4 0 0 1 6 6l-1 1M14 18l-1 1a4 4 0 0 1-6-6l1-1", LATER.length);
-}
-
-function render() {
-  const v = location.hash.slice(1) || "overzicht";
-  const s = SECTIONS.find(x => x.id === v);
-  const main = document.getElementById("main"), view = document.getElementById("view");
-  main.classList.toggle("full", v === "schermkaart");
-  view.innerHTML = v === "schermkaart" ? screenMap() : v === "indeling" ? editor() : v === "koppelen" ? later() : s ? section(s) : overview();
-  for (const a of document.querySelectorAll(".nav a")) { const on = a.dataset.v === (s || ["schermkaart", "indeling", "koppelen"].includes(v) ? v : "overzicht"); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); }
-  if (v !== "schermkaart") main.scrollTop = 0;
-}
-
-document.getElementById("view").addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  const move = (id, by) => { const i = layout.order.indexOf(id), j = i + by; [layout.order[i], layout.order[j]] = [layout.order[j], layout.order[i]]; };
-  if (b.dataset.u) move(b.dataset.u, -1); else if (b.dataset.d) move(b.dataset.d, 1);
-  else if (b.id === "reset") layout = { order: ids.slice(), hidden: [] }; else return;
-  save(); sideNav(); render();
-  const again = document.querySelector(`[data-${b.dataset.u ? "u" : "d"}="${b.dataset.u || b.dataset.d}"]`); if (again && !again.disabled) again.focus();
-});
-document.getElementById("view").addEventListener("change", e => {
-  const t = e.target.dataset.t; if (!t) return;
-  layout.hidden = e.target.checked ? layout.hidden.filter(x => x !== t) : [...layout.hidden, t];
-  save(); render(); document.getElementById("sw-" + t)?.focus();
-});
-
-// Stamp: when the numbers were fetched, and a plain warning when that is old.
-(() => {
-  const at = DATA.collectedAt, old = at && Date.now() - new Date(at) > 2 * 864e5;
-  const ok = Object.values(S).filter(x => x.ok).length, all = Object.keys(S).length;
-  const el = document.getElementById("stamp");
-  el.classList.toggle("old", !!old);
-  el.innerHTML = `<b>${old ? "Cijfers zijn oud" : "Cijfers opgehaald"}</b>${at ? new Date(at).toLocaleString("nl-NL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "nog nooit"}. ${ok} van ${all} bronnen gaven antwoord.<br>Vernieuwen: <code>node Dashboard/collect.mjs</code> en Claude laten publiceren.`;
-  document.getElementById("ver").textContent = "1.7.0";
-})();
-
-sideNav();
-addEventListener("hashchange", render);
-render();
 </script>

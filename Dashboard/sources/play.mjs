@@ -184,7 +184,7 @@ export async function play(env, dashboardDir) {
       activeDevices: n(last["Active Device Installs"]),
       dailyInstalls: n(last["Daily User Installs"]),
       dailyUninstalls: n(last["Daily User Uninstalls"]),
-      days: rows.slice(-90).map(r => ({
+      days: rows.slice(-180).map(r => ({
         date:      r.Date,
         installs:  n(r["Daily User Installs"]),
         uninstalls: n(r["Daily User Uninstalls"]),
@@ -212,9 +212,9 @@ export async function play(env, dashboardDir) {
   try {
     const files = await listCsv(`stats/crashes/crashes_${PACKAGE}_`, "_overview.csv");
     const rows = [];
-    for (const o of files.slice(-2)) rows.push(...await readCsv(o));
+    for (const o of files.slice(-6)) rows.push(...await readCsv(o));
     out.crashes = rows.length ? {
-      days: rows.slice(-60).map(r => ({ date: r.Date, crashes: n(r["Daily Crashes"]), anrs: n(r["Daily ANRs"]) })),
+      days: rows.slice(-180).map(r => ({ date: r.Date, crashes: n(r["Daily Crashes"]), anrs: n(r["Daily ANRs"]) })),
     } : { note: "No crash reports in the bucket yet." };
   } catch (err) {
     out.crashes = { error: err.message };
@@ -224,17 +224,25 @@ export async function play(env, dashboardDir) {
   try {
     const files = await listCsv(`stats/store_performance/store_performance_${PACKAGE}_`, "_traffic_source.csv");
     const rows = [];
-    for (const o of files.slice(-2)) rows.push(...await readCsv(o));
+    // Days over six months for the charts; sources over the last two only, as before.
+    const recent = [];
+    for (const [i, o] of files.slice(-6).entries()) {
+      const part = await readCsv(o);
+      rows.push(...part);
+      if (i >= files.slice(-6).length - 2) recent.push(...part);
+    }
     const byDay = {}, bySource = {};
     for (const r of rows) {
       const d = (byDay[r.Date] ??= { date: r.Date, visitors: 0, acquisitions: 0 });
       d.visitors += n(r["Store listing visitors"]); d.acquisitions += n(r["Store listing acquisitions"]);
+    }
+    for (const r of recent) {
       const key = r["Traffic source"] === "Google Play search" ? `Zoeken: ${r["Search term"]}` : r["Traffic source"];
       const b = (bySource[key] ??= { source: key, visitors: 0, acquisitions: 0 });
       b.visitors += n(r["Store listing visitors"]); b.acquisitions += n(r["Store listing acquisitions"]);
     }
     out.store = rows.length ? {
-      days: Object.values(byDay).sort((x, y) => x.date.localeCompare(y.date)).slice(-60),
+      days: Object.values(byDay).sort((x, y) => x.date.localeCompare(y.date)).slice(-180),
       sources: Object.values(bySource).sort((x, y) => y.visitors - x.visitors).slice(0, 10),
     } : { note: "No store listing reports yet." };
   } catch (err) {

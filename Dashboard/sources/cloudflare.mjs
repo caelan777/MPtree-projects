@@ -39,7 +39,7 @@ query Traffic($zone: String!, $from: Date!, $to: Date!) {
   viewer {
     zones(filter: { zoneTag: $zone }) {
       httpRequests1dGroups(
-        limit: 60
+        limit: 200
         filter: { date_geq: $from, date_leq: $to }
         orderBy: [date_ASC]
       ) {
@@ -71,7 +71,8 @@ export async function cloudflare(env) {
     if (!zoneId) throw new Error(`No Cloudflare zone found for ${DOMAIN}`);
 
     const to   = new Date();
-    const from = new Date(to.getTime() - 29 * 86400000);
+    // 180 days, so a 90 day range can be set against the 90 days before it.
+    const from = new Date(to.getTime() - 179 * 86400000);
 
     const res = await fetch(GRAPHQL, {
       method: "POST",
@@ -114,9 +115,9 @@ export async function cloudflare(env) {
         uniques:   sum(window(7), d => d.uniq.uniques),
       },
       last30: {
-        requests:  sum(days, d => d.sum.requests),
-        pageViews: sum(days, d => d.sum.pageViews),
-        uniques:   sum(days, d => d.uniq.uniques),
+        requests:  sum(window(30), d => d.sum.requests),
+        pageViews: sum(window(30), d => d.sum.pageViews),
+        uniques:   sum(window(30), d => d.uniq.uniques),
       },
       topCountries: [...countries.entries()]
         .sort((a, b) => b[1] - a[1]).slice(0, 8)
