@@ -92,14 +92,50 @@ let _metaHeld = false;
  *  over them, and the MPTree account waits. */
 export const metaHeld = () => _metaHeld;
 
+// ── A second copy, in a file ─────────────────────────────────────────────────
+// A tester's names, artists and covers went back to nothing every few days
+// (L, 3 Dec, 1.7.5) while the playlists stayed: the one big entry came back
+// unreadable at a start and the empty list was saved over it. Every good save
+// now also goes to a file in the app's own folder. A start that finds the
+// entry gone or unreadable takes the file instead and writes it back.
+
+const META_FILE = "mptree-meta.json";
+const META_FILE_TMP = "mptree-meta.tmp.json";
+
+const isMetaStore = (v: unknown): v is SongMetaStore =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+async function _writeMetaFile(text: string): Promise<void> {
+  try {
+    // Written aside first, then put in place: a write cut off halfway
+    // leaves the last good copy as it was.
+    await Filesystem.writeFile({ path: META_FILE_TMP, data: text, directory: Directory.Data, encoding: Encoding.UTF8 });
+    await Filesystem.deleteFile({ path: META_FILE, directory: Directory.Data }).catch(() => {});
+    await Filesystem.rename({ from: META_FILE_TMP, to: META_FILE, directory: Directory.Data, toDirectory: Directory.Data });
+  } catch { /* the entry itself was saved; the copy waits for the next save */ }
+}
+
+async function _readMetaFile(): Promise<SongMetaStore | null> {
+  for (const path of [META_FILE, META_FILE_TMP]) {
+    try {
+      const { data } = await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 });
+      const parsed = JSON.parse(typeof data === "string" ? data : "") as unknown;
+      if (isMetaStore(parsed) && Object.keys(parsed).length) return parsed;
+    } catch { /* not there or not whole: the next one */ }
+  }
+  return null;
+}
+
 async function _writeMeta(meta: SongMetaStore): Promise<boolean> {
   if (_metaHeld) return false;
+  const text = JSON.stringify(meta);
   try {
-    await Preferences.set({ key: KEY_META, value: JSON.stringify(meta) });
-    return true;
+    await Preferences.set({ key: KEY_META, value: text });
   } catch {
     return false;
   }
+  await _writeMetaFile(text);
+  return true;
 }
 
 async function _flushMeta(): Promise<void> {
@@ -132,16 +168,25 @@ export async function loadMeta(): Promise<SongMetaStore> {
       await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
       continue;
     }
-    if (!value) return {};
-    try {
-      const parsed = JSON.parse(value) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as SongMetaStore;
-    } catch { /* not a list: below */ }
-    await Preferences.set({ key: KEY_META_BAD, value }).catch(() => {});
+    if (value) {
+      try {
+        const parsed = JSON.parse(value) as unknown;
+        if (isMetaStore(parsed)) return parsed;
+      } catch { /* not a list: below */ }
+      await Preferences.set({ key: KEY_META_BAD, value }).catch(() => {});
+    }
+    // Gone or unreadable: the copy in the file, if there is one, is put back.
+    const copy = await _readMetaFile();
+    if (copy) {
+      await Preferences.set({ key: KEY_META, value: JSON.stringify(copy) }).catch(() => {});
+      return copy;
+    }
     return {};
   }
+  // The entry could not be read at all: the file may still give the details,
+  // but nothing is written until a start reads the entry itself.
   _metaHeld = true;
-  return {};
+  return (await _readMetaFile()) ?? {};
 }
 
 // ─── Removed (bin) ────────────────────────────────────────────────────────────
