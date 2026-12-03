@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { CardShade, FlowerRecord, Flowers, LightShade } from "./look";
+import { HAT_W, HAT_H, HAT_BODY } from "./xmas";
 
 // ─── AVIELA ──────────────────────────────────────────────────────────────────
 // The flowers of the Aviela style: its records, and the ways the app itself
@@ -367,11 +368,16 @@ export const settingsHalo = (kind: Flowers): number | null => (kind === "bloom" 
 // from an edge and are cut off by it.
 
 /** The stickers there are. All of them Aviela's, for now. */
-export const STICKER_KINDS = ["sprig", "bunch", "bloom", "flower", "daisy", "garland", "vine", "lines", "meadow"] as const;
+export const STICKER_KINDS = ["sprig", "bunch", "bloom", "flower", "daisy", "garland", "vine", "lines", "meadow", "hat"] as const;
 export type StickerKind = typeof STICKER_KINDS[number];
+/** Aviela's stickers, the ones in the tray of Custom and of Aviela. The hat
+ *  is Christmas's own (xmas.ts): only its editor offers it. */
+export const FLOWER_STICKERS: readonly StickerKind[] = STICKER_KINDS.filter(k => k !== "hat");
 
 function drawSticker(kind: StickerKind, p: Paint): [number, number, string] {
   switch (kind) {
+    // Christmas's hat: red whatever it lies on.
+    case "hat": return [HAT_W, HAT_H, HAT_BODY];
     case "sprig": return [130, 84,
       stem("M130 4C104 6 84 16 66 34M112 10C110 30 104 44 96 58", p.stem)
       + leaf(100, 12, 20, -150, p.leaf) + leaf(86, 20, 18, -60, p.leaf) + leaf(108, 30, 16, 120, p.leaf)

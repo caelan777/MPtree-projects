@@ -339,7 +339,7 @@ public class SystemPlugin extends Plugin {
     }
 
     // ── App icon (MPTree Pro) ────────────────────────────────────────────────
-    // The launcher entry is not MainActivity itself but one of six
+    // The launcher entry is not MainActivity itself but one of seven
     // activity-aliases in AndroidManifest.xml, each pointing at MainActivity
     // with its own icon. Exactly one is enabled; switching enables the new one
     // before disabling the old, so there is never a moment with no icon at all.
@@ -351,7 +351,7 @@ public class SystemPlugin extends Plugin {
     // itself because the person asked it to. Playback goes on either way: the
     // music service outlives the window.
 
-    private static final String[] ICONS = { "classic", "light", "vinyl", "stamp", "aviela", "lantern" };
+    private static final String[] ICONS = { "classic", "light", "vinyl", "stamp", "aviela", "lantern", "xmas" };
 
     private static final String ICON_PREFS = "mptree_icon";
     private static final String ICON_PENDING = "pending";

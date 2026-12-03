@@ -60,11 +60,14 @@ const rowStyle = (T: T): React.CSSProperties => ({
 /** `tag` goes under the text, not on the right: "Free with an ad" is wide,
  *  and on a small phone with large text it squeezed the label to a word a
  *  line and lay over it. The text takes all the room the right side leaves. */
-function Row({ icon, label, sub, tag, right, onClick, first, T }: {
-  icon: ReactNode; label: string; sub?: string; tag?: ReactNode; right?: ReactNode; onClick: () => void; first?: boolean; T: T;
+function Row({ icon, label, sub, tag, right, onClick, first, mark, T }: {
+  icon: ReactNode; label: string; sub?: string; tag?: ReactNode; right?: ReactNode; onClick: () => void; first?: boolean;
+  /** Where the Christmas present's things fly in (components/Xmas.tsx). */
+  mark?: string;
+  T: T;
 }) {
   return (
-    <button onClick={onClick} style={{ ...rowStyle(T), marginTop: first ? 0 : 8 }}>
+    <button onClick={onClick} data-xmas-to={mark} style={{ ...rowStyle(T), marginTop: first ? 0 : 8 }}>
       <span style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15, minWidth: 0, flex: 1 }}>
         <span style={{ display: "flex", flexShrink: 0 }}>{icon}</span>
         <span style={{ minWidth: 0, flex: 1 }}>
@@ -421,6 +424,7 @@ export function SettingsSheet({
           <Row T={T}
             first
             onClick={onOpenLook}
+            mark="personalise"
             icon={<BrushIcon />}
             label={t("Personalise")}
             sub={t("Styles, background, colours, stickers, icon and player.")}

@@ -57,7 +57,9 @@ import {
   prepareSync, initSync, syncChanged, useSync, beforeDeleteForever, deleteWarnings, restoreDeleted, claimSongs, ROOM_MARGIN, type Host,
 } from "./sync/engine";
 import { findSuspects, findTwins } from "./cleanup";
-import { isChristmas, ChristmasHat } from "./christmas";
+import { loadXmas, usePresentWaiting, markXmasOpened, claimLimited, XMAS } from "./xmas";
+import { PresentUnwrap, AppSnow } from "./components/Xmas";
+import { ChristmasHat } from "./components/XmasArt";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
 import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
@@ -830,6 +832,7 @@ export default function App() {
   /** Account & sync's own Back: a window on it, or How sync works, first. */
   const accountBackRef = useRef<(() => boolean) | null>(null);
   const settingsBackRef = useRef<(() => boolean) | null>(null);
+  const cleanupBackRef = useRef<(() => boolean) | null>(null);
   const discoverBtnRef = useRef<HTMLButtonElement | null>(null);
   const discoverPanelRef = useRef<HTMLDivElement | null>(null);
   const openDiscover = () => {
@@ -1026,6 +1029,8 @@ export default function App() {
 
   const [accountOpen, setAccountOpen] = useState(false);
   const [lookOpen,    setLookOpen]    = useState(false);
+  // The Christmas present being opened (components/Xmas.tsx).
+  const [unwrapping, setUnwrapping] = useState(false);
   // Personalize shows the app behind it, changing as you choose. Discover is
   // left out of that (it flickered there): it steps aside while Personalize
   // is open and comes back when it closes.
@@ -1062,7 +1067,10 @@ export default function App() {
   };
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const sync = useSync();
-  useEffect(() => { loadLook(); loadBackground(); loadPro(); loadListen(); }, []);
+  useEffect(() => { loadLook(); loadBackground(); loadPro(); loadListen(); loadXmas(); }, []);
+  // Pro in the Christmas days: the limited edition of Christmas (the green
+  // record, the snow, the icon) is theirs to keep (xmas.ts).
+  useEffect(() => { if (pro) claimLimited(); }, [pro]);
 
   // Keep the WebView below the Android status bar. CSS env(safe-area-inset-top)
   // is unreliable on Capacitor Android (often reports 0), so we explicitly turn
@@ -1072,9 +1080,10 @@ export default function App() {
   // which bring their own colour for them: pink in Aviela, green in Lantern.
   // Aviela is on while there are flowers, Lantern while its record is.
   // Shuffle and selection wear the style's own colour in Aviela and Lantern,
-  // violet everywhere else. Which world is on says it (look.env), not the
-  // flowers or the record: Custom may wear either without becoming a style.
-  const styleTint = look.env === "aviela" ? AVIELA_PINK : look.env === "lantern" ? LANTERN_GREEN : null;
+  // and Christmas red in Christmas, violet everywhere else. Which world is on
+  // says it (look.env), not the flowers or the record: Custom may wear either
+  // without becoming a style.
+  const styleTint = look.env === "aviela" ? AVIELA_PINK : look.env === "lantern" ? LANTERN_GREEN : look.env === "xmas" ? XMAS.red : null;
   // Lantern goes further and lights the accent too (lanternAccent).
   const tinted = <P extends { violet: string; bg: string; accent: string }>(p: P): P => {
     if (!styleTint) return p;
@@ -2914,7 +2923,8 @@ export default function App() {
       // goes with it (to the new style's own, or back to the plain one).
       const dark = (session.theme ?? themeNowRef.current) === "dark";
       void dark;
-      const style = l.env === "custom" ? null : l.env;
+      // Christmas has no icon of its own.
+      const style = l.env === "aviela" || l.env === "lantern" ? l.env : null;
       let after = l.icon;
       if ((after === "aviela" || after === "lantern") && after !== style) {
         after = style ?? "classic";
@@ -3671,6 +3681,9 @@ export default function App() {
   const setTvBack = useCallback((fn: (() => boolean) | null) => { tvBackRef.current = fn; }, []);
   useEffect(() => {
     backHandlerRef.current = () => {
+      // The Christmas present: back is Later while it is still wrapped; once
+      // it is being opened, it ends by itself.
+      if (unwrapping) { if (presentIdleRef.current) { setUnwrapping(false); setPresentLater(true); } return; }
       // Topmost layers first. Each branch returns after handling one level.
       if (backupStep) {
         // A step back, as the page's own arrow goes. Never out of a backup or
@@ -3688,7 +3701,7 @@ export default function App() {
       // The page asks before it throws unapplied changes away.
       if (musicHowOpen)        { setMusicHowOpen(false); return; }
       if (lookOpen)            { if (lookBack()) return; endPreview(); closeLook(); return; }
-      if (cleanupOpen)         { setCleanupOpen(false); return; }
+      if (cleanupOpen)         { if (!cleanupBackRef.current?.()) setCleanupOpen(false); return; }
       if (binOpen)             { setBinOpen(false); return; }
       if (settingsOpen)        { if (!settingsBackRef.current?.()) setSettingsOpen(false); return; }
       if (cutSong)             { setCutSong(null); return; }
@@ -3913,8 +3926,14 @@ export default function App() {
   // The header card's own palette: the app's, or a Pro shade picked for the
   // card alone. Everything inside the card and the folded logo button is drawn
   // with CT rather than TH. Paint only, never a dimension. See cardPalette.
-  // The Christmas days: a hat on the header card's mark (christmas.tsx).
-  const christmas = isChristmas();
+  // Christmas (xmas.ts): while the style is on, the hat on the mark and, if
+  // picked, snow in the app. In the Christmas days the present waits at the
+  // top of the songs until it is opened.
+  const xmasOn = look.env === "xmas";
+  const presentWaiting = usePresentWaiting();
+  // "Later" on the present: it waits until MPTree is opened again.
+  const [presentLater, setPresentLater] = useState(false);
+  const presentIdleRef = useRef(false);
   const ownCard = cardPalette(theme === "dark" ? look.cardDark : look.cardLight, TH);
   const CT = ownCard === TH ? TH : tinted(ownCard);
   // Aviela's flowers on the card take their colours from the card's ground.
@@ -4074,6 +4093,18 @@ export default function App() {
     && Date.now() - cleanupCardState.firstSeen > 24 * 60 * 60 * 1000
     && (cleanupCardState.closedAt === null || cleanupFound > cleanupCardState.closedAt)
     && !showListenCard && !showMusicHint && !selectMode && !search.trim();
+  // The Christmas present: a popup over the songs until it is opened (Caelan,
+  // 3 Dec: hold it, it shakes, it opens). Only when nothing else is open, so
+  // it never comes over the welcome, a sheet or the player.
+  const showPresent = presentWaiting && libraryReady && !presentLater && page === "songs"
+    && !selectMode && !search.trim() && !welcome && !showOnboarding && !showMusicHint && !showAdPrompt
+    && !settingsOpen && !lookOpen && !proOpen && !accountOpen && !eqOpen && !cleanupOpen && !binOpen
+    && !discoverOpen && !musicHowOpen && !playerExpanded && !bulkEditOpen && !multiAddOpen && !playlistDetailOpen;
+  useEffect(() => {
+    if (!showPresent || unwrapping) return;
+    const id = window.setTimeout(() => setUnwrapping(true), 700);
+    return () => clearTimeout(id);
+  }, [showPresent, unwrapping]);
   const pullOffset = (refreshing ? 46 : pullDist) + (showMusicHint ? musicHintH : 0) + (showListenCard ? listenCardH : 0) + (showCleanupCard ? cleanupCardH : 0);
   // Virtualization assumes a uniform ROW_H. That used to be broken by the
   // long-press menu expanding a row inline, hence an `!activeMenu` guard here;
@@ -4249,6 +4280,8 @@ export default function App() {
           <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", ...lanternBackdrop(theme === "dark"), opacity: background.strength / STRENGTH_MAX }} />
           <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", ...ground }} />
         </>}
+        {/* Christmas: snow over the app, behind everything in it. */}
+        {xmasOn && look.xmas.snow && <AppSnow light={!isDarkPalette(TH)} />}
 
         {/* On a TV, everything from here to the TV screen below is left out. */}
         {!isTv && <>
@@ -4322,7 +4355,7 @@ export default function App() {
               style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", position: "relative", color: CT.text }}
             >
               <Logo size={48} color={CT.text} />
-              {christmas && look.flowers !== "mark" && <ChristmasHat color={CT.text} ground={CT.playerBg} />}
+              {xmasOn && look.xmas.hat === "logo" && look.flowers !== "mark" && <ChristmasHat size={0.72} />}
               {look.flowers === "mark" && (
                 <span aria-hidden="true" style={{ position: "absolute", right: -7, top: 1, width: 19, height: 19, backgroundImage: logoFlower(), backgroundSize: "contain", pointerEvents: "none" }} />
               )}
@@ -4531,7 +4564,7 @@ export default function App() {
             >
               <span style={{ position: "relative", display: "block" }}>
                 <Logo size={30} color={CT.text} />
-                {christmas && look.flowers !== "mark" && <ChristmasHat color={CT.text} ground={CT.playerBg} />}
+                {xmasOn && look.xmas.hat === "logo" && look.flowers !== "mark" && <ChristmasHat size={0.72} />}
               </span>
             </button>
           </div>
@@ -4744,6 +4777,7 @@ export default function App() {
                 <ListenCard T={TH} onHeight={setListenCardH} onClose={closeListenCard}
                   onPro={() => { closeListenCard(); setProOpen(true, "listen"); }} />
               )}
+
 
               {showCleanupCard && (
                 <CleanupCard T={TH} twice={cleanupTwice} notSongs={cleanupSuspects.length} onHeight={setCleanupCardH}
@@ -5455,6 +5489,8 @@ export default function App() {
             twins={cleanupTwins.twins}
             sameName={cleanupTwins.sameName}
             meta={meta}
+            songCount={songs.length}
+            backRef={cleanupBackRef}
             onBin={(ids, folds) => {
               setCleanupOpen(false);
               // A copy's names, cover, likes and playlists go to the song that
@@ -5493,6 +5529,16 @@ export default function App() {
         )}</PageExit>
         {showAdPrompt && adStage !== null && (
           <AdDayPrompt stage={adStage} onWatch={adWatch} onBought={() => { setProOffNote(false); showToast(t("Pro unlocked. Thank you!")); }} onToast={showToast} onNotNow={adNotNow} T={TH} />
+        )}
+        {/* The Christmas present being opened: what is in it flies through
+            Settings into Personalise, and Christmas opens there. */}
+        {unwrapping && (
+          <PresentUnwrap T={TH} pro={pro} onOpened={markXmasOpened}
+            idleRef={presentIdleRef}
+            onLater={() => { setUnwrapping(false); setPresentLater(true); }}
+            onSettings={() => setSettingsOpen(true)}
+            onPersonalise={openLook}
+            onDone={() => setUnwrapping(false)} />
         )}
 
         {welcome && (

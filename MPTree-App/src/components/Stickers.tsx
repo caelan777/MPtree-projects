@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { T } from "../themes";
 import { t } from "../i18n";
-import { stickerArt, STICKER_KINDS, type StickerKind, type Tone } from "../flowers";
+import { stickerArt, FLOWER_STICKERS, type StickerKind, type Tone } from "../flowers";
 import { START_WIDTH, MAX_STICKERS, type Sticker, type StickerPlace, type StickerSetup } from "../stickers";
 
 // ─── STICKERS ON SCREEN ──────────────────────────────────────────────────────
 // StickerLayer draws a setup's stickers on one place, behind everything else in
 // it. StickerEditor is where they are put down by hand: over a copy of the
-// songs page, with a tray of Aviela's stickers at the bottom. A sticker is
+// songs page, with a tray of Aviela's stickers at the bottom (Christmas's
+// editor has its hat there instead). A sticker is
 // dragged where it should go, onto the header card or anywhere on the page,
 // and turned and sized with the round handle on its corner or two fingers.
 // Save keeps the whole lot as a setup, new or over the one being changed.
@@ -23,6 +24,7 @@ export function stickerName(k: StickerKind): string {
     case "vine": return t("Vine");
     case "lines": return t("Line art");
     case "meadow": return t("Meadow");
+    case "hat": return t("Hat");
   }
 }
 
@@ -111,11 +113,15 @@ type EditorProps = {
   quick?: boolean;
   cardTone: Tone;
   pageTone: Tone;
+  /** What the tray offers: Aviela's flowers, or Christmas's hat. */
+  kinds?: readonly StickerKind[];
+  /** The tray's heading. */
+  title?: string;
   onSave: (items: Sticker[], name: string, asNew: boolean) => void;
   onCancel: () => void;
 };
 
-export function StickerEditor({ T, initial, name, own, quick = false, cardTone, pageTone, onSave, onCancel }: EditorProps) {
+export function StickerEditor({ T, initial, name, own, quick = false, cardTone, pageTone, kinds = FLOWER_STICKERS, title, onSave, onCancel }: EditorProps) {
   // The songs page as it is now, copied, behind the stickers. Its own stickers
   // are left out of the copy: they are the ones being moved about here.
   const host = useRef<HTMLDivElement>(null);
@@ -126,7 +132,7 @@ export function StickerEditor({ T, initial, name, own, quick = false, cardTone, 
     if (app && host.current) {
       const copy = app.cloneNode(true) as HTMLElement;
       copy.removeAttribute("data-app-shell");
-      copy.querySelectorAll("[data-stickers]").forEach(n => n.remove());
+      copy.querySelectorAll("[data-stickers], [data-xmas-hat]").forEach(n => n.remove());
       copy.querySelectorAll<HTMLElement>("*").forEach(n => { if (n.style.position === "fixed" && Number(n.style.zIndex) >= 400) n.remove(); });
       copy.style.minHeight = "0";
       copy.style.height = "100%";
@@ -354,7 +360,7 @@ export function StickerEditor({ T, initial, name, own, quick = false, cardTone, 
       }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px 10px" }}>
           <button onClick={cancel} style={{ padding: "8px 14px", borderRadius: 18, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontSize: 14, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>{t("Cancel")}</button>
-          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: T.muted }}>{t("Aviela stickers")}</span>
+          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: T.muted }}>{title ?? t("Aviela stickers")}</span>
           <button onClick={() => (quick ? onSave(plain(items), name, false) : setSaving(true))} style={{ padding: "8px 18px", borderRadius: 18, border: "none", background: T.accent, color: T.playBtnFg, fontSize: 14, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>{t("Save")}</button>
         </div>
         <div style={{ display: "flex", gap: 6, padding: "0 14px 10px", overflowX: "auto", scrollbarWidth: "none", touchAction: "pan-x" }}>
@@ -373,7 +379,7 @@ export function StickerEditor({ T, initial, name, own, quick = false, cardTone, 
           ))}
         </div>
         <div style={{ display: "flex", gap: 10, overflowX: "auto", padding: "2px 14px 4px", scrollbarWidth: "none", touchAction: "pan-x" }}>
-          {STICKER_KINDS.map(k => {
+          {kinds.map(k => {
             const a = stickerArt(k, pageTone);
             const wide = a.w / a.h > 1.6;
             return (

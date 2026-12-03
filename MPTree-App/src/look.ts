@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Preferences } from "@capacitor/preferences";
 import { cleanSetups, setupById, type StickerSetup } from "./stickers";
+import { XMAS_RECORDS, isXmasRecord, xmasOpened, limitedOpen, type XmasRecord } from "./xmas";
 
 // ─── LOOK ────────────────────────────────────────────────────────────────────
 // The Pro personalisation: which shade of dark and of light, what colour the
@@ -20,7 +21,7 @@ export const isFlowerRecord = (v: string): v is FlowerRecord => (FLOWER_RECORDS 
 export const LANTERN_RECORDS = ["lantern", "lantern-rings", "lantern-core", "lantern-dash", "lantern-solid", "lantern-burst"] as const;
 export type LanternRecord = typeof LANTERN_RECORDS[number];
 export const isLanternRecord = (v: string): v is LanternRecord => (LANTERN_RECORDS as readonly string[]).includes(v);
-export type VinylSkin  = "classic" | "white" | "smoke" | "marble" | LanternRecord | FlowerRecord;
+export type VinylSkin  = "classic" | "white" | "smoke" | "marble" | LanternRecord | FlowerRecord | XmasRecord;
 /** How the app itself wears flowers: not at all, or one of Aviela's ways. */
 export const FLOWER_KINDS = ["sprig", "garland", "mark", "bloom", "vine", "corners", "confetti", "lines", "daisies", "meadow"] as const;
 export type AvielaFlowers = typeof FLOWER_KINDS[number];
@@ -30,7 +31,7 @@ export type Flowers    = "none" | AvielaFlowers;
 export type DarkShade  = "classic" | "graphite" | "lantern";
 /** "lantern" is only ever a header card: the green one on the Lantern page. */
 export type LightShade = "classic" | "paper" | "stone" | "pink" | "sage" | "lantern";
-export const APP_ICONS = ["classic", "light", "vinyl", "stamp", "aviela", "lantern"] as const;
+export const APP_ICONS = ["classic", "light", "vinyl", "stamp", "aviela", "lantern", "xmas"] as const;
 export type AppIcon    = typeof APP_ICONS[number];
 /** The header card follows the app ("default") or wears any shade of either
  *  mode, so a light card on a dark app is allowed. */
@@ -54,8 +55,11 @@ export type TimelineKind = typeof TIMELINES[number];
 // brings it all back. Until test build 128 the style was worked out from the
 // colour and the record instead, so a Lantern record picked on its own turned
 // Lantern on.
-export type StyleEnv = "custom" | "aviela" | "lantern";
-export const STYLE_ENVS: readonly StyleEnv[] = ["custom", "aviela", "lantern"];
+// Christmas (xmas.ts) is a fourth since December 2026: it comes out of the
+// Christmas present and has its own records, the hat (on the mark, or put down
+// by hand as a sticker), snow and an icon.
+export type StyleEnv = "custom" | "aviela" | "lantern" | "xmas";
+export const STYLE_ENVS: readonly StyleEnv[] = ["custom", "aviela", "lantern", "xmas"];
 
 /** The header cards Lantern comes with: its own dark green, green, black or white. */
 export const LANTERN_CARDS: readonly CardShade[] = ["dark:lantern", "light:lantern", "dark:classic", "light:classic"];
@@ -83,6 +87,10 @@ export type Look = {
   /** And the same for the Lantern page: its record, its header card and the
    *  colour of the app under them. */
   lantern: { record: LanternRecord; card: CardShade; colour: AppColour };
+  /** And for the Christmas page: its record, whether it snows in the app, and
+   *  where the hat is: on the mark, or put down by hand ("custom", a setup of
+   *  Christmas's own in `stickers`). */
+  xmas: { record: XmasRecord; snow: boolean; hat: "logo" | "custom"; stickers: string | null };
   /** Tapping the record in the player turns it into a picture disc of the
    *  cover. Free, and remembered. */
   photoDisc: boolean;
@@ -93,7 +101,7 @@ export type Look = {
   stickers: string | null;
   /** The setups the person saved under a name, Custom's and Aviela's apart. */
   stickerSetups: StickerSetup[];
-  /** Which world is on: Custom, Aviela or Lantern. */
+  /** Which world is on: Custom, Aviela, Lantern or Christmas. */
   env: StyleEnv;
   /** What Custom was set to, kept while another world is on. */
   custom: CustomLook;
@@ -125,6 +133,7 @@ export const DEFAULT_LOOK: Look = {
   cardDark: "default", cardLight: "default", icon: "classic", photoDisc: true,
   flowers: "none", aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null },
   lantern: { record: "lantern", card: "dark:lantern", colour: "light:paper" },
+  xmas: { record: "xmas-red", snow: false, hat: "logo", stickers: null },
   playerStyle: "record", timeline: "line", stickers: null, stickerSetups: [],
   env: "custom", custom: DEFAULT_CUSTOM,
 };
@@ -132,9 +141,14 @@ export const DEFAULT_LOOK: Look = {
 /** What anyone gets without Pro. */
 export const FREE = { vinyl: "classic", dark: "classic", light: "classic", card: "default", icon: "classic" } as const;
 
-/** The records anyone may have: the black one, and the white one that goes
- *  with the White style, which is free as a whole. */
-export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white";
+/** Christmas is theirs: the present was opened on this phone, or the look
+ *  (from the account, on another phone) already wears it. */
+export const ownsXmas = (): boolean => xmasOpened() || look.env === "xmas";
+
+/** The records anyone may have: the black one, the white one that goes with
+ *  the White style, which is free as a whole, and the red Christmas one once
+ *  the present is open. The green Christmas one is Pro. */
+export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white" || (v === "xmas-red" && ownsXmas());
 
 const KEY = "mptree_look";
 const COVER_KEY = "mptree_cover_disc";
@@ -182,7 +196,7 @@ export async function loadLook(): Promise<Look> {
       // Picture disc used to be one of the records; it is the tap now.
       if ((stored.vinyl as string) === "picture") look = { ...look, photoDisc: true };
       for (const k of ["vinylDark", "vinylLight"] as const) {
-        if (!(["classic", "white", "smoke", "marble"] as string[]).includes(look[k]) && !isFlowerRecord(look[k]) && !isLanternRecord(look[k])) look = { ...look, [k]: "classic" };
+        if (!(["classic", "white", "smoke", "marble"] as string[]).includes(look[k]) && !isFlowerRecord(look[k]) && !isLanternRecord(look[k]) && !isXmasRecord(look[k])) look = { ...look, [k]: "classic" };
       }
       // Test build 38 had light on the card for Lantern; that is gone.
       if (look.flowers !== "none" && !isAvielaFlowers(look.flowers)) look = { ...look, flowers: "none" };
@@ -202,6 +216,11 @@ export async function loadLook(): Promise<Look> {
         const colour = LANTERN_COLOURS.includes(l.colour) ? l.colour : DEFAULT_LOOK.lantern.colour;
         look = { ...look, lantern: ok ? { record: l.record, card: l.card, colour } : DEFAULT_LOOK.lantern };
       }
+      {
+        const x = { ...DEFAULT_LOOK.xmas, ...look.xmas };
+        const stickers = typeof x.stickers === "string" ? x.stickers : null;
+        look = { ...look, xmas: { record: isXmasRecord(x.record) ? x.record : DEFAULT_LOOK.xmas.record, snow: x.snow === true, hat: x.hat === "custom" ? "custom" : "logo", stickers } };
+      }
       delete (look as Partial<Record<"vinyl", unknown>>).vinyl;
       // Test builds 113 and 114 had Liquid Glass; it is gone again.
       delete (look as Partial<Record<"glass" | "glassLook", unknown>>).glass;
@@ -219,6 +238,8 @@ export async function loadLook(): Promise<Look> {
       if (!(TIMELINES as readonly string[]).includes(look.timeline)) look = { ...look, timeline: "line" };
       look = { ...look, stickerSetups: cleanSetups(look.stickerSetups) };
       if (look.stickers !== null && (typeof look.stickers !== "string" || !setupById(look.stickers, look.stickerSetups))) look = { ...look, stickers: null };
+      // Christmas's hats by hand need their setup; without it the hat is on the mark.
+      if (look.xmas.stickers !== null && !setupById(look.xmas.stickers, look.stickerSetups)) look = { ...look, xmas: { ...look.xmas, hat: "logo", stickers: null } };
       // Which world: kept, or for a look saved before test build 128 worked
       // out the way it used to be (pink with flowers is Aviela, a Lantern
       // record without them is Lantern).
@@ -250,7 +271,7 @@ export async function loadLook(): Promise<Look> {
 }
 
 const VINYL_IDS = ["classic", "white", "smoke", "marble"];
-const isVinyl = (v: unknown): v is VinylSkin => typeof v === "string" && (VINYL_IDS.includes(v) || isFlowerRecord(v) || isLanternRecord(v));
+const isVinyl = (v: unknown): v is VinylSkin => typeof v === "string" && (VINYL_IDS.includes(v) || isFlowerRecord(v) || isLanternRecord(v) || isXmasRecord(v));
 const isCard = (v: unknown): v is CardShade => typeof v === "string" && /^(default|dark:(classic|graphite|lantern)|light:(classic|paper|stone|pink|sage|lantern))$/.test(v);
 /** Custom's picks read back from storage; what is missing or broken comes
  *  from `fallback`. */
@@ -271,11 +292,14 @@ function cleanCustom(v: unknown, fallback: CustomLook): CustomLook {
   };
 }
 
-/** The records a swipe on the player's record goes through: the two free
- *  ones, and with Pro every record, Lantern's too unless it is shut. */
+/** The records a swipe on the player's record goes through: the free ones,
+ *  and with Pro every record, Lantern's too unless it is shut. The Christmas
+ *  ones once the present is open: the red one free, the green one with Pro. */
 export function swipeRecords(pro: boolean): VinylSkin[] {
-  if (!pro) return ["classic", "white"];
-  return ["classic", "white", "smoke", "marble", ...FLOWER_RECORDS, ...(lanternLockDays() > 0 ? [] : LANTERN_RECORDS)];
+  // The green one is the limited edition: Pro, in the Christmas days or kept from them.
+  const xmas: VinylSkin[] = ownsXmas() ? (pro && limitedOpen() ? [...XMAS_RECORDS] : ["xmas-red"]) : [];
+  if (!pro) return ["classic", "white", ...xmas];
+  return ["classic", "white", "smoke", "marble", ...FLOWER_RECORDS, ...(lanternLockDays() > 0 ? [] : LANTERN_RECORDS), ...xmas];
 }
 
 export function saveLook(patch: Partial<Look>): Look {
@@ -323,11 +347,19 @@ export function hasLookChanges(): boolean {
   return preview !== null && JSON.stringify(preview) !== JSON.stringify(look);
 }
 
+/** Christmas's hats put down by hand: free, like the hat on the mark. */
+function onlyHats(l: Look): boolean {
+  const set = setupById(l.stickers, l.stickerSetups);
+  return l.env === "xmas" && l.xmas.hat === "custom" && !!set && set.env === "xmas" && set.items.every(i => i.k === "hat");
+}
+
 /** Whether a look is made of free things only, so it can be kept without Pro. */
 export function isFreeLook(l: Look): boolean {
   return l.dark === FREE.dark && l.light === FREE.light && l.cardDark === FREE.card && l.cardLight === FREE.card
     && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && l.flowers === "none" && l.icon === FREE.icon
-    && l.playerStyle === "record" && l.timeline === "line" && l.stickers === null;
+    && l.playerStyle === "record" && l.timeline === "line" && (l.stickers === null || onlyHats(l))
+    // Snow in the app is a Pro part of Christmas.
+    && !(l.env === "xmas" && l.xmas.snow);
 }
 
 // ─── Lantern's question ──────────────────────────────────────────────────────
@@ -381,5 +413,11 @@ export function resetLook(): void {
   // Saved sticker setups stay, only taken off.
   saveLook({ ...DEFAULT_LOOK, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight), photoDisc: look.photoDisc,
     stickerSetups: look.stickerSetups,
-    custom: { ...DEFAULT_CUSTOM, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight) } });
+    custom: { ...DEFAULT_CUSTOM, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight) },
+    // Christmas is free as a style: it stays on, red, without snow.
+    ...(look.env === "xmas" ? {
+      env: "xmas" as const, vinylDark: "xmas-red" as const, vinylLight: "xmas-red" as const,
+      xmas: { ...look.xmas, record: "xmas-red" as const, snow: false },
+      stickers: look.xmas.hat === "custom" ? look.xmas.stickers : null,
+    } : {}) });
 }

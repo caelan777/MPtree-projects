@@ -7,7 +7,10 @@ import { LANTERN_GREEN } from "../lantern";
 // place that was tapped. Lantern comes in as light: a green flood behind a
 // shockwave, with sparks thrown out. Aviela blooms: a pink lily, her
 // favourite flower, opens where the finger was, the screen fills with her
-// pink, and lily petals fly out across it.
+// pink, and lily petals fly out across it. Christmas (xmas.ts) snows: a big
+// snowflake turns open where the finger was, the screen fills with Christmas
+// red from a white heart, and snowflakes are thrown out across it, with a
+// little gold catching the light.
 //
 // In three steps. The colour spreads from the tap until it covers the page
 // (`onCovered`: the style is put on and its page opened, out of sight), it
@@ -33,14 +36,14 @@ import { LANTERN_GREEN } from "../lantern";
 // at the end included, is set going at the start, so nothing waits on a timer
 // or on React while the new page is being built underneath.
 
-type Kind = "aviela" | "lantern";
+type Kind = "aviela" | "lantern" | "xmas";
 type Point = { x: number; y: number };
 
 const G = LANTERN_GREEN;
 const PINK = "#f7bbd1", ROSE = "#ee8fb4", BLUSH = "#ffeaf4", WHITE = "#ffffff";
 
 /** How long the colour takes to cover the page, the pause, and the lift. */
-const COVER: Record<Kind, number> = { aviela: 1400, lantern: 1300 };
+const COVER: Record<Kind, number> = { aviela: 1400, lantern: 1300, xmas: 1400 };
 const HOLD = 200;
 const LIFT = 900;
 
@@ -90,6 +93,26 @@ function Stamens() {
   );
 }
 
+// ─── A snowflake ─────────────────────────────────────────────────────────────
+// Six arms with two pairs of side branches each and a small hexagon in the
+// middle, in a box from -50 to 50. White with a faint frost blue line.
+const FLAKE_ARM = "M0 -6V-46M0 -18L-9 -27M0 -18L9 -27M0 -31L-7 -38M0 -31L7 -38";
+function Snowflake({ size, line = 6 }: { size: number; line?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="-50 -50 100 100" style={{ display: "block", overflow: "visible" }}>
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        {[0, 60, 120, 180, 240, 300].map(a => (
+          <g key={a} transform={`rotate(${a})`}>
+            <path d={FLAKE_ARM} stroke="#cfe0ec" strokeWidth={line + 2.5} />
+            <path d={FLAKE_ARM} stroke="#ffffff" strokeWidth={line} />
+          </g>
+        ))}
+        <path d="M0 -9L7.8 -4.5V4.5L0 9L-7.8 4.5V-4.5Z" stroke="#ffffff" strokeWidth={line * 0.8} fill="#ffffff" fillOpacity="0.35" />
+      </g>
+    </svg>
+  );
+}
+
 // The petals and sparks thrown out: angle, how far as a share of the screen,
 // size, delay, turn. Fixed, so it is the same every time.
 const FLYING: [number, number, number, number, number][] = Array.from({ length: 16 }, (_, i) => {
@@ -101,6 +124,7 @@ const FLYING: [number, number, number, number, number][] = Array.from({ length: 
 type Stops = [number, string][];
 const LANTERN_FLOOD: Stops = [[0, "#e2fff0"], [0.085, G], [0.45, "#0f5532"], [0.97, "#04170c"], [1, "#030f08"]];
 const AVIELA_FLOOD: Stops = [[0, WHITE], [0.17, "#fff1f7"], [0.57, "#ffd5e6"], [0.92, PINK], [1, ROSE]];
+const XMAS_FLOOD: Stops = [[0, WHITE], [0.08, "#f6f1e7"], [0.2, "#e0384a"], [0.55, "#b3122e"], [0.92, "#7a0d1f"], [1, "#5e0a18"]];
 // A bright ring at the edge with nothing inside it: the wave running ahead.
 const ringOf = (c: string): Stops => [[0, `${c}00`], [0.84, `${c}00`], [0.95, `${c}88`], [0.975, c], [1, `${c}00`]];
 const LANTERN_RING = ringOf(G);
@@ -163,7 +187,7 @@ export function StyleReveal({ kind, at, onCovered, onDone }: { kind: Kind; at: P
         `@keyframes svSpark${i} { 0% { opacity: 0; transform: rotate(${Math.round(a)}deg) translateY(0px); } 12% { opacity: 1; }`
         + ` 100% { opacity: 0; transform: rotate(${Math.round(a)}deg) translateY(${-Math.round(far * reach * 0.7)}px); } }`)
     : [
-        ...PETAL_TURNS.map((a, i) => `@keyframes svOpen${i} { from { transform: rotate(${a}deg) scale(0.2, 0.05); } to { transform: rotate(${a}deg) scale(1, 1); } }`),
+        ...(kind === "aviela" ? PETAL_TURNS.map((a, i) => `@keyframes svOpen${i} { from { transform: rotate(${a}deg) scale(0.2, 0.05); } to { transform: rotate(${a}deg) scale(1, 1); } }`) : []),
         ...flights.map(({ dx, dy, turn }, i) =>
           `@keyframes svFly${i} { 0% { opacity: 0; transform: translate(0px, 0px) rotate(0deg) scale(0.4); } 12% { opacity: 1; } 70% { opacity: 1; }`
           + ` 100% { opacity: 0; transform: translate(${dx}px, ${dy}px) rotate(${turn}deg) scale(1); } }`),
@@ -175,6 +199,8 @@ export function StyleReveal({ kind, at, onCovered, onDone }: { kind: Kind; at: P
     @keyframes svFlash { 0% { opacity: 0; transform: scale(0.2); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(2.4); } }
     @keyframes svLily  { 0% { opacity: 0; transform: scale(0.4) rotate(-24deg); } 15% { opacity: 1; } 100% { opacity: 1; transform: scale(1.15) rotate(8deg); } }
     @keyframes svLilyOut { from { opacity: 1; transform: scale(1.15) rotate(8deg); } to { opacity: 0; transform: scale(1.9) rotate(22deg); } }
+    @keyframes svFlake { 0% { opacity: 0; transform: scale(0.2) rotate(-90deg); } 15% { opacity: 1; } 100% { opacity: 1; transform: scale(1.1) rotate(30deg); } }
+    @keyframes svFlakeOut { from { opacity: 1; transform: scale(1.1) rotate(30deg); } to { opacity: 0; transform: scale(1.8) rotate(60deg); } }
     @keyframes svPop   { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: scale(1); } }
     @keyframes svTwinkle { 0%, 100% { opacity: 0; transform: scale(0); } 50% { opacity: 1; transform: scale(1); } }
     @keyframes svLift  { from { opacity: 1; } to { opacity: 0; } }
@@ -216,6 +242,46 @@ export function StyleReveal({ kind, at, onCovered, onDone }: { kind: Kind; at: P
                 animation: `svSpark${i} ${1100 + (i % 5) * 120}ms cubic-bezier(0.15, 0.8, 0.3, 1) ${80 + delay / 3}ms both`,
               }} />
             ))}
+          </>}
+        </>
+      ) : kind === "xmas" ? (
+        <>
+          {flood(XMAS_FLOOD)}
+          {!still && <>
+            {/* White running out ahead of the red: the cold. */}
+            <Glow stops={AVIELA_RING} px={384} style={{ ...small, opacity: 0, animation: "svWave 1600ms cubic-bezier(0.2, 0.7, 0.3, 1) 60ms both" }} />
+
+            {/* The big snowflake, turning open where the finger was. */}
+            <div style={{
+              position: "absolute", left: x - 110, top: y - 110, width: 220, height: 220, willChange: "transform, opacity",
+              animation: `svFlake ${cover}ms cubic-bezier(0.22, 1, 0.36, 1) both, svFlakeOut ${LIFT}ms ease-in ${cover + HOLD}ms forwards`,
+            }}>
+              <Snowflake size={220} line={5} />
+            </div>
+
+            {/* Snowflakes thrown out across the screen. */}
+            {FLYING.map(([, , size, delay], i) => (
+              <div key={i} style={{
+                position: "absolute", left: x - size * 0.5, top: y - size * 0.5, width: size, height: size, opacity: 0, willChange: "transform, opacity",
+                animation: `svFly${i} ${1500 + (i % 6) * 140}ms cubic-bezier(0.12, 0.75, 0.3, 1) ${160 + delay / 2}ms both`,
+              }}>
+                <Snowflake size={size} line={7} />
+              </div>
+            ))}
+
+            {/* Gold catching the light here and there. */}
+            {FLYING.slice(0, 10).map(([a, far], i) => {
+              const rad = (a * Math.PI) / 180 + 0.4;
+              const d = far * reach * 0.4;
+              return (
+                <div key={`s${i}`} style={{
+                  position: "absolute", left: x + Math.sin(rad) * d - 5, top: y - Math.cos(rad) * d - 5, width: 10, height: 10, opacity: 0,
+                  background: i % 3 ? "#f0d79a" : WHITE, willChange: "transform, opacity",
+                  clipPath: "polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%)",
+                  animation: `svTwinkle 900ms ease ${450 + i * 80}ms both`,
+                }} />
+              );
+            })}
           </>}
         </>
       ) : (

@@ -4,7 +4,7 @@
  *
  *   node Branding/build-alt-icons.mjs        (run from the workspace root)
  *
- * The classic icon stays the PNG set build-assets.mjs makes. These three are
+ * The classic icon stays the PNG set build-assets.mjs makes. These are
  * vectors instead: one small XML each rather than five densities of PNG, and
  * drawn from the same master mark so they cannot drift from it.
  *
@@ -70,6 +70,23 @@ ${petals.join("\n")}
 const grooves = [];
 for (let r = 20; r <= 60; r += 2.5) grooves.push(ring(r, "#16FFFFFF", 0.5));
 
+/** Round dots, one path: [x, y, r] each. */
+const dots = (list, color) =>
+  `    <path android:fillColor="${color}" android:pathData="${list.map(([x, y, r]) => circle(x, y, r)).join("")}" />`;
+// Christmas: the green record's own grooves, snow round its label, and the
+// small gold lights round the dark middle. The same as XmasIcon in
+// MPTree-App/src/components/XmasArt.tsx.
+const xmasGrooves = [];
+for (let r = 27.5; r <= 60; r += 2.5) xmasGrooves.push(ring(r, "#0BFFFFFF", 0.5));
+const ICON_SNOW = [
+  [54, 20, 1.1], [86, 46, 1.3], [22, 52, 1.2], [64, 88, 1.1], [70, 30, 0.9], [28, 64, 1.0], [80, 64, 0.8], [40, 24, 0.8],
+  [44, 84, 1.3], [32, 34, 0.9], [78, 24, 1.1], [26, 82, 1.2], [84, 84, 1.0], [90, 30, 0.8], [16, 30, 1.0],
+];
+const XMAS_LIGHTS = Array.from({ length: 30 }, (_, i) => {
+  const a = i / 30 * Math.PI * 2;
+  return [+(54 + Math.cos(a) * 24).toFixed(2), +(54 + Math.sin(a) * 24).toFixed(2), 0.35];
+});
+
 const ICONS = {
   // Inverted classic: black mark on white.
   light: {
@@ -96,6 +113,12 @@ const ICONS = {
   lantern: {
     bg: [rect("#050906"), disc(40, "#1035E08A"), disc(31, "#1A35E08A"), disc(23, "#2435E08A")],
     fg: [mark(43.2, "#35E08A")],
+  },
+  // Christmas (2026, a limited edition): the middle of the green record, its
+  // red label with the mark in gold on the dark green, and snow round it.
+  xmas: {
+    bg: [rect("#0C2219"), ...xmasGrooves, ring(40, "#B3C0242F", 1), dots(ICON_SNOW, "#D9FFFFFF")],
+    fg: [disc(25, "#091A13"), dots(XMAS_LIGHTS, "#8CD9B25F"), disc(19, "#A01D2B"), ring(17.6, "#D9B25F", 0.5), mark(21, "#E8C77D")],
   },
 };
 

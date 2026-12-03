@@ -20,15 +20,17 @@ import { lanternBackdrop } from "../lanternFigure";
 import {
   useLook, getLook, previewLook, keepPreview, endPreview, hasLookChanges, isFreeLook, setLookBack, isFreeVinyl, loadLanternLock, lanternLockDays, lockLantern, unlockLantern,
   lanternAsked, markLanternAsked, FREE, FLOWER_RECORDS, FLOWER_KINDS, AVIELA_CARDS, LANTERN_RECORDS, LANTERN_CARDS, LANTERN_COLOURS,
-  saveLook, isFlowerRecord, isLanternRecord, TIMELINES, customOf, type PlayerStyle, type TimelineKind,
+  saveLook, isFlowerRecord, isLanternRecord, TIMELINES, customOf, ownsXmas, type PlayerStyle, type TimelineKind,
   type Look, type CardShade, type VinylSkin, type DarkShade, type LightShade, type FlowerRecord, type Flowers, type AvielaFlowers, type LanternRecord, type AppColour, type AppIcon,
 } from "../look";
 import { groundFlowers, cardFlowers, cornerFlowers, logoFlower, toneOf, type Tone } from "../flowers";
 import { ProQuickSheet } from "./ProQuickSheet";
 import { LOCK_RED } from "./lockRed";
 import { StickerEditor, NameDialog } from "./Stickers";
-import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv } from "../stickers";
+import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv, type StickerSetup } from "../stickers";
 import { stickerArt } from "../flowers";
+import { KlassiekHat, SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
+import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, isChristmas, pretendChristmasOver, christmasPretendedOver, type XmasRecord } from "../xmas";
 
 // ─── PERSONALISE (Pro) ───────────────────────────────────────────────────────
 // Laid out the way Android's own "Wallpaper & style" is: what MPTree will look
@@ -47,6 +49,11 @@ import { stickerArt } from "../flowers";
 // ring comes up with "Are you afraid?" (LanternGate). No lets them in. Yes
 // shuts Lantern for a week. Both styles open out of the place that was
 // tapped (StyleReveal): green light for Lantern, a pink bloom for Aviela.
+//
+// Christmas (xmas.ts) is a third style once the Christmas present is open: the
+// red record free, the green one and snow in the app with Pro, the hat on the
+// mark, on the app's own black or white. It opens with snow. The present's
+// things fly into its tile (components/Xmas.tsx), which then opens it here.
 //
 // Nothing here is kept until Apply. Every pick is shown at once, everywhere,
 // and only Apply keeps it; leaving with something not applied asks whether to
@@ -101,8 +108,10 @@ function Card({ p }: { p: T }) {
   );
 }
 
-function Tile({ selected, onClick, label, children, T, locked }: {
+function Tile({ selected, onClick, label, children, T, locked, sub }: {
   selected: boolean; onClick: () => void; label: string; children: ReactNode; T: T; locked?: boolean;
+  /** A second line under the name, in red: how long a limited thing is there. */
+  sub?: string;
 }) {
   return (
     <button
@@ -126,7 +135,10 @@ function Tile({ selected, onClick, label, children, T, locked }: {
           </span>
         )}
       </div>
-      <span style={{ fontSize: 12, fontWeight: selected ? 700 : 500, textAlign: "center", lineHeight: 1.25, maxWidth: 100 }}>{label}</span>
+      <span style={{ fontSize: 12, fontWeight: selected ? 700 : 500, textAlign: "center", lineHeight: 1.25, maxWidth: 100 }}>
+        {label}
+        {sub && <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: LOCK_RED, marginTop: 1 }}>{sub}</span>}
+      </span>
     </button>
   );
 }
@@ -379,6 +391,8 @@ function Group({ title, children, T }: { title: string; children: ReactNode; T: 
 /** The launcher icons, drawn the way Branding/build-alt-icons.mjs draws them
  *  for Android. Change one, change the other. */
 function IconArt({ icon, size }: { icon: AppIcon; size: number }) {
+  // Christmas's is drawn with the rest of Christmas (XmasArt.tsx).
+  if (icon === "xmas") return <XmasIcon size={size} style={{ boxShadow: "0 0 0 1px rgba(128,128,128,0.35)" }} />;
   const markAt = (w: number, color: string) => {
     const off = (108 - w) / 2;
     return (
@@ -481,11 +495,15 @@ function HomePreview({ icon, width, height }: { icon: AppIcon; width: number; he
 type Point = { x: number; y: number };
 /** The pages under the small screens: the list of choices, a style's own
  *  page, or one kind of choice on its own. */
-type Page = "main" | "aviela" | "lantern" | "background" | "colours" | "card" | "icons" | "records" | "stickers";
+type Page = "main" | "aviela" | "lantern" | "xmas" | "background" | "colours" | "card" | "icons" | "records" | "stickers";
 
 export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClose, T }: LookSheetProps) {
   const sh = makeSH(T);
   const pro = usePro();
+  // Christmas's limited edition (xmas.ts): the green record, the snow and the
+  // icon can be had in the Christmas days, or were kept from them.
+  const limited = useLimitedOpen();
+  const limitedSub = isChristmas() ? t("Until 26 Dec") : undefined;
   const look = useLook();
   const bg = useBackground();
   const dark = theme === "dark";
@@ -499,7 +517,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const [shutDays, setShutDays] = useState(0);
   useEffect(() => { loadLanternLock().then(setShutDays).catch(() => {}); }, []);
   // A named style opening out of where it was tapped.
-  const [reveal, setReveal] = useState<{ kind: "aviela" | "lantern"; at: Point } | null>(null);
+  const [reveal, setReveal] = useState<{ kind: "aviela" | "lantern" | "xmas"; at: Point } | null>(null);
   // "Discard changes?", while it is asked.
   const [confirming, setConfirming] = useState(false);
   // Stickers: the setup being put together by hand (StickerEditor), and the
@@ -671,6 +689,8 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     { id: "classic", label: t("Classic") }, { id: "light", label: t("Light") },
     { id: "vinyl", label: t("Record") }, { id: "stamp", label: t("Stamp") },
     { id: "aviela", label: "Aviela" }, { id: "lantern", label: "Lantern" },
+    // Christmas's own, out of the present: while the limited edition can be had.
+    ...((ownsXmas() && limited) || look.icon === "xmas" ? [{ id: "xmas" as AppIcon, label: t("Christmas") }] : []),
   ];
   const RECORD_NAMES: Record<FlowerRecord, string> = {
     daisy: t("Daisy ring"), bloom: t("One bloom"), blossom: t("Blossom"), lines: t("Line drawing"), wreath: t("Wreath"),
@@ -783,6 +803,41 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     }
     setReveal({ kind: "lantern", at });
   };
+  // Christmas: its record and the snow last picked for it, on the app's own
+  // black or white. The hat on the mark comes with it (App.tsx).
+  const xmasOn = look.env === "xmas";
+  const hasXmas = ownsXmas() || xmasOn;
+  const arrival = useArrival();
+  const wearXmas = (x: Look["xmas"], extra: Partial<Look> = {}) => pick({
+    ...leaveCustom(), env: "xmas",
+    dark: "classic", light: "classic", cardDark: "default", cardLight: "default",
+    vinylDark: x.record, vinylLight: x.record, flowers: "none",
+    // The hat put down by hand is a setup of stickers of Christmas's own.
+    stickers: x.hat === "custom" ? x.stickers : null,
+    playerStyle: "record", timeline: "line", xmas: x, ...extra,
+  });
+  const xmasApp = dark ? SHADE_PREVIEW.dark("classic") : SHADE_PREVIEW.light("classic");
+  const enterXmas = (fresh: boolean) => {
+    // Put on fresh it brings its own icon, as Aviela and Lantern do, where
+    // that can be had (Pro, the limited edition); Aviela's and Lantern's own
+    // icons stay with them.
+    const icon: Partial<Look> = !fresh ? {}
+      : pro && limited ? { icon: "xmas" }
+      : look.icon === "aviela" || look.icon === "lantern" ? { icon: "classic" } : {};
+    wearXmas(look.xmas, icon);
+    go("xmas");
+  };
+  const openXmas = (at: Point) => {
+    if (xmasOn) { enterXmas(false); return; }
+    setReveal({ kind: "xmas", at });
+  };
+  // The present's things land in the Christmas tile, and Christmas opens out
+  // of it as a tap on the tile would open it.
+  const openXmasRef = useRef(openXmas);
+  useEffect(() => { openXmasRef.current = openXmas; });
+  useEffect(() => listenXmasReveal(at => openXmasRef.current({ x: at.x - viewLeft(), y: at.y })), []);
+  const XMAS_RECORD_NAMES: Record<XmasRecord, string> = { "xmas-red": t("Christmas Red"), "xmas-green": t("Christmas Green") };
+
   // A record from the Player page. An Aviela record with Aviela on stays
   // Aviela; Lantern's records bring Lantern itself (its record is what makes
   // it), so they go the way Lantern's own tile goes, question and all.
@@ -847,7 +902,8 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const cVinyl = cDark ? cv.vinylDark : cv.vinylLight;
   const cardName = cCard === "default" ? t("Default") : CARDS.find(c => c.id === cCard)?.label ?? AVIELA_CARD_NAMES[AVIELA_CARDS.indexOf(cCard)] ?? "Lantern";
   const recordName = VINYLS.find(v => v.id === cVinyl)?.label
-    ?? (isFlowerRecord(cVinyl) ? RECORD_NAMES[cVinyl] : isLanternRecord(cVinyl) ? LANTERN_RECORD_NAMES[cVinyl] : "") ?? "";
+    ?? (isFlowerRecord(cVinyl) ? RECORD_NAMES[cVinyl] : isLanternRecord(cVinyl) ? LANTERN_RECORD_NAMES[cVinyl]
+      : cVinyl === "xmas-red" || cVinyl === "xmas-green" ? XMAS_RECORD_NAMES[cVinyl] : "") ?? "";
   // Stickers: what is on, and the paint for the card and for the page.
   const setup = setupById(look.stickers, look.stickerSetups);
   const stickerSource: "none" | "aviela" | "own" = setup ? "own" : look.flowers !== "none" ? "aviela" : "none";
@@ -857,6 +913,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   /** Wears one of the setups: on Custom's Stickers page, or as Aviela's own Custom. */
   const wearSetup = (env: StickerEnv, id: string) => {
     if (env === "aviela") wearAviela({ ...look.aviela, flowers: "custom", stickers: id });
+    else if (env === "xmas") wearXmas({ ...look.xmas, hat: "custom", stickers: id });
     else pick({ flowers: "none", stickers: id });
   };
   const saveSetup = (items: Sticker[], name: string, asNew: boolean) => {
@@ -873,18 +930,23 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     setEditing(null);
     onToast(t("Saved"));
   };
+  /** What a new setup is called: after its style, or Custom's numbered. */
+  const setupName = (env: StickerEnv, mine: readonly StickerSetup[]) =>
+    env === "aviela" ? "Aviela" : env === "xmas" ? t("Christmas") : freeName(mine, t("My stickers"));
   /** "Custom" in a row of flowers: the setup worn last, or the first one made. */
   const chooseOwn = (env: StickerEnv) => {
     const mine = setupsOf(env);
-    const last = env === "aviela" ? look.aviela.stickers : look.custom.stickers ?? look.stickers;
+    const last = env === "aviela" ? look.aviela.stickers : env === "xmas" ? look.xmas.stickers : look.custom.stickers ?? look.stickers;
     const keep = mine.find(x => x.id === last) ?? mine[mine.length - 1];
     if (keep) wearSetup(env, keep.id);
-    else setEditing({ env, id: null, items: [], name: env === "aviela" ? "Aviela" : freeName(mine, t("My stickers")) });
+    else setEditing({ env, id: null, items: [], name: setupName(env, mine) });
   };
   /** The setups of one world, with what can be done to the one that is on. */
   const ownStickers = (env: StickerEnv) => {
     const mine = setupsOf(env);
-    const on = env === "aviela" ? (avielaOn && look.aviela.flowers === "custom" ? look.aviela.stickers : null) : (customOn ? look.stickers : null);
+    const on = env === "aviela" ? (avielaOn && look.aviela.flowers === "custom" ? look.aviela.stickers : null)
+      : env === "xmas" ? (xmasOn && look.xmas.hat === "custom" ? look.xmas.stickers : null)
+      : (customOn ? look.stickers : null);
     const current = mine.find(x => x.id === on) ?? null;
     const btn = { padding: "10px 16px", borderRadius: 20, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontSize: 14, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" } as const;
     // Custom stickers are one setup, in both worlds: changed and saved, nothing more.
@@ -892,7 +954,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
       const one = (current ?? mine[mine.length - 1]) ?? null;
       return (
         <div style={{ display: "flex", padding: "14px 16px 0" }}>
-          <button onClick={() => setEditing({ env, id: one?.id ?? null, items: one?.items ?? [], name: one?.name ?? (env === "aviela" ? "Aviela" : "Stickers") })}
+          <button onClick={() => setEditing({ env, id: one?.id ?? null, items: one?.items ?? [], name: one?.name ?? setupName(env, mine) })}
             style={{ ...btn, border: "none", background: T.accent, color: T.playBtnFg, fontWeight: 700 }}>
             {t("Change")}
           </button>
@@ -969,25 +1031,44 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     );
   };
 
-  const styleTile = (key: "aviela" | "lantern") => {
-    const on = key === "aviela" ? avielaOn : lanternOn;
+  const styleTile = (key: "aviela" | "lantern" | "xmas") => {
+    const on = key === "aviela" ? avielaOn : key === "lantern" ? lanternOn : xmasOn;
     const shut = key === "lantern" && pro && shutDays > 0 && !lanternOn;
+    // Christmas is free; its Pro parts are locked on its own page.
+    const locked = key !== "xmas" && (!pro || shut);
+    // The present's things are on their way into it: it waits, pale.
+    const waiting = key === "xmas" && arrival === "coming";
     return (
       <button key={key}
-        onClick={e => (key === "aviela" ? openAviela(tappedAt(e)) : openLantern(tappedAt(e)))}
+        data-xmas-tile={key === "xmas" ? "" : undefined}
+        onClick={e => (key === "aviela" ? openAviela(tappedAt(e)) : key === "lantern" ? openLantern(tappedAt(e)) : openXmas(tappedAt(e)))}
         aria-pressed={on}
         style={{
-          padding: 4, borderRadius: 19, cursor: "pointer", fontFamily: "inherit", textAlign: "left", 
-          background: "transparent", border: `2px solid ${on ? T.accent : "transparent"}`, transition: "border-color 0.15s ease",
+          padding: 4, borderRadius: 19, cursor: "pointer", fontFamily: "inherit", textAlign: "left", minWidth: 0,
+          background: "transparent", border: `2px solid ${on ? T.accent : "transparent"}`,
+          opacity: waiting ? 0.35 : 1, transform: waiting ? "scale(0.94)" : "none",
+          transition: "border-color 0.15s ease, opacity 0.3s ease, transform 0.45s cubic-bezier(0.34,1.56,0.64,1)",
         }}>
         {key === "aviela"
           ? <Swatch app={avielaApp} card={avielaCard} vinyl={look.aviela.record} flowers={look.aviela.flowers === "custom" ? "none" : look.aviela.flowers} tone={avielaTone} height={104} />
-          : <Swatch app={lanternApp} card={lanternCard} vinyl={look.lantern.record} height={104} />}
+          : key === "lantern"
+          ? <Swatch app={lanternApp} card={lanternCard} vinyl={look.lantern.record} height={104} />
+          : (
+            // The app in black or white with the red record, and the hat on
+            // the little card's mark.
+            <div style={{ position: "relative" }}>
+              <Swatch app={xmasApp} card={xmasApp} vinyl={look.xmas.record} height={104} />
+              <KlassiekHat width={17} style={{ position: "absolute", left: 6, top: 3, transform: "rotate(-14deg)" }} />
+            </div>
+          )}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "8px 4px 2px" }}>
-          <span style={{ fontSize: 15, fontWeight: 700, color: on ? T.text : T.textSub }}>{key === "aviela" ? "Aviela" : "Lantern"}</span>
-          <span style={{ display: "flex", alignItems: "center", gap: 4, color: T.muted }}>
-            {(!pro || shut) && <Lock T={T} />}
-            <IC.ChevronR />
+          <span style={{ fontSize: hasXmas ? 14 : 15, fontWeight: 700, color: on ? T.text : T.textSub, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {key === "aviela" ? "Aviela" : key === "lantern" ? "Lantern" : t("Christmas")}
+          </span>
+          <span style={{ display: "flex", alignItems: "center", gap: 4, color: T.muted, flexShrink: 0 }}>
+            {locked && <Lock T={T} />}
+            {/* Three in a row leave no room for the arrow. */}
+            {!hasXmas && <IC.ChevronR />}
           </span>
         </div>
       </button>
@@ -995,7 +1076,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   };
 
   const TITLES: Record<Page, string> = {
-    main: t("Personalise"), aviela: "Aviela", lantern: "Lantern", background: t("Background"),
+    main: t("Personalise"), aviela: "Aviela", lantern: "Lantern", xmas: t("Christmas"), background: t("Background"),
     colours: t("Colours"), card: t("Header card"), icons: t("Icons"), records: t("Player"), stickers: t("Stickers"),
   };
   const keepLabel = needsPro ? (ADS_ON ? t("Keep it, free with an ad") : t("Keep it with Pro")) : t("Apply");
@@ -1075,15 +1156,16 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", margin: "4px 4px 8px" }}>
                   <span style={{ ...sh.lbl, margin: 0 }}>{t("Styles")}</span>
                   {/* Only while one is on: the way back to Custom. */}
-                  {(avielaOn || lanternOn) && (
+                  {(avielaOn || lanternOn || xmasOn) && (
                     <button onClick={enterCustom} style={{ background: "transparent", border: "none", padding: "2px 0", color: T.muted, fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer", textDecoration: "underline" }}>
                       {t("Take the style off")}
                     </button>
                   )}
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div style={{ display: "grid", gridTemplateColumns: hasXmas ? "1fr 1fr 1fr" : "1fr 1fr", gap: hasXmas ? 4 : 8 }}>
                   {styleTile("aviela")}
                   {styleTile("lantern")}
+                  {hasXmas && styleTile("xmas")}
                 </div>
                 <div style={{ ...sh.lbl, margin: "18px 4px 8px" }}>{t("Custom")}</div>
                 {/* All of Custom is one world, lit as one while it is on. */}
@@ -1155,6 +1237,80 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     </Tile>
                   ))}
                 </Group>
+              </>
+            ) : page === "xmas" ? (
+              <>
+                <Group T={T} title={t("Record")}>
+                  {/* The green one is the limited edition: gone once it cannot be had, unless it is on. */}
+                  {XMAS_RECORDS.filter(id => id === "xmas-red" || limited || vinyl === id).map(id => (
+                    <Tile key={id} T={T} label={XMAS_RECORD_NAMES[id]} selected={xmasOn && vinyl === id} locked={!pro && !isFreeVinyl(id)}
+                      sub={id === "xmas-green" ? limitedSub : undefined} onClick={() => wearXmas({ ...look.xmas, record: id })}>
+                      <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}>
+                        <SpinningDisc size={60} skin={id} />
+                      </div>
+                    </Tile>
+                  ))}
+                </Group>
+                {/* The hat is a sticker (Caelan, 3 Dec): on the mark, where it
+                    goes by itself, or put down by hand like Aviela's Custom. Free either way. */}
+                <Group T={T} title={t("Hat")}>
+                  <Tile T={T} label={t("Custom")} selected={xmasOn && look.xmas.hat === "custom"} onClick={() => chooseOwn("xmas")}>
+                    <div style={{ width: 92, height: 64, borderRadius: 12, background: xmasApp.bg, border: `1px dashed ${xmasApp.muted}`, boxSizing: "border-box", display: "grid", placeItems: "center", position: "relative", overflow: "hidden" }}>
+                      <KlassiekHat width={26} style={{ position: "absolute", left: 9, top: 7, transform: "rotate(-14deg)" }} />
+                      <KlassiekHat width={19} style={{ position: "absolute", right: 11, bottom: 7, transform: "rotate(12deg) scaleX(-1)" }} />
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={xmasApp.text} strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                    </div>
+                  </Tile>
+                  <Tile T={T} label={t("On the logo")} selected={xmasOn && look.xmas.hat === "logo"} onClick={() => wearXmas({ ...look.xmas, hat: "logo" })}>
+                    <div style={{ width: 92, height: 64, borderRadius: 12, background: xmasApp.playerBg, border: `1px solid ${xmasApp.border}`, boxSizing: "border-box", display: "grid", placeItems: "center" }}>
+                      <span style={{ position: "relative", display: "block", marginTop: 7 }}>
+                        <Logo size={34} color={xmasApp.text} />
+                        <ChristmasHat size={0.72} />
+                      </span>
+                    </div>
+                  </Tile>
+                </Group>
+                {xmasOn && look.xmas.hat === "custom" && ownStickers("xmas")}
+                {(limited || look.xmas.snow) && (
+                  <Group T={T} title={t("Snow in the app")}>
+                    <Tile T={T} label={t("Off")} selected={xmasOn && !look.xmas.snow} onClick={() => wearXmas({ ...look.xmas, snow: false })}>
+                      <Screen p={xmasApp} />
+                    </Tile>
+                    <Tile T={T} label={t("On")} selected={xmasOn && look.xmas.snow} locked={!pro} sub={limitedSub} onClick={() => wearXmas({ ...look.xmas, snow: true })}>
+                      <div style={{ position: "relative", borderRadius: 12, overflow: "hidden" }}>
+                        <Screen p={xmasApp} />
+                        <SnowFall amount={7} size={1.4} speed={6} dark={!dark} />
+                      </div>
+                    </Tile>
+                  </Group>
+                )}
+                {(limited || look.icon === "xmas") && (
+                  <Group T={T} title={t("App icon")}>
+                    <Tile T={T} label={t("Classic")} selected={xmasOn && look.icon === "classic"} onClick={() => wearXmas(look.xmas, { icon: "classic" })}>
+                      <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}><IconArt icon="classic" size={58} /></div>
+                    </Tile>
+                    <Tile T={T} label={t("Christmas")} selected={xmasOn && look.icon === "xmas"} locked={!pro} sub={limitedSub} onClick={() => wearXmas(look.xmas, { icon: "xmas" })}>
+                      <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}><IconArt icon="xmas" size={58} /></div>
+                    </Tile>
+                  </Group>
+                )}
+                <div style={note}>{
+                  isChristmas() ? t("The red record and the hat are free. The green record, the snow and the icon are a limited edition: with Pro until 26 December, and yours to keep after.")
+                  : limited ? t("The green record, the snow and the icon were a limited edition for Christmas, and they stay yours.")
+                  : t("The red record and the hat stay yours.")
+                }</div>
+                {__PRO_TEST__ && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "14px 16px 0" }}>
+                    <button onClick={() => { wrapXmasAgain(); onToast("Test build: the present is wrapped again, at the top of the songs."); }}
+                      style={{ padding: "10px 16px", borderRadius: 20, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontSize: 14, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>
+                      Test build: wrap the present again
+                    </button>
+                    <button onClick={() => { const over = !christmasPretendedOver(); pretendChristmasOver(over); onToast(over ? "Test build: Christmas is over, until MPTree starts again." : "Test build: it is the Christmas days again."); }}
+                      style={{ padding: "10px 16px", borderRadius: 20, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontSize: 14, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>
+                      {christmasPretendedOver() ? "Test build: back to the Christmas days" : "Test build: pretend Christmas is over"}
+                    </button>
+                  </div>
+                )}
               </>
             ) : page === "stickers" ? (
               <>
@@ -1263,7 +1419,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 <Grid>
                   {ICONS.map(i => (
                     <Tile key={i.id} T={T} label={i.label} selected={look.icon === i.id} locked={!pro && i.id !== FREE.icon}
-                      onClick={() => pick({ icon: i.id })}>
+                      sub={i.id === "xmas" ? limitedSub : undefined} onClick={() => pick({ icon: i.id })}>
                       <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}><IconArt icon={i.id} size={58} /></div>
                     </Tile>
                   ))}
@@ -1310,6 +1466,14 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                         </div>
                       </Tile>
                     ))}
+                    {hasXmas && XMAS_RECORDS.map(id => (
+                      <Tile key={id} T={T} label={XMAS_RECORD_NAMES[id]} selected={vinyl === id} locked={!pro && !isFreeVinyl(id)}
+                        onClick={() => pickRecord(id)}>
+                        <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}>
+                          <SpinningDisc size={60} skin={id} />
+                        </div>
+                      </Tile>
+                    ))}
                   </Row>
                 </div>
                 <Group T={T} title={t("Timeline")}>
@@ -1336,7 +1500,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
 
         {quick && (
           <ProQuickSheet T={T} onToast={onToast}
-            name={lanternOn ? "Lantern" : avielaOn ? "Aviela" : null}
+            name={lanternOn ? "Lantern" : avielaOn ? "Aviela" : xmasOn ? t("Christmas") : null}
             onGot={() => setQuick(false)}
             onAll={() => { setQuick(false); onNeedPro(); }}
             onClose={() => setQuick(false)} />
@@ -1346,6 +1510,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
         {editing && (
           <StickerEditor T={T} initial={editing.items} name={editing.name} own={!!editing.id} quick
             cardTone={editing.env === "aviela" ? avielaTone : cardTone} pageTone={editing.env === "aviela" ? "pink" : pageTone}
+            kinds={editing.env === "xmas" ? ["hat"] : undefined} title={editing.env === "xmas" ? t("Christmas stickers") : undefined}
             onSave={saveSetup} onCancel={() => setEditing(null)} />
         )}
         {renaming && (() => {
@@ -1383,7 +1548,12 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
 
         {reveal && (
           <StyleReveal kind={reveal.kind} at={reveal.at}
-            onCovered={() => { setAsking(false); if (reveal.kind === "aviela") enterAviela(true); else enterLantern(true); }}
+            onCovered={() => {
+              setAsking(false);
+              if (reveal.kind === "aviela") enterAviela(true);
+              else if (reveal.kind === "lantern") enterLantern(true);
+              else enterXmas(true);
+            }}
             onDone={() => setReveal(null)} />
         )}
 

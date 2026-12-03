@@ -5,6 +5,8 @@ import { useLook, useVinyl, saveLook, isFlowerRecord, isLanternRecord, swipeReco
 import { usePro } from "../pro";
 import { lanternRecord, LANTERN_LABEL } from "../lantern";
 import { recordArt, RECORD_LABEL, DARK_RECORDS } from "../flowers";
+import { isXmasRecord, xmasRecordArt, XMAS_LABEL, SNOWY_RECORDS } from "../xmas";
+import { SnowFall } from "./XmasArt";
 
 // ─── SPINNING DISC ───────────────────────────────────────────────────────────
 // The record for the expanded player: the real vinyl.webp turning on its
@@ -91,6 +93,7 @@ export function recordPicture(skin: VinylSkin): { src: string; filter?: string; 
   const flower = isFlowerRecord(skin) ? skin : null;
   const lantern = isLanternRecord(skin) ? skin : null;
   const pale = skin === "white" || skin === "marble";
+  if (isXmasRecord(skin)) return { src: xmasRecordArt(skin), opacity: 1, labelBg: XMAS_LABEL[skin].bg, labelInk: XMAS_LABEL[skin].ink };
   return {
     src: flower ? recordArt(flower) : lantern ? lanternRecord(lantern) : skin === "marble" ? MARBLE : "/vinyl.webp",
     filter: skin === "white" ? "invert(1) grayscale(1) brightness(1.08)" : skin === "smoke" ? "grayscale(1) brightness(1.9) contrast(0.75)" : undefined,
@@ -166,7 +169,9 @@ export const SpinningDisc = memo(function SpinningDisc({
   const flower = skin !== "picture" && isFlowerRecord(skin) ? skin : null;
   // So are Lantern's.
   const lantern = skin !== "picture" && isLanternRecord(skin) ? skin : null;
-  const recordSrc = flower ? recordArt(flower) : lantern ? lanternRecord(lantern) : skin === "marble" ? MARBLE : skin === "picture" ? customPhoto! : "/vinyl.webp";
+  // And the two of Christmas (xmas.ts); snow falls over the green one.
+  const xmas = skin !== "picture" && isXmasRecord(skin) ? skin : null;
+  const recordSrc = xmas ? xmasRecordArt(xmas) : flower ? recordArt(flower) : lantern ? lanternRecord(lantern) : skin === "marble" ? MARBLE : skin === "picture" ? customPhoto! : "/vinyl.webp";
   const recordFilter =
     skin === "white" ? "invert(1) grayscale(1) brightness(1.08)"
     : skin === "smoke" ? "grayscale(1) brightness(1.9) contrast(0.75)"
@@ -174,8 +179,8 @@ export const SpinningDisc = memo(function SpinningDisc({
   const drawn = skin === "marble" || skin === "picture";
   // The pale records get a black label, the rest a white one.
   const pale = skin === "white" || skin === "marble";
-  const labelBg = flower ? RECORD_LABEL[flower].bg : lantern ? LANTERN_LABEL[lantern].bg : pale ? "#000" : "#fff";
-  const labelInk = flower ? RECORD_LABEL[flower].ink : lantern ? LANTERN_LABEL[lantern].ink : pale ? "#fff" : "#000";
+  const labelBg = xmas ? XMAS_LABEL[xmas].bg : flower ? RECORD_LABEL[flower].bg : lantern ? LANTERN_LABEL[lantern].bg : pale ? "#000" : "#fff";
+  const labelInk = xmas ? XMAS_LABEL[xmas].ink : flower ? RECORD_LABEL[flower].ink : lantern ? LANTERN_LABEL[lantern].ink : pale ? "#fff" : "#000";
   // On a picture disc the picture is the record, so the label goes back to
   // the mark rather than showing the same picture twice.
   const labelPhoto = skin === "picture" ? undefined : customPhoto;
@@ -218,15 +223,22 @@ export const SpinningDisc = memo(function SpinningDisc({
           backfaceVisibility: "hidden",
         }}
       />
-      {(drawn || flower || lantern) && (
+      {(drawn || flower || lantern || xmas) && (
         <div aria-hidden="true" style={{
           gridArea: "1 / 1", width: "100%", height: "100%", borderRadius: "50%",
-          background: flower || lantern ? SHEEN : `${SHEEN}, ${GROOVES}`,
+          background: flower || lantern || xmas === "xmas-red" ? SHEEN : `${SHEEN}, ${GROOVES}`,
           boxShadow: flower || lantern
             ? `inset 0 0 0 ${Math.max(1, Math.round(size * 0.008))}px rgba(32,24,27,0.22)`
             : `inset 0 0 0 ${Math.max(2, Math.round(size * 0.018))}px rgba(0,0,0,0.85)`,
           pointerEvents: "none",
         }} />
+      )}
+      {/* Snow falling over the green Christmas record, still while it turns,
+          as on the winter skin canvas. */}
+      {xmas && SNOWY_RECORDS.includes(xmas) && (
+        <div aria-hidden="true" style={{ gridArea: "1 / 1", width: "100%", height: "100%", borderRadius: "50%", overflow: "hidden", position: "relative", zIndex: 2, pointerEvents: "none" }}>
+          <SnowFall amount={size < 120 ? 5 : 11} size={size < 120 ? 1.6 : Math.max(2, size / 110)} speed={8} />
+        </div>
       )}
       <div style={{
         gridArea: "1 / 1", width: label, height: label, borderRadius: "50%", overflow: "hidden",

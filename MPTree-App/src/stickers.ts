@@ -3,9 +3,9 @@ import { STICKER_KINDS, type StickerKind } from "./flowers";
 // ─── STICKERS ────────────────────────────────────────────────────────────────
 // Aviela's flowers put down by hand: on the header card, or on the songs page
 // behind the list. What is put down together is a setup, saved under a name
-// and worn again later, like a record. Custom (the Stickers page) and Aviela
-// (Custom in its row of flowers) each have setups of their own; they do not
-// share them. The setups and which one is on are part of the look (look.ts),
+// and worn again later, like a record. Custom (the Stickers page), Aviela
+// (Custom in its row of flowers) and Christmas (the hat put down by hand) each
+// have setups of their own; they do not share them. The setups and which one is on are part of the look (look.ts),
 // so they go through Apply, sync and backups like every other pick.
 
 export type StickerPlace = "card" | "page";
@@ -14,8 +14,8 @@ export type StickerPlace = "card" | "page";
  *  is, as a share of that width; r: how far it is turned, in degrees; f: it is
  *  mirrored. */
 export type Sticker = { k: StickerKind; on: StickerPlace; x: number; y: number; w: number; r: number; f?: boolean };
-/** Whose setup it is: Custom's or Aviela's. */
-export type StickerEnv = "custom" | "aviela";
+/** Whose setup it is: Custom's, Aviela's or Christmas's. */
+export type StickerEnv = "custom" | "aviela" | "xmas";
 export type StickerSetup = { id: string; name: string; items: Sticker[]; env?: StickerEnv };
 
 export const MAX_STICKERS = 30;
@@ -25,6 +25,7 @@ export const MAX_SETUPS = 24;
  *  screen's width. */
 export const START_WIDTH: Record<StickerKind, number> = {
   sprig: 0.36, bunch: 0.24, bloom: 0.3, flower: 0.1, daisy: 0.1, garland: 0.28, vine: 0.3, lines: 0.36, meadow: 0.2,
+  hat: 0.16,
 };
 
 /** The setup with this id. (Test build 127 had ready-made ones too, with ids
@@ -65,7 +66,7 @@ export function cleanSetups(v: unknown): StickerSetup[] {
     const o = s as Record<string, unknown>;
     if (typeof o.id !== "string" || !o.id || o.id.startsWith("made:") || typeof o.name !== "string") continue;
     const items = Array.isArray(o.items) ? o.items.map(cleanSticker).filter((x): x is Sticker => !!x).slice(0, MAX_STICKERS) : [];
-    out.push({ id: o.id, name: o.name.slice(0, 40), items, env: o.env === "aviela" ? "aviela" : "custom" });
+    out.push({ id: o.id, name: o.name.slice(0, 40), items, env: o.env === "aviela" || o.env === "xmas" ? o.env : "custom" });
     if (out.length >= MAX_SETUPS) break;
   }
   return out;
