@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isChristmas, CHRISTMAS_SLEEVES } from "../xmas";
+import { CHRISTMAS_SLEEVES, xmasWall, prewarmXmasWall, wallSleeve } from "../xmas";
+import { getLook, useLook } from "../look";
 import { DiscoverAd } from "./DiscoverAd";
 import { viewW } from "../utils";
 import { createPortal } from "react-dom";
@@ -142,6 +143,7 @@ function DiscoverViewInner({
   // sends a new one in from its own end, and the old one carries on out. So
   // there is always a wall to cover the change. Not with reduced motion.
   const [passes, setPasses] = useState<{ id: number; up: boolean }[]>([]);
+  useXmasWallReady();
   // The page is on screen (it changes only behind a wall).
   const [shown, setShown] = useState(open);
   const openRef = useRef(open);
@@ -1031,24 +1033,47 @@ const TORN = "polygon(0 12px, 9% 34px, 18% 4px, 27% 30px, 36% 8px, 45% 32px, 54%
 
 /** Flows from above the screen to below it in one go (or the other way up),
  *  covering it halfway. */
-function Wall({ up }: { up: boolean }) {
+function wallGrid() {
   const cols = 6;
-  const tiles = useMemo(() => {
-    const size = viewW() / cols;
-    const rows = Math.ceil((window.innerHeight + 80) / size) + 1;
-    // In the Christmas days the sleeves are Christmas ones, in colour (xmas.ts).
-    const set = isChristmas() ? CHRISTMAS_SLEEVES : SLEEVES;
-    return Array.from({ length: rows * cols }, (_, i) => set[(i * 7 + (i >> 3)) % set.length]);
+  const size = viewW() / cols;
+  const rows = Math.ceil((window.innerHeight + 80) / size) + 1;
+  return { cols, size, rows };
+}
+
+/** The Christmas wall drawn ahead, while the Christmas style is on. */
+function useXmasWallReady() {
+  const on = useLook().env === "xmas";
+  useEffect(() => {
+    if (!on) return;
+    const { cols, size, rows } = wallGrid();
+    const id = window.setTimeout(() => { void prewarmXmasWall(cols, rows, size); }, 1500);
+    return () => clearTimeout(id);
+  }, [on]);
+}
+
+function Wall({ up }: { up: boolean }) {
+  // Christmas sleeves, in colour, belong to the Christmas style (Caelan, 3 Dec).
+  const { cols, size, rows, xmas, picture, tiles } = useMemo(() => {
+    const g = wallGrid();
+    const xmas = getLook().env === "xmas";
+    const picture = xmas ? xmasWall(g.cols, g.rows, g.size) : null;
+    const set = xmas ? CHRISTMAS_SLEEVES : SLEEVES;
+    const tiles = picture ? [] : Array.from({ length: g.rows * g.cols }, (_, i) => set[wallSleeve(i, set.length)]);
+    return { ...g, xmas, picture, tiles };
   }, []);
   return (
     <div aria-hidden="true" style={{
       position: "absolute", left: 0, right: 0, top: -40, height: "calc(100% + 80px)", zIndex: 30, pointerEvents: "none", overflow: "hidden",
-      clipPath: TORN, background: "#000", willChange: "transform", visibility: "visible",
+      clipPath: TORN, background: xmas ? "#0f3d2e" : "#000", willChange: "transform", visibility: "visible",
       animation: `mptree-wall-flow ${WALL_MS}ms cubic-bezier(0.45, 0, 0.55, 1) ${up ? "reverse" : "normal"} both`,
     }}>
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {tiles.map((bg, i) => <div key={i} style={{ aspectRatio: "1", background: bg }} />)}
-      </div>
+      {picture ? (
+        <div style={{ width: cols * size, height: rows * size, backgroundImage: `url("${picture}")`, backgroundSize: "100% 100%" }} />
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          {tiles.map((bg, i) => <div key={i} style={{ aspectRatio: "1", background: bg }} />)}
+        </div>
+      )}
     </div>
   );
 }

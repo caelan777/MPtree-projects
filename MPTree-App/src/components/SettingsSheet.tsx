@@ -133,9 +133,6 @@ type SettingsSheetProps = {
   sleepUntil: number | null;
   /** True when the timer is armed to pause at the end of the current track. */
   sleepEndOfTrack: boolean;
-  /** Whether a song is loaded (enables the "end of track" option). */
-  hasCurrentSong: boolean;
-  onSetSleepTimer: (minutes: number | "endOfTrack" | null) => void;
   // ── Appearance and general ──
   uiSize: UiSize;
   onSetUiSize: (s: UiSize) => void;
@@ -164,7 +161,7 @@ export function SettingsSheet({
   pro, onOpenPro, onOpenLook, onOpenAccount, onOpenCleanup, cleanupCount,
   onViewBin, onOpenAudioEffects, onShowTutorial,
   onBackup,
-  sleepUntil, sleepEndOfTrack, hasCurrentSong, onSetSleepTimer,
+  sleepUntil, sleepEndOfTrack,
   uiSize, onSetUiSize, lang, onSetLang, updateNotices, onSetUpdateNotices,
   mixOthers, onSetMix,
   onFeedback, onRate, onPrivacy,
@@ -195,14 +192,6 @@ export function SettingsSheet({
   // About's own pages (Questions, licences), held here so back can close them.
   const [aboutSub, setAboutSub] = useState<null | "faq" | "licences">(null);
   const widget = useWidget();
-
-  // Live remaining-time label for an active fixed-clock timer.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (sleepUntil == null) return;
-    const iv = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(iv);
-  }, [sleepUntil]);
 
   // ── Swipe-down-to-dismiss ─────────────────────────────────────────────────
   // Drag the handle / header downward to close, in addition to the ✕ button
@@ -295,18 +284,8 @@ export function SettingsSheet({
     return () => { backRef.current = null; };
   }, [backRef, sub, aboutSub]);
 
+  // The sleep timer lives in Audio Effects now (Caelan, 3 Dec); its row says when one runs.
   const sleepActive = sleepUntil != null || sleepEndOfTrack;
-  const remainingMs = sleepUntil != null ? Math.max(0, sleepUntil - now) : 0;
-  const remainingLabel = (() => {
-    if (sleepEndOfTrack) return t("End of track");
-    if (sleepUntil == null) return t("Off");
-    const totalSec = Math.round(remainingMs / 1000);
-    const m = Math.floor(totalSec / 60);
-    const s = totalSec % 60;
-    return `${m}:${s.toString().padStart(2, "0")}`;
-  })();
-
-  const SLEEP_PRESETS = [15, 30, 45, 60];
 
   // On a TV the remote starts on the first row, inside the panel.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -490,7 +469,7 @@ export function SettingsSheet({
         </Section>
 
         <Section T={T} title={t("Audio")}>
-          <Row T={T} first onClick={onOpenAudioEffects} icon={<IC.EQ />} label={t("Audio Effects")} />
+          <Row T={T} first onClick={onOpenAudioEffects} icon={<IC.EQ />} label={t("Audio Effects")} sub={sleepActive ? t("Sleep timer is on") : t("Equalizer, crossfade and sleep timer")} />
           <Row T={T}
             onClick={() => onSetMix(!mixOthers)}
             icon={<LayersIcon />}
@@ -498,53 +477,6 @@ export function SettingsSheet({
             sub={t("Keep playing when another app, like a video, makes sound.")}
             right={<Switch on={mixOthers} T={T} />}
           />
-        </Section>
-
-        <Section T={T} title={t("Sleep Timer")}>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {SLEEP_PRESETS.map(min => (
-              <button
-                key={min}
-                onClick={() => onSetSleepTimer(min)}
-                style={{
-                  flex: "1 1 0", minWidth: 60, padding: "10px 0", borderRadius: 10,
-                  border: `1px solid ${T.border}`,
-                  background: T.dim,
-                  color: T.text, fontSize: 14, fontWeight: "600", cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                {t("{n}m", { n: min })}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => onSetSleepTimer("endOfTrack")}
-            disabled={!hasCurrentSong}
-            style={{
-              ...row, marginTop: 8,
-              border: `1px solid ${sleepEndOfTrack ? T.accent : "transparent"}`,
-              cursor: hasCurrentSong ? "pointer" : "default",
-              opacity: hasCurrentSong ? 1 : 0.5, fontSize: 15,
-            }}
-          >
-            <span>{t("Stop at end of track")}</span>
-            {sleepEndOfTrack && IC.Check(T.text)}
-          </button>
-
-          {sleepActive && (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, padding: "12px 16px", background: T.dim, borderRadius: 12, border: `1px solid ${T.border}` }}>
-              <span style={{ fontSize: 14, color: T.text }}>
-                {t("Pausing in")} <strong style={{ color: T.text }}>{remainingLabel}</strong>
-              </span>
-              <button
-                onClick={() => onSetSleepTimer(null)}
-                style={{ background: "transparent", border: "none", color: T.muted, fontSize: 13, fontWeight: "700", cursor: "pointer", fontFamily: "inherit" }}
-              >
-                {t("Cancel")}
-              </button>
-            </div>
-          )}
         </Section>
 
         <Section T={T} title={t("Library")}>

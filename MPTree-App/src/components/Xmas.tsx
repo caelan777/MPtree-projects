@@ -419,11 +419,6 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
             <span key={`l${it.id}`} style={{ position: "absolute", left: it.x - wide / 2, top: labelTop(it), width: wide, textAlign: "center", fontSize: it.y < 400 ? 14 : 13, fontWeight: 700, lineHeight: 1.25, zIndex: 21, pointerEvents: "none",
               opacity: k === 3 ? 1 : 0, transform: k === 3 ? "none" : "translateY(8px)", transition: `all 0.35s ease ${k === 3 ? i * 110 : 0}ms` }}>
               {it.label}
-              {it.limited && (
-                <span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: it.locked ? LOCK_RED : T.muted, marginTop: 2 }}>
-                  {it.locked ? t("Pro, until 26 Dec") : t("Limited edition")}
-                </span>
-              )}
             </span>
           );
         })}

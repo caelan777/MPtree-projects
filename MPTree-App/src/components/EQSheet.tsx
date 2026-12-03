@@ -25,6 +25,11 @@ interface Props {
   onToggleEnabled:   (enabled: boolean) => void;
   onLevelsChange:    (levels: number[]) => void;
   onCrossfadeChange: (ms: number) => void;
+  /** The sleep timer, here since 3 Dec (Caelan): a deadline, or the end of the song. */
+  sleepUntil:        number | null;
+  sleepEndOfTrack:   boolean;
+  hasCurrentSong:    boolean;
+  onSetSleepTimer:   (minutes: number | "endOfTrack" | null) => void;
   onClose:           () => void;
   T: T;
 }
@@ -103,6 +108,7 @@ function indexFromMs(ms: number): number {
 export function EQSheet({
   eqInfo, eqEnabled, bandLevels, crossfadeMs,
   onToggleEnabled, onLevelsChange, onCrossfadeChange, onClose, T,
+  sleepUntil, sleepEndOfTrack, hasCurrentSong, onSetSleepTimer,
 }: Props) {
 
   // What was changed here; until then the levels the app has, also when the
@@ -212,7 +218,59 @@ export function EQSheet({
               {t("Reset to flat")}
             </button>
           )}
+
+          <SleepCard until={sleepUntil} endOfTrack={sleepEndOfTrack} hasSong={hasCurrentSong} onSet={onSetSleepTimer} card={card} head={head} T={T} />
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── the sleep timer ─────────────────────────────────────────────────────────
+// Pauses after 15 to 60 minutes, or at the end of the song that plays. While
+// one runs, the time left counts down in its corner.
+const SLEEP_PRESETS = [15, 30, 45, 60];
+
+function SleepCard({ until, endOfTrack, hasSong, onSet, card, head, T }: {
+  until: number | null; endOfTrack: boolean; hasSong: boolean;
+  onSet: (minutes: number | "endOfTrack" | null) => void;
+  card: React.CSSProperties; head: React.CSSProperties; T: T;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (until == null) return;
+    const iv = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, [until]);
+  const active = until != null || endOfTrack;
+  const left = (() => {
+    if (endOfTrack) return t("End of track");
+    if (until == null) return t("Off");
+    const sec = Math.round(Math.max(0, until - now) / 1000);
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  })();
+  const chip = (on: boolean): React.CSSProperties => ({
+    flex: "1 1 0", minWidth: 0, height: 36, borderRadius: 18, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer",
+    border: `1px solid ${on ? T.accent : T.border}`, background: on ? T.accent : "transparent", color: on ? T.playBtnFg : T.text,
+  });
+  // Which preset is running: the one closest to what is left, rounded up.
+  const runningMin = until != null ? SLEEP_PRESETS.find(m => (until - now) / 60000 <= m) : undefined;
+  return (
+    <div style={card}>
+      <div style={head}><span>{t("Sleep Timer")}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{left}</span></div>
+      <div style={{ display: "flex", gap: 6, marginTop: 14 }}>
+        {SLEEP_PRESETS.map(min => (
+          <button key={min} className="mp-au-chip" onClick={() => onSet(min)} style={chip(runningMin === min)}>{t("{n}m", { n: min })}</button>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+        <button className="mp-au-chip" onClick={() => onSet("endOfTrack")} disabled={!hasSong}
+          style={{ ...chip(endOfTrack), flex: "2 1 0", opacity: hasSong ? 1 : 0.5, cursor: hasSong ? "pointer" : "default" }}>
+          {t("Stop at end of track")}
+        </button>
+        {active && (
+          <button className="mp-au-chip" onClick={() => onSet(null)} style={{ ...chip(false), color: T.textSub }}>{t("Cancel")}</button>
+        )}
       </div>
     </div>
   );

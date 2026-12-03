@@ -228,27 +228,85 @@ export const SNOWY_RECORDS: readonly XmasRecord[] = ["xmas-green"];
 // Christmas ones, in Christmas colours: presents with a ribbon, snowflakes,
 // stars, trees, baubles, holly, candy stripes and a knitted pattern.
 
-const sleeve = (body: string, bg: string) =>
-  `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='${bg}'/>${body}</svg>`)}") center/cover`;
+/** A sleeve as an SVG picture, 100 by 100. */
+const sleeveSvg = (body: string, bg: string) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='${bg}'/>${body}</svg>`)}`;
 const SNOWFLAKE = (c: string) => `<g stroke='${c}' stroke-width='5' stroke-linecap='round'><path d='M50 18v64M22 34l56 32M22 66l56-32'/><path d='M42 22l8 8 8-8M42 78l8-8 8 8'/></g>`;
 const STAR = (c: string) => `<path d='M50 16l9.5 21 23 2.5-17.2 15.5 4.9 22.6L50 66 29.8 77.6l4.9-22.6L17.5 39.5l23-2.5z' fill='${c}'/>`;
 const TREE = (c: string, star: string) => `<path d='M50 18 74 50H62l18 26H20l18-26H26z' fill='${c}'/><rect x='45' y='76' width='10' height='11' fill='#6b3f22'/>${`<path d='M50 6l3.2 7 7.6.8-5.7 5.1 1.6 7.5L50 22.6l-6.7 3.8 1.6-7.5-5.7-5.1 7.6-.8z' fill='${star}'/>`}`;
 const BAUBLE = (c: string, line: string) => `<path d='M50 10v14' stroke='${line}' stroke-width='3'/><rect x='43' y='22' width='14' height='9' rx='2' fill='${XMAS.gold}'/><circle cx='50' cy='58' r='27' fill='${c}'/><path d='M24 54q26 11 52 0' stroke='${line}' stroke-width='5' fill='none'/><circle cx='40' cy='47' r='5' fill='#ffffff' fill-opacity='.35'/>`;
 const GIFT = (c: string, ribbon: string) => `<rect x='18' y='36' width='64' height='48' rx='3' fill='${c}'/><rect x='14' y='27' width='72' height='14' rx='3' fill='${c}'/><path d='M50 27v57M14 34h72' stroke='${ribbon}' stroke-width='7'/><path d='M50 27c-8-14-24-12-18-2 4 5 12 3 18 2zm0 0c8-14 24-12 18-2-4 5-12 3-18 2z' fill='${ribbon}'/>`;
 const HOLLY = `<path d='M50 52c8-8 10-20 22-24-2 8 4 12 10 12-4 6 0 12 6 14-12 6-26 6-38-2z' fill='${XMAS.holly}'/><path d='M50 52c-8-8-10-20-22-24 2 8-4 12-10 12 4 6 0 12-6 14 12 6 26 6 38-2z' fill='${XMAS.holly}'/><circle cx='45' cy='58' r='7' fill='${XMAS.red}'/><circle cx='56' cy='58' r='7' fill='${XMAS.red}'/><circle cx='50' cy='49' r='7' fill='#d52e3a'/>`;
+/** Stripes at an angle, in a pattern of `bands` [colour, width]. */
+const STRIPES = (deg: number, bands: [string, number][]) => {
+  const w = bands.reduce((n, [, b]) => n + b, 0);
+  let x = 0;
+  const rects = bands.map(([c, b]) => { const r = `<rect x='${x}' width='${b}' height='${w}' fill='${c}'/>`; x += b; return r; }).join("");
+  return `<defs><pattern id='s' width='${w}' height='${w}' patternUnits='userSpaceOnUse' patternTransform='rotate(${deg})'>${rects}</pattern></defs><rect width='100' height='100' fill='url(#s)'/>`;
+};
+const DOTS = `<defs><pattern id='d' width='12' height='12' patternUnits='userSpaceOnUse'><circle cx='6' cy='6' r='2' fill='${XMAS.snow}'/></pattern></defs><rect width='100' height='100' fill='url(#d)'/>`;
 
-export const CHRISTMAS_SLEEVES = [
-  sleeve(GIFT(XMAS.red, XMAS.snow), XMAS.pine),
-  sleeve(SNOWFLAKE(XMAS.snow), XMAS.red),
-  sleeve(STAR(XMAS.gold), XMAS.pine),
-  `repeating-linear-gradient(45deg,${XMAS.snow} 0 7px,${XMAS.red} 7px 14px)`,
-  sleeve(TREE(XMAS.holly, XMAS.gold), XMAS.snow),
-  sleeve(BAUBLE(XMAS.red, XMAS.gold), "#0b2a20"),
-  `radial-gradient(${XMAS.snow} 1.4px,transparent 1.8px) 0 0/9px 9px,${XMAS.redDeep}`,
-  sleeve(GIFT(XMAS.snow, XMAS.red), XMAS.holly),
-  sleeve(HOLLY, XMAS.snow),
-  `repeating-linear-gradient(135deg,${XMAS.pine} 0 4px,${XMAS.snow} 4px 8px,${XMAS.pine} 8px 12px,${XMAS.red} 12px 20px)`,
-  sleeve(STAR(XMAS.snow), XMAS.redDeep),
-  sleeve(BAUBLE(XMAS.gold, XMAS.red), XMAS.snow),
-  sleeve(SNOWFLAKE(XMAS.gold), XMAS.pine),
+/** The Christmas sleeves, every one a picture, so the wall can be drawn once
+ *  into a single image (xmasWall) instead of a hundred tiles each pass. */
+export const CHRISTMAS_SLEEVE_SVGS = [
+  sleeveSvg(GIFT(XMAS.red, XMAS.snow), XMAS.pine),
+  sleeveSvg(SNOWFLAKE(XMAS.snow), XMAS.red),
+  sleeveSvg(STAR(XMAS.gold), XMAS.pine),
+  sleeveSvg(STRIPES(45, [[XMAS.snow, 10], [XMAS.red, 10]]), XMAS.red),
+  sleeveSvg(TREE(XMAS.holly, XMAS.gold), XMAS.snow),
+  sleeveSvg(BAUBLE(XMAS.red, XMAS.gold), "#0b2a20"),
+  sleeveSvg(DOTS, XMAS.redDeep),
+  sleeveSvg(GIFT(XMAS.snow, XMAS.red), XMAS.holly),
+  sleeveSvg(HOLLY, XMAS.snow),
+  sleeveSvg(STRIPES(135, [[XMAS.pine, 6], [XMAS.snow, 6], [XMAS.pine, 6], [XMAS.red, 12]]), XMAS.pine),
+  sleeveSvg(STAR(XMAS.snow), XMAS.redDeep),
+  sleeveSvg(BAUBLE(XMAS.gold, XMAS.red), XMAS.snow),
+  sleeveSvg(SNOWFLAKE(XMAS.gold), XMAS.pine),
 ];
+/** The same, as CSS backgrounds, for a wall drawn tile by tile. */
+export const CHRISTMAS_SLEEVES = CHRISTMAS_SLEEVE_SVGS.map(u => `url("${u}") center/cover`);
+
+/** Which sleeve a tile of the wall gets: the same order for every wall. */
+export const wallSleeve = (i: number, n: number) => (i * 7 + (i >> 3)) % n;
+
+// The whole Christmas wall, drawn once into one picture per screen size. The
+// pass to Discover then moves a single image: with a hundred SVG tiles it
+// stuttered on a phone (Caelan, 3 Dec).
+const walls = new Map<string, string | Promise<string | null>>();
+const wallKey = (cols: number, rows: number, size: number) => `${cols}x${rows}@${size.toFixed(1)}`;
+
+/** The wall's picture if it is ready, else null (and it starts being drawn). */
+export function xmasWall(cols: number, rows: number, size: number): string | null {
+  const w = walls.get(wallKey(cols, rows, size));
+  if (typeof w === "string") return w;
+  if (!w) void prewarmXmasWall(cols, rows, size);
+  return null;
+}
+
+export function prewarmXmasWall(cols: number, rows: number, size: number): Promise<string | null> {
+  const key = wallKey(cols, rows, size);
+  const have = walls.get(key);
+  if (typeof have === "string") return Promise.resolve(have);
+  if (have) return have;
+  const job = (async () => {
+    try {
+      const imgs = await Promise.all(CHRISTMAS_SLEEVE_SVGS.map(async u => { const im = new Image(); im.src = u; await im.decode(); return im; }));
+      const k = Math.min(2, window.devicePixelRatio || 1);
+      const cell = Math.ceil(size * k);
+      const c = document.createElement("canvas");
+      c.width = cell * cols; c.height = cell * rows;
+      const g = c.getContext("2d");
+      if (!g) return null;
+      for (let i = 0; i < cols * rows; i++) g.drawImage(imgs[wallSleeve(i, imgs.length)], (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
+      const blob = await new Promise<Blob | null>(r => c.toBlob(r, "image/png"));
+      if (!blob) return null;
+      const url = URL.createObjectURL(blob);
+      // Decoded before it is needed, so the first pass does not wait for it.
+      const im = new Image(); im.src = url; await im.decode().catch(() => {});
+      walls.set(key, url);
+      return url;
+    } catch { walls.delete(key); return null; }
+  })();
+  walls.set(key, job);
+  return job;
+}

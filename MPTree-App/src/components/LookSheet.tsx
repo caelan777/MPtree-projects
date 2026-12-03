@@ -30,7 +30,7 @@ import { StickerEditor, NameDialog } from "./Stickers";
 import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv, type StickerSetup } from "../stickers";
 import { stickerArt } from "../flowers";
 import { KlassiekHat, SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
-import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, isChristmas, pretendChristmasOver, christmasPretendedOver, type XmasRecord } from "../xmas";
+import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, type XmasRecord } from "../xmas";
 
 // ─── PERSONALISE (Pro) ───────────────────────────────────────────────────────
 // Laid out the way Android's own "Wallpaper & style" is: what MPTree will look
@@ -240,9 +240,12 @@ function FlowerScreen({ kind, app, card, tone }: { kind: Flowers; app: T; card: 
  *
  * The pages lying over the app (this one, and Settings under it) are left out.
  */
-function AppCopy({ stamp, width, height, scale }: { stamp: string; width: number; height: number; scale: number }) {
+function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width: number; height: number; scale: number; ready: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    // Not while the page slides in: copying the whole app then made the
+    // opening stutter (Caelan, 3 Dec). It is made once the page is still.
+    if (!ready) return;
     let second = 0;
     // Two frames on: the app has drawn its new colours by then.
     const first = requestAnimationFrame(() => {
@@ -261,7 +264,7 @@ function AppCopy({ stamp, width, height, scale }: { stamp: string; width: number
       });
     });
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
-  }, [stamp, width, height]);
+  }, [stamp, width, height, ready]);
   // The transform also makes this the box that the app's fixed pieces (the
   // small player, the shuffle button) are placed in, so they land where they
   // are on the real screen.
@@ -269,6 +272,7 @@ function AppCopy({ stamp, width, height, scale }: { stamp: string; width: number
     <div ref={host} style={{
       position: "absolute", top: 0, left: 0, width, height, overflow: "hidden",
       transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none",
+      opacity: ready ? 1 : 0, transition: "opacity 0.2s ease",
     }} />
   );
 }
@@ -503,12 +507,14 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   // Christmas's limited edition (xmas.ts): the green record, the snow and the
   // icon can be had in the Christmas days, or were kept from them.
   const limited = useLimitedOpen();
-  const limitedSub = isChristmas() ? t("Until 26 Dec") : undefined;
   const look = useLook();
   const bg = useBackground();
   const dark = theme === "dark";
   // Which page is open. The phone's back button goes back a page first.
   const [page, setPage] = useState<Page>("main");
+  // The page has slid in: only then are the two small screens drawn.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => { const id = window.setTimeout(() => setSettled(true), 300); return () => clearTimeout(id); }, []);
   // Lantern's question, while it is being asked, and how many days Lantern is
   // still shut for after a yes.
   const [asking, setAsking] = useState(false);
@@ -822,7 +828,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     // that can be had (Pro, the limited edition); Aviela's and Lantern's own
     // icons stay with them.
     const icon: Partial<Look> = !fresh ? {}
-      : pro && limited ? { icon: "xmas" }
       : look.icon === "aviela" || look.icon === "lantern" ? { icon: "classic" } : {};
     wearXmas(look.xmas, icon);
     go("xmas");
@@ -1136,13 +1141,13 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
               ) : <>
                 {!playerOnly && (
                   <div style={pane}>
-                    <AppCopy stamp={stamp} width={win.w} height={win.h} scale={scale} />
+                    <AppCopy stamp={stamp} width={win.w} height={win.h} scale={scale} ready={settled} />
                   </div>
                 )}
                 {withPlayer && (
                   <div style={pane}>
-                    <div style={{ position: "absolute", top: 0, left: 0, width: win.w, height: win.h, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}>
-                      {player}
+                    <div style={{ position: "absolute", top: 0, left: 0, width: win.w, height: win.h, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none", opacity: settled ? 1 : 0, transition: "opacity 0.2s ease" }}>
+                      {settled && player}
                     </div>
                   </div>
                 )}
@@ -1240,11 +1245,29 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
               </>
             ) : page === "xmas" ? (
               <>
+                {/* Under the preview (Caelan, 3 Dec): the locks are the limited
+                    edition, and how to keep them. Nothing to say with Pro. */}
+                {!pro && limited && (
+                  <div style={{ margin: "4px 16px 2px", padding: "12px 14px", borderRadius: 14, border: `1px solid ${LOCK_RED}`, display: "flex", gap: 10, alignItems: "flex-start" }}>
+                    <Lock T={T} />
+                    <span style={{ fontSize: 13.5, lineHeight: 1.45, color: T.text }}>
+                      {ADS_ON ? t("The locked items here are a limited edition. Watch an ad or get Pro to keep them.") : t("The locked items here are a limited edition. Get Pro to keep them.")}
+                    </span>
+                  </div>
+                )}
+                <Group T={T} title={t("Colour")}>
+                  <Tile T={T} label={t("White")} selected={xmasOn && !dark} onClick={() => { if (dark) onSetTheme("light"); wearXmas(look.xmas); }}>
+                    <div style={{ width: 92 }}><Swatch app={SHADE_PREVIEW.light("classic")} card={SHADE_PREVIEW.light("classic")} vinyl={look.xmas.record} height={64} /></div>
+                  </Tile>
+                  <Tile T={T} label={t("Black")} selected={xmasOn && dark} onClick={() => { if (!dark) onSetTheme("dark"); wearXmas(look.xmas); }}>
+                    <div style={{ width: 92 }}><Swatch app={SHADE_PREVIEW.dark("classic")} card={SHADE_PREVIEW.dark("classic")} vinyl={look.xmas.record} height={64} /></div>
+                  </Tile>
+                </Group>
                 <Group T={T} title={t("Record")}>
                   {/* The green one is the limited edition: gone once it cannot be had, unless it is on. */}
                   {XMAS_RECORDS.filter(id => id === "xmas-red" || limited || vinyl === id).map(id => (
                     <Tile key={id} T={T} label={XMAS_RECORD_NAMES[id]} selected={xmasOn && vinyl === id} locked={!pro && !isFreeVinyl(id)}
-                      sub={id === "xmas-green" ? limitedSub : undefined} onClick={() => wearXmas({ ...look.xmas, record: id })}>
+                      onClick={() => wearXmas({ ...look.xmas, record: id })}>
                       <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}>
                         <SpinningDisc size={60} skin={id} />
                       </div>
@@ -1276,7 +1299,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     <Tile T={T} label={t("Off")} selected={xmasOn && !look.xmas.snow} onClick={() => wearXmas({ ...look.xmas, snow: false })}>
                       <Screen p={xmasApp} />
                     </Tile>
-                    <Tile T={T} label={t("On")} selected={xmasOn && look.xmas.snow} locked={!pro} sub={limitedSub} onClick={() => wearXmas({ ...look.xmas, snow: true })}>
+                    <Tile T={T} label={t("On")} selected={xmasOn && look.xmas.snow} locked={!pro} onClick={() => wearXmas({ ...look.xmas, snow: true })}>
                       <div style={{ position: "relative", borderRadius: 12, overflow: "hidden" }}>
                         <Screen p={xmasApp} />
                         <SnowFall amount={7} size={1.4} speed={6} dark={!dark} />
@@ -1284,21 +1307,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     </Tile>
                   </Group>
                 )}
-                {(limited || look.icon === "xmas") && (
-                  <Group T={T} title={t("App icon")}>
-                    <Tile T={T} label={t("Classic")} selected={xmasOn && look.icon === "classic"} onClick={() => wearXmas(look.xmas, { icon: "classic" })}>
-                      <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}><IconArt icon="classic" size={58} /></div>
-                    </Tile>
-                    <Tile T={T} label={t("Christmas")} selected={xmasOn && look.icon === "xmas"} locked={!pro} sub={limitedSub} onClick={() => wearXmas(look.xmas, { icon: "xmas" })}>
-                      <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}><IconArt icon="xmas" size={58} /></div>
-                    </Tile>
-                  </Group>
-                )}
-                <div style={note}>{
-                  isChristmas() ? t("The red record and the hat are free. The green record, the snow and the icon are a limited edition: with Pro until 26 December, and yours to keep after.")
-                  : limited ? t("The green record, the snow and the icon were a limited edition for Christmas, and they stay yours.")
-                  : t("The red record and the hat stay yours.")
-                }</div>
                 {__PRO_TEST__ && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "14px 16px 0" }}>
                     <button onClick={() => { wrapXmasAgain(); onToast("Test build: the present is wrapped again, at the top of the songs."); }}
@@ -1419,7 +1427,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 <Grid>
                   {ICONS.map(i => (
                     <Tile key={i.id} T={T} label={i.label} selected={look.icon === i.id} locked={!pro && i.id !== FREE.icon}
-                      sub={i.id === "xmas" ? limitedSub : undefined} onClick={() => pick({ icon: i.id })}>
+                      onClick={() => pick({ icon: i.id })}>
                       <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}><IconArt icon={i.id} size={58} /></div>
                     </Tile>
                   ))}

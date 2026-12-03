@@ -3,6 +3,7 @@ import { FullPage } from "./FullPage";
 import { makeSH, type T } from "../themes";
 import type { Song, SongMeta } from "../types";
 import { t, tn } from "../i18n";
+import { AlbumArt } from "./AlbumArt";
 import type { Suspect, Twins, SameName } from "../cleanup";
 
 // ─── CLEAN UP (Pro) ──────────────────────────────────────────────────────────
@@ -12,12 +13,14 @@ import type { Suspect, Twins, SameName } from "../cleanup";
 // that are in the library more than once, voice messages, and things the
 // person should look at themselves (short clips, songs that share a name).
 //
-// Redone 3 Dec on Caelan's word that the old list was messy: one page first
-// that says in plain words what was found and what will happen, then one page
-// per kind. Every row says Keep or Remove; a filled circle means it stays.
-// The sure ones (extra copies, voice messages) start as Remove, the rest as
-// Keep. Nothing is deleted: it goes to the bin, with Undo in the toast. A
-// copy's names, cover, likes and playlists go to the copy that stays.
+// Redone twice on 3 Dec for Caelan ("messy", then "cleaner and more
+// understandable"): one page. On top how many go and what the library is
+// after; then three sections that fold open, each saying in one sentence what
+// happens. Every song has its cover and a Keep | Remove switch, so what
+// happens to it is written on it. The sure ones (extra copies, voice messages)
+// start on Remove, the rest on Keep. Nothing is deleted: it goes to the bin,
+// with Undo in the toast. A copy's names, cover, likes and playlists go to the
+// copy that stays.
 
 type CleanupSheetProps = {
   suspects: Suspect[];
@@ -40,7 +43,7 @@ type CleanupSheetProps = {
   T: T;
 };
 
-type View = "home" | "twice" | "voice" | "check";
+type Section = "twice" | "voice" | "check";
 
 const fmt = (ms?: number) => {
   if (!ms) return "";
@@ -52,12 +55,13 @@ const RESTORED = /\/MPTree(_Backup_|\/MPTree_Backup_)/i;
 
 export function CleanupSheet({ suspects, twins, sameName, meta, songCount, onBin, onPlay, onTogglePlay, currentSongId, isPlaying, onClose, backRef, T }: CleanupSheetProps) {
   const sh = makeSH(T);
-  const [view, setView] = useState<View>("home");
+  // Which section is folded open; one at a time.
+  const [open, setOpen] = useState<Section | null>(null);
   useEffect(() => {
     if (!backRef) return;
-    backRef.current = () => { if (view === "home") return false; setView("home"); return true; };
+    backRef.current = () => { if (!open) return false; setOpen(null); return true; };
     return () => { backRef.current = null; };
-  }, [backRef, view]);
+  }, [backRef, open]);
 
   const voice = useMemo(() => suspects.filter(x => x.why !== "short"), [suspects]);
   const short = useMemo(() => suspects.filter(x => x.why === "short").map(x => x.song), [suspects]);
@@ -150,187 +154,142 @@ export function CleanupSheet({ suspects, twins, sameName, meta, songCount, onBin
     );
   };
 
-  /** A filled circle with a check: this one stays. An empty one: it goes. */
-  const mark = (stays: boolean) => (
-    <span aria-hidden="true" style={{
-      width: 22, height: 22, borderRadius: 11, flexShrink: 0, display: "grid", placeItems: "center",
-      background: stays ? T.text : "transparent", border: `2px solid ${stays ? T.text : T.muted}`, boxSizing: "border-box",
-    }}>
-      {stays && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={T.bg} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>}
+  /** Keep | Remove, the one that holds filled. */
+  const choice = (stays: boolean, onTap: () => void, name: string) => (
+    <span role="radiogroup" aria-label={name} style={{ display: "flex", flexShrink: 0, borderRadius: 16, border: `1px solid ${T.border}`, padding: 2, background: T.bg }}>
+      {[true, false].map(k => {
+        const on = stays === k;
+        return (
+          <button key={String(k)} role="radio" aria-checked={on} onClick={e => { e.stopPropagation(); if (!on) onTap(); }}
+            style={{
+              height: 28, padding: "0 11px", borderRadius: 14, border: "none", fontFamily: "inherit", fontSize: 12.5, fontWeight: 800, cursor: "pointer",
+              background: on ? (k ? T.text : T.dim) : "transparent", color: on ? (k ? T.bg : T.text) : T.muted,
+            }}>
+            {k ? t("Keep") : t("Remove")}
+          </button>
+        );
+      })}
     </span>
   );
 
-  /** One song: the circle, what happens to it, and where it is. */
-  const row = (song: Song, stays: boolean, onTap: () => void, opts: { title?: string; sub: string; last?: boolean }) => (
-    <div
-      key={song.id}
-      role="checkbox"
-      aria-checked={stays}
-      onClick={onTap}
-      style={{
-        display: "flex", alignItems: "center", gap: 12, padding: "9px 0", cursor: "pointer",
-        borderBottom: opts.last ? "none" : `1px solid ${T.dim}`,
-      }}
-    >
-      {mark(stays)}
-      <span style={{ flex: 1, minWidth: 0 }}>
-        {opts.title && (
-          <span style={{ display: "block", fontSize: 14.5, color: stays ? T.text : T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {opts.title}
-          </span>
-        )}
-        <span style={{ display: "block", fontSize: opts.title ? 12.5 : 14, color: opts.title ? T.muted : stays ? T.text : T.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: opts.title ? 2 : 0 }}>
-          <b style={{ fontWeight: 700, color: stays ? T.text : T.textSub }}>{stays ? t("Keep") : t("Remove")}</b>
-          {opts.sub ? ` · ${opts.sub}` : ""}
+  /** One song: its cover, its name and where it is, a play button and the switch. */
+  const row = (song: Song, stays: boolean, onTap: () => void, opts: { title: string; sub: string; last?: boolean }) => (
+    <div key={song.id} style={{
+      display: "flex", alignItems: "center", gap: 10, padding: "8px 0",
+      borderBottom: opts.last ? "none" : `1px solid ${T.dim}`,
+    }}>
+      <span style={{ opacity: stays ? 1 : 0.45, flexShrink: 0, transition: "opacity 0.15s ease" }}>
+        <AlbumArt title={opts.title} size={40} customPhoto={meta[song.id]?.customPhoto} songPath={song.uri} albumId={song.albumId} T={T} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0, opacity: stays ? 1 : 0.55, transition: "opacity 0.15s ease" }}>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: stays ? "none" : "line-through" }}>
+          {opts.title}
+        </span>
+        <span style={{ display: "block", fontSize: 12, color: T.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
+          {[opts.sub, fmt(song.duration)].filter(Boolean).join(" · ")}
         </span>
       </span>
-      <span style={{ fontSize: 12, color: T.muted, flexShrink: 0 }}>{fmt(song.duration)}</span>
       {playBtn(song)}
+      {choice(stays, onTap, opts.title)}
     </div>
   );
 
-  const card = (children: ReactNode, key?: string, dashed = false) => (
-    <div key={key} style={{
-      border: `1px ${dashed ? "dashed" : "solid"} ${T.border}`, borderRadius: 16, padding: "12px 14px", marginBottom: 10, background: T.surface,
-    }}>{children}</div>
-  );
-
-  const intro = (text: string) => (
-    <div style={{ fontSize: 13, color: T.textSub, lineHeight: 1.5, padding: "4px 2px 14px" }}>{text}</div>
-  );
-
-  const sectionHead = (text: string) => (
-    <div style={{ fontSize: 13, fontWeight: 800, color: T.text, padding: "10px 2px 8px" }}>{text}</div>
-  );
-
-  // ── Home: what was found, in plain words ──────────────────────────────────
-
-  const homeCard = (key: View, title: string, body: string, goes: number, dashed = false) => card(
-    <button
-      onClick={() => setView(key)}
-      style={{ display: "block", width: "100%", textAlign: "left", background: "transparent", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit" }}
-    >
-      <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ flex: 1, fontSize: 15, fontWeight: 800, color: T.text }}>{title}</span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={T.muted} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6"/></svg>
-      </span>
-      <span style={{ display: "block", fontSize: 13, color: T.textSub, lineHeight: 1.45, marginTop: 3 }}>{body}</span>
-      <span style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: goes ? T.text : T.muted, marginTop: 8 }}>
-        {goes ? tn(goes, "{n} goes to the bin", "{n} go to the bin") : t("Nothing goes")}
-      </span>
-    </button>, key, dashed);
-
-  const home = (
-    <>
-      <div style={{ fontSize: 14, color: T.textSub, padding: "2px 2px 14px" }}>
-        {t("Now {n} songs. After: {m}.", { n: songCount, m: Math.max(0, songCount - goneIds.length) })}
+  /** A section: a sentence of what happens, folded open on a tap. */
+  const section = (key: Section, title: string, body: string, goes: number, content: ReactNode) => {
+    const isOpen = open === key;
+    return (
+      <div key={key} style={{ border: `1px solid ${T.border}`, borderRadius: 16, background: T.surface, marginBottom: 10, overflow: "hidden" }}>
+        <button onClick={() => setOpen(isOpen ? null : key)} aria-expanded={isOpen}
+          style={{ display: "block", width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "13px 14px", cursor: "pointer", fontFamily: "inherit" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ flex: 1, fontSize: 15, fontWeight: 800, color: T.text }}>{title}</span>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: goes ? T.text : T.muted, whiteSpace: "nowrap" }}>
+              {goes ? tn(goes, "{n} goes", "{n} go") : t("All stay")}
+            </span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={T.muted} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
+              style={{ transform: isOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s ease", flexShrink: 0 }}><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+          <span style={{ display: "block", fontSize: 13, color: T.textSub, lineHeight: 1.45, marginTop: 3 }}>{body}</span>
+        </button>
+        {isOpen && <div style={{ padding: "0 14px 6px" }}>{content}</div>}
       </div>
-      {twins.length > 0 && homeCard("twice",
-        tn(twiceExtra, "{n} song is here twice", "{n} songs are here twice"),
-        t("You keep one of each. Its likes and playlists stay."),
-        twiceGone.length)}
-      {voice.length > 0 && homeCard("voice",
-        tn(voice.length, "{n} voice message", "{n} voice messages"),
-        t("From chat apps and recordings. Not music."),
-        voiceGone.length)}
-      {checkAll.length > 0 && homeCard("check",
-        tn(checkAll.length, "{n} to check yourself", "{n} to check yourself"),
-        t("These may be music. They stay unless you choose."),
-        checkGoneSongs.length, true)}
-    </>
-  );
-
-  // ── Here twice: one card per song ─────────────────────────────────────────
-
-  const twicePage = (
-    <>
-      {intro(t("The ones with a filled circle stay. Tap to change."))}
-      {twins.map(g => {
-        const all = [g.keep, ...g.copies];
-        const stays = kept[g.keep.id] || [];
-        const artist = artistOf(g.keep);
-        return card(<>
-          <div style={{ fontSize: 15, fontWeight: 800, color: T.text, paddingBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {nameOf(g.keep)}{artist && <span style={{ fontWeight: 400, color: T.textSub }}> · {artist}</span>}
-          </div>
-          {all.map((s, i) => row(s, stays.includes(s.id), () => setKept(prev => {
-            const cur = prev[g.keep.id] || [];
-            if (cur.includes(s.id)) {
-              // The last one that stays cannot go: then tapping it does nothing.
-              if (cur.length === 1) return prev;
-              return { ...prev, [g.keep.id]: cur.filter(x => x !== s.id) };
-            }
-            return { ...prev, [g.keep.id]: [...cur, s.id] };
-          }), { sub: where(s), last: i === all.length - 1 }))}
-        </>, g.keep.id);
-      })}
-    </>
-  );
-
-  // ── Voice messages: start as Remove ───────────────────────────────────────
-
-  const voicePage = (
-    <>
-      {intro(t("These go to the bin. Tap one to keep it."))}
-      {card(voice.map(({ song, why }, i) => row(song, voiceKept.has(song.id), () => setVoiceKept(prev => flip(prev, song.id)),
-        { title: nameOf(song), sub: [reason[why], folderOf(song)].filter(Boolean).join(" · "), last: i === voice.length - 1 })))}
-    </>
-  );
-
-  // ── Check yourself: start as Keep ─────────────────────────────────────────
-
-  const checkPage = (
-    <>
-      {intro(t("These may be music, so they stay. Tap one to remove it."))}
-      {short.length > 0 && <>
-        {sectionHead(t("Short clips"))}
-        {card(short.map((s, i) => row(s, !checkGone.has(s.id), () => setCheckGone(prev => flip(prev, s.id)),
-          { title: nameOf(s), sub: [artistOf(s), folderOf(s)].filter(Boolean).join(" · "), last: i === short.length - 1 })))}
-      </>}
-      {checkNames.length > 0 && <>
-        {sectionHead(t("Same name, not the same song"))}
-        {checkNames.map(g => card(g.songs.map((s, i) => row(s, !checkGone.has(s.id), () => setCheckGone(prev => flip(prev, s.id)),
-          { title: nameOf(s), sub: [artistOf(s), where(s)].filter(Boolean).join(" · "), last: i === g.songs.length - 1 })), g.name + g.songs[0].id))}
-      </>}
-    </>
-  );
-
-  const titles: Record<View, string> = {
-    home: t("Clean up"),
-    twice: t("Here twice"),
-    voice: t("Voice messages"),
-    check: t("Check yourself"),
+    );
   };
 
+  const subHead = (text: string) => (
+    <div style={{ fontSize: 12, fontWeight: 800, color: T.muted, textTransform: "uppercase", letterSpacing: "0.06em", padding: "10px 0 2px" }}>{text}</div>
+  );
+
+  // ── The three sections ────────────────────────────────────────────────────
+
+  const twiceBody = twins.map(g => {
+    const all = [g.keep, ...g.copies];
+    const stays = kept[g.keep.id] || [];
+    const artist = artistOf(g.keep);
+    const toggle = (s: Song) => setKept(prev => {
+      const cur = prev[g.keep.id] || [];
+      // The last one that stays cannot go.
+      if (cur.includes(s.id)) return cur.length === 1 ? prev : { ...prev, [g.keep.id]: cur.filter(x => x !== s.id) };
+      return { ...prev, [g.keep.id]: [...cur, s.id] };
+    });
+    return (
+      <div key={g.keep.id} style={{ paddingTop: 6 }}>
+        {subHead([nameOf(g.keep), artist].filter(Boolean).join(" · "))}
+        {all.map((s, i) => row(s, stays.includes(s.id), () => toggle(s), { title: t("Copy {n}", { n: i + 1 }), sub: where(s), last: i === all.length - 1 }))}
+      </div>
+    );
+  });
+
+  const voiceBody = voice.map(({ song, why }, i) => row(song, voiceKept.has(song.id), () => setVoiceKept(prev => flip(prev, song.id)),
+    { title: nameOf(song), sub: [reason[why], folderOf(song)].filter(Boolean).join(" · "), last: i === voice.length - 1 }));
+
+  const checkBody = <>
+    {short.length > 0 && <>
+      {subHead(t("Short clips"))}
+      {short.map((s, i) => row(s, !checkGone.has(s.id), () => setCheckGone(prev => flip(prev, s.id)),
+        { title: nameOf(s), sub: [artistOf(s), folderOf(s)].filter(Boolean).join(" · "), last: i === short.length - 1 }))}
+    </>}
+    {checkNames.map(g => (
+      <div key={g.name + g.songs[0].id}>
+        {subHead(t("Same name, not the same song"))}
+        {g.songs.map((s, i) => row(s, !checkGone.has(s.id), () => setCheckGone(prev => flip(prev, s.id)),
+          { title: nameOf(s), sub: [artistOf(s), where(s)].filter(Boolean).join(" · "), last: i === g.songs.length - 1 }))}
+      </div>
+    ))}
+  </>;
+
   return (
-    <FullPage title={titles[view]} onBack={view === "home" ? onClose : () => setView("home")} T={T} z={420} scroll={false}>
+    <FullPage title={t("Clean up")} onBack={open ? () => setOpen(null) : onClose} T={T} z={420} scroll={false}>
       {nothing ? (
         <div style={{ padding: "30px 28px", textAlign: "center", color: T.textSub, fontSize: 14, lineHeight: 1.6 }}>
           {t("Nothing to clean up. Every song is here once, and everything looks like a song.")}
         </div>
       ) : (
         <>
-          <div key={view} style={{ flex: 1, overflowY: "auto", padding: "8px 16px 16px" }}>
-            {view === "home" ? home : view === "twice" ? twicePage : view === "voice" ? voicePage : checkPage}
+          <div style={{ flex: 1, overflowY: "auto", padding: "4px 16px 16px" }}>
+            <div style={{ padding: "4px 2px 16px" }}>
+              <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: "-0.02em", color: T.text, lineHeight: 1.1 }}>
+                {goneIds.length ? tn(goneIds.length, "{n} to clean up", "{n} to clean up") : t("Nothing chosen")}
+              </div>
+              <div style={{ fontSize: 14, color: T.textSub, marginTop: 6 }}>
+                {t("Now {n} songs. After: {m}.", { n: songCount, m: Math.max(0, songCount - goneIds.length) })}
+              </div>
+            </div>
+            {twins.length > 0 && section("twice", tn(twiceExtra, "{n} song is here twice", "{n} songs are here twice"),
+              t("You keep one of each. Its likes and playlists stay."), twiceGone.length, twiceBody)}
+            {voice.length > 0 && section("voice", tn(voice.length, "{n} voice message", "{n} voice messages"),
+              t("From chat apps and recordings. Not music, so they go."), voiceGone.length, voiceBody)}
+            {checkAll.length > 0 && section("check", tn(checkAll.length, "{n} to check yourself", "{n} to check yourself"),
+              t("These may be music, so they stay unless you say Remove."), checkGoneSongs.length, checkBody)}
           </div>
 
           <div style={{ padding: "12px 20px 28px", flexShrink: 0, borderTop: `1px solid ${T.dim}` }}>
-            {view === "home" ? (
-              <>
-                <button
-                  onClick={bin}
-                  disabled={goneIds.length === 0}
-                  style={{ ...sh.saveBtn, opacity: goneIds.length === 0 ? 0.5 : 1 }}
-                >
-                  {goneIds.length ? t("Clean up {n}", { n: goneIds.length }) : t("Nothing chosen")}
-                </button>
-                <div style={{ fontSize: 12, color: T.muted, textAlign: "center", marginTop: 8 }}>
-                  {t("Changed your mind? Undo, or get them back from the bin.")}
-                </div>
-              </>
-            ) : (
-              <button onClick={() => setView("home")} style={{ ...sh.saveBtn }}>{t("Done")}</button>
-            )}
+            <button onClick={bin} disabled={goneIds.length === 0} style={{ ...sh.saveBtn, opacity: goneIds.length === 0 ? 0.5 : 1 }}>
+              {goneIds.length ? t("Clean up {n}", { n: goneIds.length }) : t("Nothing chosen")}
+            </button>
+            <div style={{ fontSize: 12, color: T.muted, textAlign: "center", marginTop: 8 }}>
+              {t("Changed your mind? Undo, or get them back from the bin.")}
+            </div>
           </div>
         </>
       )}

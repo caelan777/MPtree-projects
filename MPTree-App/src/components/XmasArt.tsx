@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { XMAS, HAT_W, HAT_H, hatSrc } from "../xmas";
 import { MARK_PATH } from "./Logo";
 
@@ -10,24 +10,50 @@ import { MARK_PATH } from "./Logo";
 // the start screen can use them without pulling in the rest.
 
 const FALL_STYLE = `
-  @keyframes mpXmasFall { from { transform: translateY(0); } to { transform: translateY(50%); } }
+  @keyframes mpXmasFall { from { transform: translateY(0); } to { transform: translateY(var(--mp-fall, 50%)); } }
   @keyframes mpHatDrop { from { opacity: 0; transform: translateY(-70%) rotate(-40deg); } 45% { opacity: 1; } to { opacity: 1; transform: rotate(-12deg); } }
   @media (prefers-reduced-motion: reduce) { .mp-xmas-fall, .mp-hat-drop { animation: none !important; } }
 `;
 export const XmasFallStyle = () => <style>{FALL_STYLE}</style>;
 
-/** A tile of dots at fixed, scattered spots: one layer of snow. */
-function dots(n: number, r: number, seed: number): string {
-  const rnd = (i: number, k: number) => { const x = Math.sin(i * 12.9898 + k * 78.233 + seed) * 43758.5453; return x - Math.floor(x); };
-  return Array.from({ length: n }, (_, i) =>
-    `radial-gradient(circle at ${(rnd(i, 1) * 100).toFixed(1)}% ${(rnd(i, 2) * 100).toFixed(1)}%, rgba(255,255,255,${(0.55 + rnd(i, 3) * 0.45).toFixed(2)}) ${r}px, transparent ${r + 0.8}px)`).join(",");
+const rnd = (i: number, k: number, seed: number) => { const x = Math.sin(i * 12.9898 + k * 78.233 + seed) * 43758.5453; return x - Math.floor(x); };
+
+/** One layer of snow as a small picture, drawn once: `n` flakes of radius
+ *  `r` on a `tile` square. Grey flakes on a light ground. */
+const tiles = new Map<string, string | null>();
+function snowTile(tile: number, n: number, r: number, seed: number, dark: boolean): string | null {
+  const key = `${tile}|${n}|${r}|${seed}|${dark}`;
+  if (tiles.has(key)) return tiles.get(key)!;
+  let url: string | null = null;
+  try {
+    const k = Math.min(2, window.devicePixelRatio || 1);
+    const c = document.createElement("canvas");
+    c.width = c.height = Math.ceil(tile * k);
+    const g = c.getContext("2d");
+    if (g) {
+      g.scale(k, k);
+      for (let i = 0; i < n; i++) {
+        const x = rnd(i, 1, seed) * tile, y = rnd(i, 2, seed) * tile, a = 0.55 + rnd(i, 3, seed) * 0.45;
+        g.fillStyle = dark ? `rgba(120,120,120,${a.toFixed(2)})` : `rgba(255,255,255,${a.toFixed(2)})`;
+        // Also across the edges, so the tile repeats without a seam.
+        for (const dx of [-tile, 0, tile]) for (const dy of [-tile, 0, tile]) {
+          if (x + dx < -r || x + dx > tile + r || y + dy < -r || y + dy > tile + r) continue;
+          g.beginPath(); g.arc(x + dx, y + dy, r, 0, Math.PI * 2); g.fill();
+        }
+      }
+      url = c.toDataURL("image/png");
+    }
+  } catch { url = null; }
+  tiles.set(key, url);
+  return url;
 }
 
 /**
  * Snow falling over whatever it lies on (position: relative or absolute).
- * Two layers of dots, each a tile twice as tall as the box that slides down
- * by one box and starts again: a transform on a layer the compositor already
- * has, so it costs nothing per frame however much falls.
+ * Two layers, each one small picture of flakes repeated, one tile taller than
+ * the box and sliding down by one tile: a transform on a layer the compositor
+ * already has. Redone 3 Dec for the lag Caelan saw: before, each layer was
+ * twice the box, painted from seventy gradients, with a filter on top.
  */
 export function SnowFall({ amount = 12, size = 2, speed = 9, style, dark = false }: {
   /** Flakes in the near layer; the far one has a little more, smaller. */
@@ -40,17 +66,37 @@ export function SnowFall({ amount = 12, size = 2, speed = 9, style, dark = false
   /** On a white ground white snow is not seen: grey flakes then. */
   dark?: boolean;
 }) {
-  const layer = (n: number, r: number, secs: number, seed: number, opacity: number): CSSProperties => ({
-    position: "absolute", left: 0, right: 0, top: "-100%", height: "200%",
-    backgroundImage: dots(n, r, seed), backgroundSize: "100% 50%", backgroundRepeat: "repeat",
-    animation: `mpXmasFall ${secs}s linear infinite`, opacity, willChange: "transform",
-    filter: dark ? "brightness(0.55) contrast(1.4)" : undefined,
-  });
+  const box = useRef<HTMLDivElement>(null);
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const m = () => { const w = el.offsetWidth, h = el.offsetHeight; if (w && h) setDims(p => p && p.w === w && p.h === h ? p : { w, h }); };
+    m();
+    const ro = new ResizeObserver(m);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const layer = (n: number, r: number, secs: number, seed: number, opacity: number): CSSProperties | null => {
+    if (!dims) return null;
+    const tile = Math.round(Math.min(200, Math.max(dims.w, dims.h)));
+    const per = Math.max(2, Math.round(n * tile * tile / (dims.w * dims.h)));
+    const img = snowTile(tile, per, r, seed, dark);
+    if (!img) return null;
+    return {
+      position: "absolute", left: 0, right: 0, top: -tile, height: `calc(100% + ${tile}px)`,
+      backgroundImage: `url(${img})`, backgroundSize: `${tile}px ${tile}px`, backgroundRepeat: "repeat",
+      ["--mp-fall" as string]: `${tile}px`,
+      animation: `mpXmasFall ${(secs * tile / dims.h).toFixed(2)}s linear infinite`, opacity, willChange: "transform",
+    };
+  };
+  const far = layer(Math.round(amount * 1.4), Math.max(1, size * 0.6), speed * 1.6, 7, 0.7);
+  const near = layer(amount, size, speed, 3, 1);
   return (
-    <div aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", ...style }}>
+    <div ref={box} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", ...style }}>
       <XmasFallStyle />
-      <div className="mp-xmas-fall" style={layer(Math.round(amount * 1.4), Math.max(1, size * 0.6), speed * 1.6, 7, 0.7)} />
-      <div className="mp-xmas-fall" style={layer(amount, size, speed, 3, 1)} />
+      {far && <div className="mp-xmas-fall" style={far} />}
+      {near && <div className="mp-xmas-fall" style={near} />}
     </div>
   );
 }
@@ -93,37 +139,18 @@ export function ChristmasHat({ size = 0.5, drop = false }: { size?: number; drop
   );
 }
 
-/** Snow on the Christmas icon, round the label: x, y and radius in its 108 box. */
-const ICON_SNOW: readonly (readonly [number, number, number])[] = [
-  [54, 20, 1.1], [86, 46, 1.3], [22, 52, 1.2], [64, 88, 1.1], [70, 30, 0.9], [28, 64, 1.0], [80, 64, 0.8], [40, 24, 0.8],
-  [44, 84, 1.3], [32, 34, 0.9], [78, 24, 1.1], [26, 82, 1.2], [84, 84, 1.0], [90, 30, 0.8], [16, 30, 1.0],
-];
-
 /**
- * The Christmas app icon: the middle of the green record, its red label with
- * the mark in gold on the dark green, and snow round it. A limited edition,
- * with Pro (xmas.ts). Branding/build-alt-icons.mjs draws the same for Android:
+ * The Christmas app icon: only the label of the green record, red with the
+ * mark in gold and a thin gold ring (Caelan, 3 Dec). A limited edition, with
+ * Pro (xmas.ts). Branding/build-alt-icons.mjs draws the same for Android:
  * change one, change the other.
  */
 export function XmasIcon({ size, style }: { size: number; style?: CSSProperties }) {
-  const grooves = [];
-  for (let r = 27.5; r <= 60; r += 2.5) grooves.push(<circle key={r} cx="54" cy="54" r={r} fill="none" stroke="rgba(255,255,255,0.045)" strokeWidth="0.5" />);
-  const lights = [];
-  for (let i = 0; i < 30; i++) {
-    const a = i / 30 * Math.PI * 2;
-    lights.push(<circle key={i} cx={(54 + Math.cos(a) * 24).toFixed(2)} cy={(54 + Math.sin(a) * 24).toFixed(2)} r="0.35" fill="#d9b25f" fillOpacity="0.55" />);
-  }
-  const markW = 21, off = (108 - markW) / 2;
+  const markW = 40, off = (108 - markW) / 2;
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 108 108" style={{ display: "block", borderRadius: "26%", ...style }}>
-      <rect width="108" height="108" fill="#0c2219" />
-      {grooves}
-      <circle cx="54" cy="54" r="40" fill="none" stroke="#c0242f" strokeOpacity="0.7" strokeWidth="1" />
-      {ICON_SNOW.map(([x, y, r]) => <circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#ffffff" fillOpacity="0.85" />)}
-      <circle cx="54" cy="54" r="25" fill="#091a13" />
-      {lights}
-      <circle cx="54" cy="54" r="19" fill="#a01d2b" />
-      <circle cx="54" cy="54" r="17.6" fill="none" stroke="#d9b25f" strokeWidth="0.5" />
+      <rect width="108" height="108" fill="#a01d2b" />
+      <circle cx="54" cy="54" r="32" fill="none" stroke="#d9b25f" strokeWidth="0.8" />
       <g transform={`translate(${off} ${off}) scale(${markW / 1000})`}><path d={MARK_PATH} fill="#e8c77d" fillRule="evenodd" /></g>
     </svg>
   );
@@ -143,4 +170,56 @@ export function GiftArt({ size, open = false }: { size: number; open?: boolean }
       </g>
     </svg>
   );
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * The hat on the header card's mark, bigger than the mark's own box and laid
+ * over the card rather than in it, so it sticks out above the card's edge
+ * (Caelan, 3 Dec), which clips what is inside it. A sibling of the card: it
+ * finds the two marks (`[data-hat-full]`, `[data-hat-mini]`) and sits on the
+ * one that shows, crossfading with them as the card folds.
+ */
+export function HeaderHat({ cardRef, collapsed, hidden, animate, size = 1.2 }: {
+  cardRef: RefObject<HTMLElement | null>;
+  collapsed: boolean;
+  /** Picking songs: the card is hidden, and so is the hat. */
+  hidden: boolean;
+  animate: boolean;
+  size?: number;
+}) {
+  const [boxes, setBoxes] = useState<{ full: Box | null; mini: Box | null }>({ full: null, mini: null });
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    const measure = () => {
+      const home = card.offsetParent as HTMLElement | null;
+      if (!home) return;
+      const h = home.getBoundingClientRect();
+      const of = (sel: string): Box | null => {
+        const el = card.querySelector<HTMLElement>(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return r.width ? { x: r.left - h.left, y: r.top - h.top, w: r.width, h: r.height } : null;
+      };
+      const next = { full: of("[data-hat-full]"), mini: of("[data-hat-mini]") };
+      setBoxes(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+    };
+    measure();
+    const full = card.querySelector("[data-card-full]");
+    const ro = new ResizeObserver(measure);
+    if (full) ro.observe(full);
+    window.addEventListener("resize", measure);
+    return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
+  }, [cardRef]);
+  const one = (b: Box | null, on: boolean) => b && (
+    <span aria-hidden="true" style={{
+      position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h, zIndex: 61, pointerEvents: "none",
+      opacity: on && !hidden ? 1 : 0, transition: animate ? "opacity 0.15s ease" : "none",
+    }}>
+      <ChristmasHat size={size} />
+    </span>
+  );
+  return <>{one(boxes.full, !collapsed)}{one(boxes.mini, collapsed)}</>;
 }

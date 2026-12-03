@@ -59,7 +59,7 @@ import {
 import { findSuspects, findTwins } from "./cleanup";
 import { loadXmas, usePresentWaiting, markXmasOpened, claimLimited, XMAS } from "./xmas";
 import { PresentUnwrap, AppSnow } from "./components/Xmas";
-import { ChristmasHat } from "./components/XmasArt";
+import { HeaderHat } from "./components/XmasArt";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
 import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
@@ -979,6 +979,16 @@ export default function App() {
   // What was bought and what was picked live in their own small stores (pro.ts,
   // look.ts); App only reads them and opens the sheets.
   const look = useLook();
+  // Christmas: the hat on the card's mark sticks out above the card (Caelan,
+  // 3 Dec), so the card moves down a little to give it room under the status
+  // bar. The list's insets follow from dims.cardTop, measured again here.
+  const hatRoom = look.env === "xmas" && look.xmas.hat === "logo" && look.flowers !== "mark" ? 18 : 0;
+  useLayoutEffect(() => {
+    const card = headerCardRef.current;
+    if (!card) return;
+    const remeasure = () => setDims(d => ({ ...d, cardTop: Math.max(0, Math.round(card.getBoundingClientRect().top)) }));
+    remeasure();
+  }, [hatRoom]);
   const pro  = usePro();
   const layoutNow: ListLayout = songsLayout;
   // Pro, for the widgets that are part of it (Card and Record, and Clear).
@@ -4285,6 +4295,11 @@ export default function App() {
 
         {/* On a TV, everything from here to the TV screen below is left out. */}
         {!isTv && <>
+        {/* Christmas: the hat on the card's mark, over the card so it can
+            stick out above it (XmasArt.tsx). */}
+        {xmasOn && look.xmas.hat === "logo" && look.flowers !== "mark" && (
+          <HeaderHat cardRef={headerCardRef} collapsed={chromeCollapsed} hidden={selecting} animate={chromeAnimate} />
+        )}
         {/* ═══ FLOATING HEADER CARD ════════════════════════════════════════ */}
         {/* Everything up top lives in one rounded card that floats ABOVE the
             list — the songs scroll underneath it. Its height is measured via
@@ -4299,7 +4314,7 @@ export default function App() {
           data-header-card=""
           ref={headerCardRef}
           style={{
-            position: "absolute", top: "calc(env(safe-area-inset-top, 0px) + 2px)", left: 12, zIndex: 60,
+            position: "absolute", top: `calc(env(safe-area-inset-top, 0px) + ${2 + hatRoom}px)`, left: 12, zIndex: 60,
             ...CARD_SKIN,
             boxSizing: "border-box", overflow: "hidden",
             // Animating requires real numbers on both ends, so the expanded
@@ -4354,8 +4369,7 @@ export default function App() {
               data-tour="logo"
               style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", position: "relative", color: CT.text }}
             >
-              <Logo size={48} color={CT.text} />
-              {xmasOn && look.xmas.hat === "logo" && look.flowers !== "mark" && <ChristmasHat size={0.72} />}
+              <span data-hat-full="" style={{ display: "flex" }}><Logo size={48} color={CT.text} /></span>
               {look.flowers === "mark" && (
                 <span aria-hidden="true" style={{ position: "absolute", right: -7, top: 1, width: 19, height: 19, backgroundImage: logoFlower(), backgroundSize: "contain", pointerEvents: "none" }} />
               )}
@@ -4562,9 +4576,8 @@ export default function App() {
                 color: CT.text,
               }}
             >
-              <span style={{ position: "relative", display: "block" }}>
+              <span data-hat-mini="" style={{ position: "relative", display: "block" }}>
                 <Logo size={30} color={CT.text} />
-                {xmasOn && look.xmas.hat === "logo" && look.flowers !== "mark" && <ChristmasHat size={0.72} />}
               </span>
             </button>
           </div>
@@ -5404,8 +5417,6 @@ export default function App() {
             onBackup={openBackup}
             sleepUntil={sleepUntil}
             sleepEndOfTrack={sleepEndOfTrack}
-            hasCurrentSong={!!currentSong}
-            onSetSleepTimer={setSleepTimer}
             uiSize={uiSize} onSetUiSize={changeUiSize}
             lang={langPref} onSetLang={changeLang}
             updateNotices={__DISTRIBUTION__ === "demo" ? null : updateNotices}
@@ -5696,6 +5707,10 @@ export default function App() {
             onToggleEnabled={setEqEnabled}
             onLevelsChange={setEqBandLevels}
             onCrossfadeChange={setCrossfadeMs}
+            sleepUntil={sleepUntil}
+            sleepEndOfTrack={sleepEndOfTrack}
+            hasCurrentSong={!!currentSong}
+            onSetSleepTimer={setSleepTimer}
             onClose={() => setEqOpen(false)}
             T={TH} />
         )}</PageExit>
