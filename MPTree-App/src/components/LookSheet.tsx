@@ -29,13 +29,6 @@ import { LOCK_RED } from "./lockRed";
 import { StickerEditor, NameDialog } from "./Stickers";
 import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv } from "../stickers";
 import { stickerArt } from "../flowers";
-import {
-  useXmas, decoNow, ownsDeco, ownsRecord, canOpen, afterXmas, presentsOn, owns as ownsXmas, setDeco, setAppSnow, setTestDay, resetXmas,
-  XMAS_RECORDS, RECORD_GIFT, DECO_GIFT, type XmasDeco,
-} from "../xmas";
-import { MiniCard } from "./Xmas";
-import { XMAS_RECORD_NAMES } from "../xmasWear";
-import { KlassiekHat } from "./XmasArt";
 
 // ─── PERSONALISE (Pro) ───────────────────────────────────────────────────────
 // Laid out the way Android's own "Wallpaper & style" is: what MPTree will look
@@ -79,8 +72,6 @@ type LookSheetProps = {
   onNeedPro: () => void;
   onToast: (msg: string) => void;
   onClose: () => void;
-  /** A Christmas present asked for from its page: App opens or unwraps it. */
-  onPresent?: (n: number) => void;
   T: T;
 };
 
@@ -490,10 +481,9 @@ function HomePreview({ icon, width, height }: { icon: AppIcon; width: number; he
 type Point = { x: number; y: number };
 /** The pages under the small screens: the list of choices, a style's own
  *  page, or one kind of choice on its own. */
-type Page = "main" | "aviela" | "lantern" | "background" | "colours" | "card" | "icons" | "records" | "stickers" | "xmas";
+type Page = "main" | "aviela" | "lantern" | "background" | "colours" | "card" | "icons" | "records" | "stickers";
 
-export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClose, onPresent, T }: LookSheetProps) {
-  const xmas = useXmas();
+export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClose, T }: LookSheetProps) {
   const sh = makeSH(T);
   const pro = usePro();
   const look = useLook();
@@ -1007,37 +997,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const TITLES: Record<Page, string> = {
     main: t("Personalise"), aviela: "Aviela", lantern: "Lantern", background: t("Background"),
     colours: t("Colours"), card: t("Header card"), icons: t("Icons"), records: t("Player"), stickers: t("Stickers"),
-    xmas: t("Christmas"),
   };
-
-  // ── Christmas (xmas.ts) ──
-  // Its picks are kept at once, without Apply: they are presents, free to
-  // whoever has them, so there is nothing to try first.
-  const xmasDeco = decoNow(xmas);
-  const xmasLocked = (n: number) => {
-    if (canOpen(n) || afterXmas()) onPresent?.(n);
-    else onToast(t("This is in present {n}. It opens on {date}.", { n, date: n === 2 ? t("11 Dec") : t("25 Dec") }));
-  };
-  const DECO_TILES: [XmasDeco | "custom", string][] = [
-    ["custom", t("Custom")], ["none", t("None")], ["hat", t("Hat")], ["snow", t("Snow")], ["both", t("Hat and snow")],
-  ];
-  const xmasNames = XMAS_RECORD_NAMES();
-  const xmasTile = (
-    <button onClick={() => go("xmas")} style={{
-      display: "flex", alignItems: "center", gap: 14, width: "100%", marginTop: 8, padding: 8, borderRadius: 19,
-      background: isDarkPalette(T) ? T.dim : T.surface, border: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: T.text,
-    }}>
-      <span style={{ position: "relative", width: 64, height: 64, borderRadius: 14, background: "#0f3d2e", flexShrink: 0 }}>
-        <span style={{ position: "absolute", left: 14, top: 14 }}><SpinningDisc size={36} skin="xmas-snow" /></span>
-        <KlassiekHat width={30} style={{ position: "absolute", right: -6, top: -10, transform: "rotate(24deg)" }} />
-      </span>
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>{t("Christmas")}</span>
-        <span style={{ display: "block", fontSize: 13, color: T.textSub, marginTop: 2 }}>{t("Hat, snow and records")}</span>
-      </span>
-      <span style={{ display: "flex", color: T.muted, paddingRight: 6 }}><IC.ChevronR /></span>
-    </button>
-  );
   const keepLabel = needsPro ? (ADS_ON ? t("Keep it, free with an ad") : t("Keep it with Pro")) : t("Apply");
   const note = { fontSize: 13, color: T.muted, lineHeight: 1.5, padding: "12px 20px 0" } as const;
 
@@ -1125,7 +1085,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                   {styleTile("aviela")}
                   {styleTile("lantern")}
                 </div>
-                {xmasTile}
                 <div style={{ ...sh.lbl, margin: "18px 4px 8px" }}>{t("Custom")}</div>
                 {/* All of Custom is one world, lit as one while it is on. */}
                 <div aria-pressed={customOn} style={{
@@ -1196,72 +1155,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     </Tile>
                   ))}
                 </Group>
-              </>
-            ) : page === "xmas" ? (
-              <>
-                {/* Like Aviela's "Flowers in the app": small screens with the
-                    header card in them, Custom first. */}
-                <Group T={T} title={t("On the header card")}>
-                  {DECO_TILES.map(([id, label]) => {
-                    const locked = id === "custom" ? !pro : !ownsDeco(id);
-                    return (
-                      <Tile key={id} T={T} label={label} selected={id !== "custom" && xmasDeco === id} locked={locked}
-                        onClick={() => id === "custom" ? go("stickers") : locked ? xmasLocked(DECO_GIFT[id] === 3 && ownsXmas(3) ? 1 : DECO_GIFT[id]) : setDeco(id)}>
-                        <div style={{ position: "relative", width: 92, height: 64, borderRadius: 13, background: T.bg, border: `1px solid ${T.border}`, boxSizing: "border-box", overflow: "hidden" }}>
-                          {id === "custom" ? (
-                            <span style={{ position: "absolute", inset: 14, borderRadius: 8, border: `1.5px dashed ${T.muted}`, display: "grid", placeItems: "center", color: T.textSub }}>
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                            </span>
-                          ) : (
-                            <MiniCard deco={id} T={cardPalette(card, T)} scale={0.215} style={{ position: "absolute", left: 6, top: 22 }} />
-                          )}
-                        </div>
-                      </Tile>
-                    );
-                  })}
-                </Group>
-                <Group T={T} title={t("Record")}>
-                  {XMAS_RECORDS.map(id => {
-                    const mine = ownsRecord(id);
-                    return (
-                      <Tile key={id} T={T} label={xmasNames[id]} selected={mine && vinyl === id} locked={!mine}
-                        onClick={() => mine ? saveLook({ vinylDark: id, vinylLight: id }) : xmasLocked(RECORD_GIFT[id])}>
-                        <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}>
-                          <SpinningDisc size={60} skin={id} />
-                        </div>
-                      </Tile>
-                    );
-                  })}
-                </Group>
-                <div style={{ margin: "12px 12px 0", border: `1px solid ${T.border}`, borderRadius: 18 }}>
-                  <button onClick={() => ownsXmas(2) ? setAppSnow(!xmas.appSnow) : xmasLocked(2)} aria-pressed={ownsXmas(2) && xmas.appSnow} style={{
-                    display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "14px 16px", background: "transparent", border: "none",
-                    cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: T.text,
-                  }}>
-                    <span style={{ flex: 1 }}>
-                      <span style={{ display: "block", fontSize: 15, fontWeight: 600, color: ownsXmas(2) ? T.text : T.muted }}>{t("Snow in the app")}</span>
-                      <span style={{ display: "block", fontSize: 12, color: T.muted, marginTop: 2 }}>{ownsXmas(2) ? t("Falls softly behind everything") : t("In present {n}", { n: 2 })}</span>
-                    </span>
-                    {ownsXmas(2) ? (
-                      <span style={{ width: 52, height: 32, borderRadius: 16, padding: 3, boxSizing: "border-box", background: xmas.appSnow ? T.accent : T.dim, display: "flex", justifyContent: xmas.appSnow ? "flex-end" : "flex-start", transition: "background 0.2s" }}>
-                        <span style={{ width: 26, height: 26, borderRadius: 13, background: xmas.appSnow ? T.playBtnFg : "#ffffff" }} />
-                      </span>
-                    ) : <Lock T={T} />}
-                  </button>
-                </div>
-                <div style={note}>{presentsOn() ? t("The presents are under the header card in Songs until 27 December. After that Christmas stays here.") : t("Christmas stays here. Snowfall and the hat are for everyone; the rest is limited edition.")}</div>
-                {(__PRO_TEST__ || import.meta.env.DEV) && (
-                  <div style={{ margin: "16px 12px 0", padding: "12px 14px", borderRadius: 16, border: `1px dashed ${T.border}`, fontSize: 13, color: T.textSub }}>
-                    <div style={{ fontWeight: 700, color: T.text, marginBottom: 8 }}>Test build: pretend it is</div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      {([[null, "Today"], [0, "4 Dec"], [1, "11 Dec"], [2, "25 Dec"], [3, "27 Dec"]] as [number | null, string][]).map(([d, label]) => {
-                        const on = (xmas.test?.day ?? null) === d;
-                        return <button key={label} onClick={() => setTestDay(d)} style={{ padding: "6px 12px", borderRadius: 14, border: `1px solid ${on ? T.accent : T.border}`, background: on ? T.accent : "transparent", color: on ? T.playBtnFg : T.text, fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>{label}</button>;
-                      })}
-                      <button onClick={() => { resetXmas(); onToast("Test build: all presents are shut again"); }} style={{ padding: "6px 12px", borderRadius: 14, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>Shut all again</button>
-                    </div>
-                  </div>
-                )}
               </>
             ) : page === "stickers" ? (
               <>
