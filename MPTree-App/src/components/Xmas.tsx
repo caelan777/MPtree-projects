@@ -164,6 +164,8 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
     return () => window.removeEventListener("resize", m);
   }, []);
   const scale = Math.min(win.w / 390, win.h / 844);
+  // Christmas music from the moment the present comes up until it goes.
+  useEffect(() => { sfx.presentUp(); return () => sfx.musicOff(); }, []);
 
   const stage = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
@@ -232,7 +234,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
     if (box.current) box.current.style.transform = `translate(${jx.toFixed(1)}px, ${jy.toFixed(1)}px) rotateZ(${jr.toFixed(1)}deg) rotateX(-20deg) rotateY(${(-34 + p * 10).toFixed(1)}deg) scale(${(1 + p * 0.1).toFixed(3)})`;
     if (lid.current && k === 0) lid.current.style.transform = `translateY(${(-GH / 2 - LH / 2 + 4 - a * 14).toFixed(1)}px) rotateZ(${(jr * 0.6).toFixed(1)}deg)`;
     if (bar.current) bar.current.style.transform = `scaleX(${p.toFixed(3)})`;
-    if (h.down && now - h.buzz > 260 - 180 * p) { h.buzz = now; navigator.vibrate?.(Math.round(6 + 14 * p)); sfx.rattle(p); }
+    if (h.down && now - h.buzz > 260 - 180 * p) { h.buzz = now; navigator.vibrate?.(Math.round(6 + 14 * p)); sfx.shake(p); }
     if (p >= 1) { h.down = false; h.raf = 0; start(); return; }
     if (h.down || p > 0) h.raf = requestAnimationFrame(tick); else { h.raf = 0; h.last = 0; }
   };

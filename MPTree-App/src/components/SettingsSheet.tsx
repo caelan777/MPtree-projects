@@ -483,8 +483,8 @@ export function SettingsSheet({
           <Row T={T}
             onClick={() => setSfxOn(!sfxOn)}
             icon={<SoundIcon />}
-            label={t("Sound effects")}
-            sub={t("Small sounds with the animations.")}
+            label={t("Christmas sounds")}
+            sub={t("Music and sleigh bells with the Christmas present.")}
             right={<Switch on={sfxOn} T={T} />}
           />
         </Section>

@@ -7,7 +7,6 @@ import { lanternRecord, LANTERN_LABEL } from "../lantern";
 import { recordArt, RECORD_LABEL, DARK_RECORDS } from "../flowers";
 import { isXmasRecord, xmasRecordArt, XMAS_LABEL, SNOWY_RECORDS, useXmasVersion } from "../xmas";
 import { SnowFall } from "./XmasArt";
-import { sfx } from "../sfx";
 
 // ─── SPINNING DISC ───────────────────────────────────────────────────────────
 // The record for the expanded player: the real vinyl.webp turning on its
@@ -128,7 +127,6 @@ export const SpinningDisc = memo(function SpinningDisc({
     const i = options.indexOf(skin);
     const next = options[i < 0 ? (dir > 0 ? 0 : options.length - 1) : (i + dir + options.length) % options.length];
     navigator.vibrate?.(10);
-    sfx.tick();
     if (next === "picture") saveLook({ photoDisc: true });
     else saveLook({ vinylDark: next, vinylLight: next, ...(customPhoto ? { photoDisc: false } : {}) });
   };

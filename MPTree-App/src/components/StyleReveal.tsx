@@ -163,11 +163,11 @@ export function StyleReveal({ kind, at, onCovered, onDone }: { kind: Kind; at: P
   const still = prefersStill();
   const cover = still ? 0 : COVER[kind];
   useEffect(() => {
-    if (!still) sfx.sparkle();
+    if (!still && kind === "xmas") sfx.sparkle();
     const a = setTimeout(() => calls.current.onCovered(), cover);
     const c = setTimeout(() => calls.current.onDone(), cover + HOLD + (still ? 300 : LIFT) + 60);
     return () => { clearTimeout(a); clearTimeout(c); };
-  }, [cover, still]);
+  }, [cover, still, kind]);
 
   const w = viewW(), h = window.innerHeight;
   const { x, y } = at;

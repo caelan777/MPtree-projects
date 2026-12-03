@@ -3,7 +3,6 @@ import { CHRISTMAS_SLEEVES, xmasWall, prewarmXmasWall, wallSleeve } from "../xma
 import { getLook, useLook } from "../look";
 import { DiscoverAd } from "./DiscoverAd";
 import { viewW } from "../utils";
-import { sfx } from "../sfx";
 import { createPortal } from "react-dom";
 import { Browser } from "@capacitor/browser";
 import { Preferences } from "@capacitor/preferences";
@@ -1053,7 +1052,6 @@ function useXmasWallReady() {
 }
 
 function Wall({ up }: { up: boolean }) {
-  useEffect(() => { sfx.wall(); }, []);
   // Christmas sleeves, in colour, belong to the Christmas style (Caelan, 3 Dec).
   const { cols, size, rows, xmas, picture, tiles } = useMemo(() => {
     const g = wallGrid();

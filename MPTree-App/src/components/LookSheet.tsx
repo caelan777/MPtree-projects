@@ -30,7 +30,6 @@ import { StickerEditor, NameDialog } from "./Stickers";
 import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv, type StickerSetup } from "../stickers";
 import { stickerArt } from "../flowers";
 import { KlassiekHat, SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
-import { sfx } from "../sfx";
 import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, isChristmas, christmasEndsAt, type XmasRecord } from "../xmas";
 
 // ─── PERSONALISE (Pro) ───────────────────────────────────────────────────────
@@ -651,7 +650,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     void keepBackground();
     setKeptTheme(theme);
     // A new icon brings its own question, which says enough on its own.
-    sfx.chime();
     if (getLook().icon !== appIcon) applyIcon();
     else onToast(t("Applied"));
   };

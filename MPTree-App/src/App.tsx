@@ -42,7 +42,7 @@ import { ProSheet, type ProFrom } from "./components/ProSheet";
 import { ListenCard } from "./components/ListenCard";
 import { useListenCard, loadListen, setListening, closeListenCard } from "./listen";
 import { loadUsage } from "./usage";
-import { sfx, loadSfx } from "./sfx";
+import { loadSfx } from "./sfx";
 import { AdDayPrompt, type AdDayStage } from "./components/AdDayPrompt";
 import { LookSheet, CutTrackSheet, EQSheet, preloadSheets, lookReady, loadLookSheet } from "./lazySheets";
 import { NextUpPanel } from "./components/NextUpPanel";
@@ -824,9 +824,6 @@ export default function App() {
   // Playlist picker opened from the multi-select bar.
   const [multiAddOpen,  setMultiAddOpen]  = useState(false);
   const [page, setPage] = useState<"songs" | "playlists">("songs");
-  // A soft tick when the page changes, however it changed (sfx.ts).
-  const pageSeen = useRef(page);
-  useEffect(() => { if (pageSeen.current !== page) { pageSeen.current = page; sfx.tick(); } }, [page]);
   // Discover: free music to download. A layer over the two pages rather than a
   // third one, and kept mounted after the first open so a download carries on
   // while you are back on Songs. Android only for now.
@@ -2273,10 +2270,9 @@ export default function App() {
     openedByDragRef.current = false;
     setMiniMorph("lift");
     setPlayerExpanded(true);
-    sfx.whoosh(true);
   };
   const miniGrow = () => setMiniMorph(m => (m === "lift" ? "out" : m));
-  const miniBack = () => { sfx.whoosh(false); setMiniMorph(m => (m === "out" || m === "lift" ? "in" : m)); };
+  const miniBack = () => setMiniMorph(m => (m === "out" || m === "lift" ? "in" : m));
   // Pulled down on the big player: the hidden mini player keeps to its top, so
   // it comes back from there. Straight onto the element, no render per move.
   const miniDrag = (dy: number) => { miniCardEl.current?.style.setProperty("--mp-drag", `${dy}px`); };
@@ -5062,7 +5058,7 @@ export default function App() {
               playingFrom={playSource}
               currentSongId={currentSong?.id ?? null}
               isPlaying={isPlaying}
-              onToggleLike={(song) => { hapticImpact("light"); setMeta(prev => { const cur = prev[song.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); if (nowLiked) sfx.pop(); return { ...prev, [song.id]: { ...cur, liked: nowLiked } }; }); }}
+              onToggleLike={(song) => { hapticImpact("light"); setMeta(prev => { const cur = prev[song.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); return { ...prev, [song.id]: { ...cur, liked: nowLiked } }; }); }}
               onPlayNext={handlePlayNext}
               onEditSong={(song) => { setEditFocusPhoto(false); setEditSong(song); }}
               onChangePhoto={(song) => { setEditFocusPhoto(true); setEditSong(song); }}
@@ -5288,7 +5284,7 @@ export default function App() {
                 onToggleLike: () => {
                   hapticImpact("light");
                   const s = onePicked;
-                  setMeta(prev => { const cur = prev[s.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); if (nowLiked) sfx.pop(); return { ...prev, [s.id]: { ...cur, liked: nowLiked } }; });
+                  setMeta(prev => { const cur = prev[s.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); return { ...prev, [s.id]: { ...cur, liked: nowLiked } }; });
                 },
                 onShare: () => { void shareSong(onePicked); },
                 onEditLyrics: () => openLyricsSheet(onePicked),
@@ -5396,7 +5392,7 @@ export default function App() {
               setMeta(prev => {
                 const cur = prev[s.id] || {};
                 const nowLiked = !cur.liked;
-                showToast(nowLiked ? t("Liked") : t("Removed from favorites")); if (nowLiked) sfx.pop();
+                showToast(nowLiked ? t("Liked") : t("Removed from favorites"));
                 return { ...prev, [s.id]: { ...cur, liked: nowLiked } };
               });
             }}
@@ -5666,7 +5662,7 @@ export default function App() {
               onSeek={ms => setCurrentTime(ms)}
               onSeekStart={() => setDragging(true)}
               onSeekEnd={async ms => { setDragging(false); await seekTo(ms); }}
-              onToggleLike={() => { hapticImpact("light"); setMeta(prev => { const cur = prev[currentSong.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); if (nowLiked) sfx.pop(); return { ...prev, [currentSong.id]: { ...cur, liked: nowLiked } }; }); }}
+              onToggleLike={() => { hapticImpact("light"); setMeta(prev => { const cur = prev[currentSong.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); return { ...prev, [currentSong.id]: { ...cur, liked: nowLiked } }; }); }}
               // The player stays open: the question comes over it.
               onRemove={() => setRemoveSong(currentSong)}
               onShare={() => shareSong(currentSong)}
@@ -5688,7 +5684,7 @@ export default function App() {
                   onPlay: () => { void seekTo(0); },
                   onPlayNext: () => handlePlayNext(currentSong),
                   onAddToPlaylist: away(() => { setMenuStartPlaylists(true); setMenuSong(currentSong); }),
-                  onToggleLike: () => { hapticImpact("light"); setMeta(prev => { const cur = prev[currentSong.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); if (nowLiked) sfx.pop(); return { ...prev, [currentSong.id]: { ...cur, liked: nowLiked } }; }); },
+                  onToggleLike: () => { hapticImpact("light"); setMeta(prev => { const cur = prev[currentSong.id] || {}; const nowLiked = !cur.liked; showToast(nowLiked ? t("Liked") : t("Removed from favorites")); return { ...prev, [currentSong.id]: { ...cur, liked: nowLiked } }; }); },
                   onShare: () => shareSong(currentSong),
                   onCut: away(() => openCutSheet(currentSong)),
                   onSetRingtone: () => { void setSongAsRingtone(currentSong); },

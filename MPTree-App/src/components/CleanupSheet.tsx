@@ -4,7 +4,6 @@ import { makeSH, type T } from "../themes";
 import type { Song, SongMeta } from "../types";
 import { t, tn } from "../i18n";
 import { AlbumArt } from "./AlbumArt";
-import { sfx } from "../sfx";
 import type { Suspect, Twins, SameName } from "../cleanup";
 
 // ─── CLEAN UP (Pro) ──────────────────────────────────────────────────────────
@@ -125,7 +124,6 @@ export function CleanupSheet({ suspects, twins, sameName, meta, songCount, onBin
       if (!home) continue;
       for (const s of all) if (!stays.includes(s.id)) folds.push({ copy: s.id, keep: home.uri });
     }
-    sfx.sweep();
     onBin(goneIds, folds);
   };
 

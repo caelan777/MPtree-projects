@@ -80,7 +80,7 @@ export function presentDays(now = new Date()): boolean {
   return !over && now.getMonth() === 11 && now.getDate() <= 25;
 }
 /** The present is there to be opened: up to Christmas, not opened yet, and
- *  MPTree used for 15 minutes in all (usage.ts). */
+ *  MPTree used for 5 minutes in all (usage.ts). */
 export function presentWaiting(): boolean { return !opened && presentDays() && usedEnough(); }
 export function usePresentWaiting(): boolean { useXmasOpened(); useUsedEnough(); useXmasVersion(); return presentWaiting(); }
 

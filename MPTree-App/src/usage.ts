@@ -4,13 +4,13 @@ import { listenedMs } from "./listen";
 
 // ─── HOW LONG SOMEONE HAS USED MPTREE ────────────────────────────────────────
 // Only for the Christmas present (Caelan, 3 Dec): it comes to whoever has had
-// MPTree open for 15 minutes in all, not to someone who just installed it.
+// MPTree open for 5 minutes in all, not to someone who just installed it.
 // Kept on the phone, never sent. Time with the app on screen counts, and so
 // does time listened (listen.ts), so music played with the screen off counts
 // too, and so did all the listening before this was counted.
 
 const KEY = "mptree_used_ms";
-export const PRESENT_AFTER_MS = 15 * 60 * 1000;
+export const PRESENT_AFTER_MS = 5 * 60 * 1000;
 const TICK = 5000;
 
 let used = 0;
@@ -47,7 +47,7 @@ if (typeof window !== "undefined") {
 /** On screen plus listened, whichever is more: the two overlap. */
 const total = () => Math.max(used, listenedMs());
 const enough = () => loaded && total() >= PRESENT_AFTER_MS;
-/** Whether MPTree has been used for 15 minutes in all. */
+/** Whether MPTree has been used for 5 minutes in all. */
 export function usedEnough(): boolean { return enough(); }
 export function useUsedEnough(): boolean {
   return useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f); }, enough, () => false);
