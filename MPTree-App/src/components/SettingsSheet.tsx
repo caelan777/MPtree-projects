@@ -563,10 +563,10 @@ export function SettingsSheet({
           <Row T={T}
             onClick={onOpenCleanup}
             icon={<BroomIcon />}
-            label={t("Clean up non-songs")}
+            label={t("Clean up")}
             sub={cleanupCount > 0
-              ? tn(cleanupCount, "{n} voice note or clip found", "{n} voice notes or clips found")
-              : t("Voice notes, recordings and clips under a minute.")}
+              ? tn(cleanupCount, "{n} duplicate, voice note or clip found", "{n} duplicates, voice notes or clips found")
+              : t("Duplicates, voice notes, recordings and clips under a minute.")}
             tag={!pro && <ProTag T={T} />}
           />
         </Section>

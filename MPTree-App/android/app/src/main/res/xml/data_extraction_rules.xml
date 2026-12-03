@@ -3,8 +3,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <include domain="sharedpref" path="CapacitorStorage.xml" />
+        <include domain="file" path="covers/" />
+        <include domain="file" path="mptree-meta.json" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="CapacitorStorage.xml" />
+        <include domain="file" path="covers/" />
+        <include domain="file" path="mptree-meta.json" />
     </device-transfer>
 </data-extraction-rules>

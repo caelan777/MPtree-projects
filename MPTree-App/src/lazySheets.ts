@@ -9,12 +9,22 @@ import { lazy, Suspense, createElement, type ComponentType, type ComponentProps 
 // is read, a moment later; nothing stands in for it, because a stand-in would
 // itself flash before the sheet slides up.
 
+// Once a sheet's code is read it is drawn straight away. Through lazy() alone
+// the first opening still waited one turn for a promise that had long been
+// kept, so Personalise and Audio Effects came up a beat late and jumped the
+// first time each day (Caelan, 3 Dec).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sheet<C extends ComponentType<any>>(load: () => Promise<C>) {
-  const Lazy = lazy(async () => ({ default: await load() }));
-  return function LazySheet(props: ComponentProps<C>) {
+  let ready: C | null = null;
+  const loadAndKeep = () => load().then(c => { ready = c; return c; });
+  const Lazy = lazy(async () => ({ default: await loadAndKeep() }));
+  const LazySheet = function LazySheet(props: ComponentProps<C>) {
+    if (ready) return createElement(ready as ComponentType<ComponentProps<C>>, props);
     return createElement(Suspense, { fallback: null }, createElement(Lazy as ComponentType<ComponentProps<C>>, props));
   };
+  LazySheet.load = loadAndKeep;
+  LazySheet.warm = () => { loadAndKeep().catch(() => {}); };
+  return LazySheet;
 }
 
 let lookHere = false;
@@ -25,7 +35,7 @@ const loadLook   = () => import("./components/LookSheet").then(m => { lookHere =
  *  Personalise was opened in the first seconds after start-up. */
 export const lookReady = () => lookHere;
 /** Reads Personalise now, for when it is about to be opened. */
-export const loadLookSheet = () => loadLook().then(() => {});
+export const loadLookSheet = () => LookSheet.load().then(() => {});
 const loadCut    = () => import("./components/CutTrackSheet").then(m => m.CutTrackSheet);
 const loadEQ     = () => import("./components/EQSheet").then(m => m.EQSheet);
 const loadCrop   = () => import("./components/CropSheet").then(m => m.CropSheet);
@@ -41,7 +51,7 @@ let preloaded = false;
 export function preloadSheets(): void {
   if (preloaded) return;
   preloaded = true;
-  for (const load of [loadLook, loadCut, loadEQ, loadCrop]) load().catch(() => {});
+  for (const s of [LookSheet, CutTrackSheet, EQSheet, CropSheet]) s.warm();
   // Personalise's first opening waited on decoding every record's picture;
   // decoded now, while nothing happens, it opens at once.
   void Promise.all([import("./look"), import("./components/SpinningDisc")]).then(([l, d]) => {

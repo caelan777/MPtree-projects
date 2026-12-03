@@ -126,9 +126,93 @@ async function _readMetaFile(): Promise<SongMetaStore | null> {
   return null;
 }
 
+// ── Covers in files of their own ─────────────────────────────────────────────
+// The covers made the entry above up to 20 MB, one string, read and written
+// whole at every start and every change: the most likely reason it came back
+// broken (L, 3 Dec). Since 1.7.9 each cover is a file in covers/, named after
+// what is in it, and the entry holds "mpfile:<name>" in its place. In memory
+// nothing changes: loadMeta puts the pictures back in, so the rest of the app,
+// backups and sync still see the picture itself. An entry from before still
+// has its covers in it; the first save moves them out.
+
+const COVER_DIR = "covers";
+const COVER_REF = "mpfile:";
+/** Cover files known to be there, so a save only writes new ones. */
+const _coversHere = new Set<string>();
+
+/** A name for a cover from what is in it (cyrb53): the same picture, the same file. */
+function coverName(data: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < data.length; i++) {
+    const c = data.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}-${data.length}.txt`;
+}
+
+/** The entry as it is stored: every cover that could be put in a file is a
+ *  reference to it. A cover whose file could not be written stays in. */
+async function toStored(meta: SongMetaStore): Promise<SongMetaStore> {
+  const out: SongMetaStore = {};
+  for (const [id, m] of Object.entries(meta)) {
+    const photo = m.customPhoto;
+    if (!photo || photo.startsWith(COVER_REF)) { out[id] = m; continue; }
+    const name = coverName(photo);
+    if (!_coversHere.has(name)) {
+      try {
+        await Filesystem.writeFile({ path: `${COVER_DIR}/${name}`, data: photo, directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
+        _coversHere.add(name);
+      } catch { out[id] = m; continue; }
+    }
+    out[id] = { ...m, customPhoto: COVER_REF + name };
+  }
+  return out;
+}
+
+/** The entry as the app uses it: every reference is the picture again. A
+ *  cover whose file is gone is left off. */
+async function fromStored(stored: SongMetaStore): Promise<SongMetaStore> {
+  const out: SongMetaStore = {};
+  const read = new Map<string, Promise<string | null>>();
+  const readCover = (name: string) => {
+    if (!read.has(name)) read.set(name, Filesystem.readFile({ path: `${COVER_DIR}/${name}`, directory: Directory.Data, encoding: Encoding.UTF8 })
+      .then(r => (typeof r.data === "string" && r.data ? r.data : null)).catch(() => null));
+    return read.get(name)!;
+  };
+  await Promise.all(Object.entries(stored).map(async ([id, m]) => {
+    const photo = m.customPhoto;
+    if (!photo || !photo.startsWith(COVER_REF)) { out[id] = m; return; }
+    const name = photo.slice(COVER_REF.length);
+    const data = await readCover(name);
+    if (data) { _coversHere.add(name); out[id] = { ...m, customPhoto: data }; return; }
+    const rest = { ...m };
+    delete rest.customPhoto;
+    out[id] = rest;
+  }));
+  return out;
+}
+
+/** Cover files no song points at any more are taken away, a while after a
+ *  start that read the entry well. */
+function tidyCovers(stored: SongMetaStore): void {
+  const used = new Set(Object.values(stored).map(m => m.customPhoto).filter((p): p is string => !!p?.startsWith(COVER_REF)).map(p => p.slice(COVER_REF.length)));
+  setTimeout(() => {
+    Filesystem.readdir({ path: COVER_DIR, directory: Directory.Data }).then(async ({ files }) => {
+      for (const f of files) {
+        const name = typeof f === "string" ? f : f.name;
+        if (used.has(name) || _coversHere.has(name)) continue;
+        await Filesystem.deleteFile({ path: `${COVER_DIR}/${name}`, directory: Directory.Data }).catch(() => {});
+      }
+    }).catch(() => {});
+  }, 60_000);
+}
+
 async function _writeMeta(meta: SongMetaStore): Promise<boolean> {
   if (_metaHeld) return false;
-  const text = JSON.stringify(meta);
+  const text = JSON.stringify(await toStored(meta));
   try {
     await Preferences.set({ key: KEY_META, value: text });
   } catch {
@@ -171,7 +255,7 @@ export async function loadMeta(): Promise<SongMetaStore> {
     if (value) {
       try {
         const parsed = JSON.parse(value) as unknown;
-        if (isMetaStore(parsed)) return parsed;
+        if (isMetaStore(parsed)) { tidyCovers(parsed); return fromStored(parsed); }
       } catch { /* not a list: below */ }
       await Preferences.set({ key: KEY_META_BAD, value }).catch(() => {});
     }
@@ -179,14 +263,15 @@ export async function loadMeta(): Promise<SongMetaStore> {
     const copy = await _readMetaFile();
     if (copy) {
       await Preferences.set({ key: KEY_META, value: JSON.stringify(copy) }).catch(() => {});
-      return copy;
+      return fromStored(copy);
     }
     return {};
   }
   // The entry could not be read at all: the file may still give the details,
   // but nothing is written until a start reads the entry itself.
   _metaHeld = true;
-  return (await _readMetaFile()) ?? {};
+  const copy = await _readMetaFile();
+  return copy ? fromStored(copy) : {};
 }
 
 // ─── Removed (bin) ────────────────────────────────────────────────────────────

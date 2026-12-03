@@ -51,11 +51,13 @@ import { loadWidget, sendWidgetPalette, sendWidgetRecord, sendWidgetPro } from "
 import { lanternBackdrop } from "./lanternFigure";
 import { LANTERN_GREEN, lanternAccent } from "./lantern";
 import { CleanupSheet } from "./components/CleanupSheet";
+import { CleanupCard } from "./components/CleanupCard";
 import { AccountSheet } from "./components/AccountSheet";
 import {
   prepareSync, initSync, syncChanged, useSync, beforeDeleteForever, deleteWarnings, restoreDeleted, claimSongs, ROOM_MARGIN, type Host,
 } from "./sync/engine";
-import { findSuspects } from "./cleanup";
+import { findSuspects, findTwins } from "./cleanup";
+import { isChristmas, ChristmasHat } from "./christmas";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
 import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
@@ -985,6 +987,26 @@ export default function App() {
   // Ten hours of music: a thank-you card at the top of the songs, once.
   const listenCard = useListenCard();
   const [listenCardH, setListenCardH] = useState(0);
+  // The Clean up card at the top of the songs (CleanupCard): from a day after
+  // MPTree was first opened, when something is found. Closed, it waits until
+  // more is found than when it was closed.
+  const [cleanupCardState, setCleanupCardState] = useState<{ firstSeen: number; closedAt: number | null } | null>(null);
+  const [cleanupCardH, setCleanupCardH] = useState(0);
+  useEffect(() => {
+    Preferences.get({ key: "mptree_cleanup_card" }).then(r => {
+      const v = r.value ? JSON.parse(r.value) as { firstSeen?: number; closedAt?: number | null } : null;
+      const next = { firstSeen: Number(v?.firstSeen) || Date.now(), closedAt: typeof v?.closedAt === "number" ? v.closedAt : null };
+      if (!v?.firstSeen) Preferences.set({ key: "mptree_cleanup_card", value: JSON.stringify(next) }).catch(() => {});
+      setCleanupCardState(next);
+    }).catch(() => {});
+  }, []);
+  const closeCleanupCard = (found: number) => {
+    setCleanupCardState(prev => {
+      const next = { firstSeen: prev?.firstSeen ?? Date.now(), closedAt: found };
+      Preferences.set({ key: "mptree_cleanup_card", value: JSON.stringify(next) }).catch(() => {});
+      return next;
+    });
+  };
   // A day of Pro for an ad that is up: MPTree asks for another ad, and pro.ts
   // keeps Pro on until it is answered. After the second "Not now", one last
   // word on how to get Pro back.
@@ -1091,6 +1113,11 @@ export default function App() {
 
   // What Clean up would offer. Counted even without Pro, for the Settings row.
   const cleanupSuspects = React.useMemo(() => findSuspects(songs), [songs]);
+  // Songs in the library more than once, and songs that share a name. The
+  // not-songs above are left out of it: they are offered on their own.
+  const cleanupTwins = React.useMemo(
+    () => findTwins(songs, meta, new Set(cleanupSuspects.map(x => x.song.id))),
+    [songs, meta, cleanupSuspects]);
 
   const getMeta    = (s: Song) => meta[s.id] || {};
   const dispName   = (s: Song) => getMeta(s).customName   || s.title;
@@ -3886,6 +3913,8 @@ export default function App() {
   // The header card's own palette: the app's, or a Pro shade picked for the
   // card alone. Everything inside the card and the folded logo button is drawn
   // with CT rather than TH. Paint only, never a dimension. See cardPalette.
+  // The Christmas days: a hat on the header card's mark (christmas.tsx).
+  const christmas = isChristmas();
   const ownCard = cardPalette(theme === "dark" ? look.cardDark : look.cardLight, TH);
   const CT = ownCard === TH ? TH : tinted(ownCard);
   // Aviela's flowers on the card take their colours from the card's ground.
@@ -4037,7 +4066,15 @@ export default function App() {
   const showMusicHint = musicHint && !selectMode;
   // The ten-hour card: not with the music hint, not while picking songs.
   const showListenCard = listenCard && !pro && !showMusicHint && !selectMode;
-  const pullOffset = (refreshing ? 46 : pullDist) + (showMusicHint ? musicHintH : 0) + (showListenCard ? listenCardH : 0);
+  const cleanupTwice = cleanupTwins.twins.reduce((n, g) => n + g.copies.length, 0);
+  const cleanupFound = cleanupTwice + cleanupSuspects.length;
+  // The Clean up card: a day in, something found, not closed since (or more
+  // found than when it was), and never with another card or while searching.
+  const showCleanupCard = !!cleanupCardState && libraryReady && cleanupFound > 0
+    && Date.now() - cleanupCardState.firstSeen > 24 * 60 * 60 * 1000
+    && (cleanupCardState.closedAt === null || cleanupFound > cleanupCardState.closedAt)
+    && !showListenCard && !showMusicHint && !selectMode && !search.trim();
+  const pullOffset = (refreshing ? 46 : pullDist) + (showMusicHint ? musicHintH : 0) + (showListenCard ? listenCardH : 0) + (showCleanupCard ? cleanupCardH : 0);
   // Virtualization assumes a uniform ROW_H. That used to be broken by the
   // long-press menu expanding a row inline, hence an `!activeMenu` guard here;
   // the menu is a sheet now, so every row is the same height at all times.
@@ -4259,6 +4296,7 @@ export default function App() {
               measured height the card animates to. */}
           <div
             ref={headerInnerRef}
+            data-card-full=""
             style={{
               boxSizing: "border-box", width: "calc(var(--mp-col, 100vw) - 26px)", padding: "8px 14px 12px",
               opacity: chromeCollapsed ? 0 : 1,
@@ -4284,6 +4322,7 @@ export default function App() {
               style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", position: "relative", color: CT.text }}
             >
               <Logo size={48} color={CT.text} />
+              {christmas && look.flowers !== "mark" && <ChristmasHat color={CT.text} ground={CT.playerBg} />}
               {look.flowers === "mark" && (
                 <span aria-hidden="true" style={{ position: "absolute", right: -7, top: 1, width: 19, height: 19, backgroundImage: logoFlower(), backgroundSize: "contain", pointerEvents: "none" }} />
               )}
@@ -4466,6 +4505,7 @@ export default function App() {
               space around it: it answers a tap, a hold and a drag, and none of
               those want a thumb-sized target the size of the icon. */}
           <div
+            data-card-mini=""
             style={{
               position: "absolute", inset: 0,
               opacity: chromeCollapsed ? 1 : 0,
@@ -4489,7 +4529,10 @@ export default function App() {
                 color: CT.text,
               }}
             >
-              <Logo size={30} color={CT.text} />
+              <span style={{ position: "relative", display: "block" }}>
+                <Logo size={30} color={CT.text} />
+                {christmas && look.flowers !== "mark" && <ChristmasHat color={CT.text} ground={CT.playerBg} />}
+              </span>
             </button>
           </div>
         </div>
@@ -4700,6 +4743,12 @@ export default function App() {
               {showListenCard && (
                 <ListenCard T={TH} onHeight={setListenCardH} onClose={closeListenCard}
                   onPro={() => { closeListenCard(); setProOpen(true, "listen"); }} />
+              )}
+
+              {showCleanupCard && (
+                <CleanupCard T={TH} twice={cleanupTwice} notSongs={cleanupSuspects.length} onHeight={setCleanupCardH}
+                  onClose={() => closeCleanupCard(cleanupFound)}
+                  onOpen={() => { closeCleanupCard(cleanupFound); (pro ? setCleanupOpen : setProOpen)(true); }} />
               )}
 
               {showMusicHint && !HAS_DISCOVER && <MusicHint onDone={musicHintDone} onHow={() => setMusicHowOpen(true)} onHeight={setMusicHintH} T={TH} />}
@@ -5310,7 +5359,7 @@ export default function App() {
             onOpenLook={openLook}
             onOpenAccount={() => setAccountOpen(true)}
             onOpenCleanup={() => (pro ? setCleanupOpen : setProOpen)(true)}
-            cleanupCount={cleanupSuspects.length}
+            cleanupCount={cleanupFound}
             onViewBin={() => setBinOpen(true)}
             onOpenAudioEffects={openEQSheet}
             onShowTutorial={() => {
@@ -5403,8 +5452,20 @@ export default function App() {
         <PageExit open={cleanupOpen}>{cleanupOpen && (
           <CleanupSheet
             suspects={cleanupSuspects}
+            twins={cleanupTwins.twins}
+            sameName={cleanupTwins.sameName}
             meta={meta}
-            onBin={ids => { setCleanupOpen(false); removeMany(ids); }}
+            onBin={(ids, folds) => {
+              setCleanupOpen(false);
+              // A copy's names, cover, likes and playlists go to the song that
+              // stays first; then the copy goes to the bin like any other.
+              if (folds.length) {
+                const next = foldCopies(folds, { meta: metaRef.current, playlists: playlistsRef.current, songs: [] as Song[], removed: [] as Song[] });
+                metaRef.current = next.meta; setMeta(next.meta); void saveMetaNow(next.meta);
+                playlistsRef.current = next.playlists; setPlaylists(next.playlists); void savePlaylists(next.playlists);
+              }
+              removeMany(ids);
+            }}
             onPlay={(song, list) => { setPlayMode("off"); playContextRef.current = list; setPlaySource(null); playSong(song, list); }}
             onTogglePlay={togglePlay}
             currentSongId={currentSong?.id ?? null}

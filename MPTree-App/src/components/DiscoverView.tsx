@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isChristmas, CHRISTMAS_SLEEVES } from "../christmas";
 import { DiscoverAd } from "./DiscoverAd";
 import { viewW } from "../utils";
 import { createPortal } from "react-dom";
@@ -1035,7 +1036,9 @@ function Wall({ up }: { up: boolean }) {
   const tiles = useMemo(() => {
     const size = viewW() / cols;
     const rows = Math.ceil((window.innerHeight + 80) / size) + 1;
-    return Array.from({ length: rows * cols }, (_, i) => SLEEVES[(i * 7 + (i >> 3)) % SLEEVES.length]);
+    // In the Christmas days the sleeves are Christmas ones (christmas.tsx).
+    const set = isChristmas() ? CHRISTMAS_SLEEVES : SLEEVES;
+    return Array.from({ length: rows * cols }, (_, i) => set[(i * 7 + (i >> 3)) % set.length]);
   }, []);
   return (
     <div aria-hidden="true" style={{

@@ -3,6 +3,7 @@ import type { Theme } from "../types";
 import { DARK, LIGHT, type T } from "../themes";
 import { t } from "../i18n";
 import { Logo } from "./Logo";
+import { isChristmas, ChristmasHat } from "../christmas";
 
 // ─── LoadingScreen ───────────────────────────────────────────────────────────
 // Full-screen overlay shown while App.tsx's initialize() is still loading.
@@ -169,6 +170,8 @@ export function LoadingScreen({
         animation: faded ? `mplFly ${FADE_MS}ms both` : "none",
       }}>
         <Logo size={LOGO} color={TH.text} />
+        {/* Christmas: the hat falls on once Android's own splash is gone. */}
+        {settled && isChristmas() && <ChristmasHat color={TH.text} ground={TH.bg} drop />}
       </div>
 
       {/* Wordmark. Monochrome: the mark carries the identity, not a colour.

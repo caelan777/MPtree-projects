@@ -261,6 +261,47 @@ function AppCopy({ stamp, width, height, scale }: { stamp: string; width: number
   );
 }
 
+/**
+ * The header card alone, for the Header card page (Caelan, 3 Dec: there only
+ * the header belongs in the preview). The same kind of copy as AppCopy, of the
+ * card only, open even when it is folded in the app, as wide as the page.
+ */
+function CardCopy({ stamp, width, onHeight }: { stamp: string; width: number; onHeight: (h: number) => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        const card = document.querySelector<HTMLElement>("[data-header-card]");
+        const full = card?.querySelector<HTMLElement>("[data-card-full]");
+        const into = host.current;
+        if (!card || !full || !into) return;
+        const w = full.offsetWidth + 2;
+        const h = full.offsetHeight + 2;
+        const copy = card.cloneNode(true) as HTMLElement;
+        copy.removeAttribute("data-header-card");
+        Object.assign(copy.style, { position: "relative", top: "0", left: "0", width: `${w}px`, height: `${h}px`, borderRadius: "22px", opacity: "1", transition: "none" });
+        for (const n of Array.from(copy.children) as HTMLElement[]) {
+          n.style.transition = "none";
+          n.style.opacity = n.hasAttribute("data-card-mini") ? "0" : "1";
+        }
+        into.replaceChildren(copy);
+        setFit({ w, h });
+      });
+    });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }, [stamp, width]);
+  const scale = fit ? Math.min(1, width / fit.w) : 1;
+  const shownH = fit ? Math.round(fit.h * scale) : 0;
+  useEffect(() => { if (shownH) onHeight(shownH); }, [shownH, onHeight]);
+  return (
+    <div style={{ position: "relative", width, height: shownH, overflow: "visible" }}>
+      <div ref={host} style={{ position: "absolute", top: 0, left: 0, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }} />
+    </div>
+  );
+}
+
 /** A whole look in one tile: the app's colour, the header card on it, and
  *  its record in the corner. */
 function Swatch({ app, card, vinyl, flowers = "none", tone = "white", height = 76 }: { app: T; card: T; vinyl: VinylSkin; flowers?: Flowers; tone?: Tone; height?: number }) {
@@ -495,14 +536,19 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   // Two screens, the songs and the player; the Stickers page only needs the
   // songs, and so does Background, where that one screen is larger (Caelan,
   // 21 Nov: the player told nothing there, and there was room to spare).
-  const withPlayer = !!player && page !== "stickers" && page !== "background";
-  const panes = withPlayer ? 2 : 1;
+  // The Header card page shows the card alone, and the Player page the player
+  // alone, larger (Caelan, 3 Dec).
+  const cardOnly = page === "card";
+  const playerOnly = page === "records" && !!player;
+  const withPlayer = !!player && page !== "stickers" && page !== "background" && !cardOnly;
+  const panes = withPlayer && !playerOnly ? 2 : 1;
   const room = win.w - 32 - (panes - 1) * 12;
-  const big = Math.min(page === "background" ? 0.56 : 0.42, room / panes / win.w);
+  const big = Math.min(page === "background" || playerOnly ? 0.56 : 0.42, room / panes / win.w);
   const small = Math.min(big, 0.2);
   const PAD = 16;
-  const bigH = Math.round(win.h * big) + PAD;
-  const range = Math.round(win.h * (big - small));
+  const [cardH, setCardH] = useState(0);
+  const bigH = cardOnly ? cardH + PAD + 12 : Math.round(win.h * big) + PAD;
+  const range = cardOnly ? 0 : Math.round(win.h * (big - small));
   const [scrolled, setScrolled] = useState(0);
   const frame = useRef(0);
   const body = useRef<HTMLDivElement>(null);
@@ -1004,10 +1050,14 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 <div style={{ ...pane, width: win.w - 32 }}>
                   <HomePreview icon={look.icon} width={win.w - 32} height={Math.round(win.h * scale)} />
                 </div>
+              ) : cardOnly ? (
+                <CardCopy stamp={stamp} width={win.w - 32} onHeight={setCardH} />
               ) : <>
-                <div style={pane}>
-                  <AppCopy stamp={stamp} width={win.w} height={win.h} scale={scale} />
-                </div>
+                {!playerOnly && (
+                  <div style={pane}>
+                    <AppCopy stamp={stamp} width={win.w} height={win.h} scale={scale} />
+                  </div>
+                )}
                 {withPlayer && (
                   <div style={pane}>
                     <div style={{ position: "absolute", top: 0, left: 0, width: win.w, height: win.h, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}>
