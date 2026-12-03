@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Preferences } from "@capacitor/preferences";
 import { cleanSetups, setupById, type StickerSetup } from "./stickers";
-import { XMAS_RECORDS, isXmasRecord, xmasOpened, limitedOpen, type XmasRecord } from "./xmas";
+import { XMAS_RECORDS, isXmasRecord, xmasOpened, limitedOpen, limitedKept, type XmasRecord } from "./xmas";
 
 // ─── LOOK ────────────────────────────────────────────────────────────────────
 // The Pro personalisation: which shade of dark and of light, what colour the
@@ -152,7 +152,8 @@ export const ownsXmas = (): boolean => xmasOpened() || look.env === "xmas";
  *  present is open (free, Caelan 3 Dec, not part of the limited edition). */
 export const isFreeIcon = (i: AppIcon): boolean => i === FREE.icon || (i === "xmas" && ownsXmas());
 
-export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white" || (v === "xmas-red" && ownsXmas());
+export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white" || (v === "xmas-red" && ownsXmas())
+  || (v === "xmas-green" && limitedKept());
 
 const KEY = "mptree_look";
 const COVER_KEY = "mptree_cover_disc";
@@ -301,7 +302,7 @@ function cleanCustom(v: unknown, fallback: CustomLook): CustomLook {
  *  ones once the present is open: the red one free, the green one with Pro. */
 export function swipeRecords(pro: boolean): VinylSkin[] {
   // The green one is the limited edition: Pro, in the Christmas days or kept from them.
-  const xmas: VinylSkin[] = ownsXmas() ? (pro && limitedOpen() ? [...XMAS_RECORDS] : ["xmas-red"]) : [];
+  const xmas: VinylSkin[] = ownsXmas() ? ((pro && limitedOpen()) || limitedKept() ? [...XMAS_RECORDS] : ["xmas-red"]) : [];
   if (!pro) return ["classic", "white", ...xmas];
   return ["classic", "white", "smoke", "marble", ...FLOWER_RECORDS, ...(lanternLockDays() > 0 ? [] : LANTERN_RECORDS), ...xmas];
 }
@@ -363,7 +364,7 @@ export function isFreeLook(l: Look): boolean {
     && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && l.flowers === "none" && isFreeIcon(l.icon)
     && l.playerStyle === "record" && l.timeline === "line" && (l.stickers === null || onlyHats(l))
     // Snow in the app is a Pro part of Christmas.
-    && !(l.env === "xmas" && l.xmas.snow);
+    && !(l.env === "xmas" && l.xmas.snow && !limitedKept());
 }
 
 // ─── Lantern's question ──────────────────────────────────────────────────────
@@ -414,15 +415,17 @@ export function resetLook(): void {
   preview = null;
   // The white record is free, so it is not taken off either.
   const kept = (v: VinylSkin): VinylSkin => (isFreeVinyl(v) ? v : DEFAULT_LOOK.vinylDark);
+  const keptXmas = (v: VinylSkin): VinylSkin => (isXmasRecord(v) && isFreeVinyl(v) ? v : "xmas-red");
   // Saved sticker setups stay, only taken off.
   saveLook({ ...DEFAULT_LOOK, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight), photoDisc: look.photoDisc,
     stickerSetups: look.stickerSetups,
     custom: { ...DEFAULT_CUSTOM, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight) },
-    // Christmas is free as a style: it stays on, red, without snow.
+    // Christmas is free as a style: it stays on, red, without snow, unless
+    // the limited edition was kept (xmas.ts).
     ...(look.env === "xmas" ? {
-      env: "xmas" as const, vinylDark: "xmas-red" as const, vinylLight: "xmas-red" as const,
+      env: "xmas" as const, vinylDark: keptXmas(look.vinylDark), vinylLight: keptXmas(look.vinylLight),
       icon: look.icon === "xmas" ? "xmas" as const : FREE.icon,
-      xmas: { ...look.xmas, record: "xmas-red" as const, snow: false },
+      xmas: { ...look.xmas, record: limitedKept() ? look.xmas.record : "xmas-red" as const, snow: limitedKept() && look.xmas.snow },
       stickers: look.xmas.hat === "custom" ? look.xmas.stickers : null,
     } : {}) });
 }

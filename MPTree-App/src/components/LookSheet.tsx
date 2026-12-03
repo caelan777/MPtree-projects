@@ -30,7 +30,7 @@ import { StickerEditor, NameDialog } from "./Stickers";
 import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv, type StickerSetup } from "../stickers";
 import { stickerArt } from "../flowers";
 import { KlassiekHat, SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
-import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, isChristmas, christmasEndsAt, type XmasRecord } from "../xmas";
+import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, isChristmas, christmasEndsAt, limitedKept, type XmasRecord } from "../xmas";
 
 // ─── PERSONALISE (Pro) ───────────────────────────────────────────────────────
 // Laid out the way Android's own "Wallpaper & style" is: what MPTree will look
@@ -1260,7 +1260,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
               <>
                 {/* Under the preview (Caelan, 3 Dec): the locks are the limited
                     edition, and how to keep them. Nothing to say with Pro. */}
-                {!pro && limited && (
+                {!pro && limited && !limitedKept() && (
                   <div style={{ margin: "4px 16px 2px", padding: "12px 14px", borderRadius: 14, border: `1px solid ${LOCK_RED}`, display: "flex", gap: 10, alignItems: "flex-start" }}>
                     <Lock T={T} />
                     <span style={{ fontSize: 13.5, lineHeight: 1.45, color: T.text }}>
@@ -1313,7 +1313,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     <Tile T={T} label={t("Off")} selected={xmasOn && !look.xmas.snow} onClick={() => wearXmas({ ...look.xmas, snow: false })}>
                       <Screen p={xmasApp} />
                     </Tile>
-                    <Tile T={T} label={t("On")} selected={xmasOn && look.xmas.snow} locked={!pro} onClick={() => wearXmas({ ...look.xmas, snow: true })}>
+                    <Tile T={T} label={t("On")} selected={xmasOn && look.xmas.snow} locked={!pro && !limitedKept()} onClick={() => wearXmas({ ...look.xmas, snow: true })}>
                       <div style={{ position: "relative", borderRadius: 12, overflow: "hidden" }}>
                         <Screen p={xmasApp} />
                         <SnowFall amount={7} size={1.4} speed={6} dark={!dark} />

@@ -101,8 +101,9 @@ export function wrapXmasAgain(): void {
 
 // ─── The limited edition ─────────────────────────────────────────────────────
 // The green record and the snow (Caelan, 3 Dec; the icon is free): they come
-// with Pro, and only in the Christmas days. Whoever has Pro in those days
-// keeps them after; nobody gets them new once the days are over. Kept on this
+// with Pro, and only in the Christmas days. Whoever has Pro in those days,
+// even one day of it for an ad, keeps them for good, without Pro; nobody gets
+// them new once the days are over. Kept on this
 // device, like the present.
 
 /** Pro in the Christmas days: the limited edition is theirs to keep. */
@@ -112,6 +113,10 @@ export function claimLimited(): void {
   Preferences.set({ key: LIMITED_KEY, value: "1" }).catch(() => {});
   emit();
 }
+/** The limited edition is theirs for good: Pro, bought or a day for an ad,
+ *  in the Christmas days (Caelan, 3 Dec). The green record and the snow are
+ *  then free on this phone, Pro or not, also after Christmas. */
+export function limitedKept(): boolean { return claimed; }
 /** The limited edition can be had: in the Christmas days, or kept from them. */
 export function limitedOpen(): boolean { return claimed || isChristmas(); }
 export function useLimitedOpen(): boolean { useXmasVersion(); return limitedOpen(); }

@@ -6,7 +6,7 @@ import { SpinningDisc } from "./SpinningDisc";
 import { SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
 import { LOCK_RED } from "./lockRed";
 import { XMAS, setArrival, askXmasReveal } from "../xmas";
-import { presentOpenSound } from "../sfx";
+import { preparePresentSounds, presentPaperSound, presentChimesSound } from "../sfx";
 
 // ─── THE CHRISTMAS PRESENT, ON SCREEN ────────────────────────────────────────
 // What xmas.ts keeps, as the app shows it: the present as a popup over the
@@ -164,6 +164,8 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
     return () => window.removeEventListener("resize", m);
   }, []);
   const scale = Math.min(win.w / 390, win.h / 844);
+  // Its two sounds, ready before they are needed (sfx.ts).
+  useEffect(() => { preparePresentSounds(); }, []);
 
   const stage = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
@@ -206,10 +208,10 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
   const start = () => {
     if (k !== 0) return;
     navigator.vibrate?.(12);
-    presentOpenSound();
+    presentPaperSound();
     onOpened();
     setK(1);
-    later(620, () => setK(2));
+    later(620, () => { setK(2); presentChimesSound(); });
     later(620 + 1350, () => setK(3));
   };
 
