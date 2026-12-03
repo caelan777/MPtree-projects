@@ -1224,4 +1224,8 @@ export const RU: Record<string, string> = {
   "Sleep timer is on": "Таймер сна включён",
   "Equalizer, crossfade and sleep timer": "Эквалайзер, переход и таймер сна",
   "Copy {n}": "Копия {n}",
+  "{d}d {h}h {m}m {s}s": "{d} д {h} ч {m} мин {s} с",
+  "Ends in {time}": "Закончится через {time}",
+  "Sound effects": "Звуковые эффекты",
+  "Small sounds with the animations.": "Тихие звуки к анимациям.",
 };

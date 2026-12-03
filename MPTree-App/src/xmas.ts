@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { Preferences } from "@capacitor/preferences";
+import { usedEnough, useUsedEnough } from "./usage";
 
 // ─── CHRISTMAS ───────────────────────────────────────────────────────────────
 // Christmas 2026, the simple way (Caelan, 3 Dec, after test build 151 had three
 // presents): one present at the top of the songs in the Christmas days, and
 // everything comes out of it. The red record, the green record, the hat on the
-// mark, snow in the app and an app icon of its own. The red record and the hat
-// are free; the green record, the snow and the icon carry a red lock until
+// mark, snow in the app and an app icon of its own. The red record, the hat and
+// the icon are free; the green record and the snow carry a red lock until
 // there is Pro, and are a limited edition: they can be had in the Christmas
 // days only (see "The limited edition" below).
 //
@@ -27,6 +28,11 @@ let over = false;
 /** The Christmas days: 1 up to and including 26 December. */
 export function isChristmas(now = new Date()): boolean {
   return !over && now.getMonth() === 11 && now.getDate() <= 26;
+}
+
+/** When the Christmas days end: the start of 27 December, on this phone's clock. */
+export function christmasEndsAt(now = new Date()): number {
+  return new Date(now.getFullYear(), 11, 27).getTime();
 }
 
 export const XMAS_RECORDS = ["xmas-red", "xmas-green"] as const;
@@ -69,9 +75,14 @@ export async function loadXmas(): Promise<void> {
 /** The present was opened on this phone: Christmas is theirs. */
 export function xmasOpened(): boolean { return opened; }
 export function useXmasOpened(): boolean { return useSyncExternalStore(subscribe, () => opened, () => opened); }
-/** The present is there to be opened: the Christmas days, not opened yet. */
-export function presentWaiting(): boolean { return !opened && isChristmas(); }
-export function usePresentWaiting(): boolean { useXmasOpened(); return presentWaiting(); }
+/** The present comes up to Christmas Day, not after (Caelan, 3 Dec). */
+export function presentDays(now = new Date()): boolean {
+  return !over && now.getMonth() === 11 && now.getDate() <= 25;
+}
+/** The present is there to be opened: up to Christmas, not opened yet, and
+ *  MPTree used for 15 minutes in all (usage.ts). */
+export function presentWaiting(): boolean { return !opened && presentDays() && usedEnough(); }
+export function usePresentWaiting(): boolean { useXmasOpened(); useUsedEnough(); useXmasVersion(); return presentWaiting(); }
 
 export function markXmasOpened(): void {
   opened = true;
@@ -89,7 +100,7 @@ export function wrapXmasAgain(): void {
 }
 
 // ─── The limited edition ─────────────────────────────────────────────────────
-// The green record, the snow and the Christmas icon (Caelan, 3 Dec): they come
+// The green record and the snow (Caelan, 3 Dec; the icon is free): they come
 // with Pro, and only in the Christmas days. Whoever has Pro in those days
 // keeps them after; nobody gets them new once the days are over. Kept on this
 // device, like the present.
@@ -209,10 +220,39 @@ const ART: Record<XmasRecord, () => string> = {
     + "<circle cx='180' cy='180' r='44' fill='none' stroke='#d9b25f' stroke-width='.9'/>"),
 };
 const artCache = new Map<XmasRecord, string>();
+// The same picture as a bitmap (Caelan, 3 Dec: the player glitched while it
+// grew with a Christmas record on). An SVG of a few hundred shapes is drawn
+// again at every size the growing player passes through; a bitmap is only
+// scaled. Made once, in the background; the SVG shows until it is there.
+const bitmaps = new Map<XmasRecord, string | Promise<void>>();
+function bake(r: XmasRecord, svg: string): void {
+  if (bitmaps.has(r) || typeof document === "undefined") return;
+  bitmaps.set(r, (async () => {
+    try {
+      const im = new Image();
+      im.src = svg;
+      await im.decode();
+      const c = document.createElement("canvas");
+      c.width = c.height = 720;
+      const g = c.getContext("2d");
+      if (!g) throw new Error("no canvas");
+      g.drawImage(im, 0, 0, 720, 720);
+      const blob = await new Promise<Blob | null>(res => c.toBlob(res, "image/png"));
+      if (!blob) throw new Error("no blob");
+      const url = URL.createObjectURL(blob);
+      const ready = new Image(); ready.src = url; await ready.decode().catch(() => {});
+      bitmaps.set(r, url);
+      emit();
+    } catch { /* the SVG stays */ }
+  })());
+}
 /** A Christmas record's picture, drawn once. */
 export function xmasRecordArt(r: XmasRecord): string {
+  const b = bitmaps.get(r);
+  if (typeof b === "string") return b;
   let a = artCache.get(r);
   if (!a) { a = ART[r](); artCache.set(r, a); }
+  bake(r, a);
   return a;
 }
 /** The label in the middle: the colour of the record's own. */

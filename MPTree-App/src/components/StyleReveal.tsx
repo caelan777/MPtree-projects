@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { viewW } from "../utils";
 import { LANTERN_GREEN } from "../lantern";
+import { sfx } from "../sfx";
 
 // ─── STYLE REVEAL ────────────────────────────────────────────────────────────
 // Putting on one of the two styles with a name opens its page out of the
@@ -162,6 +163,7 @@ export function StyleReveal({ kind, at, onCovered, onDone }: { kind: Kind; at: P
   const still = prefersStill();
   const cover = still ? 0 : COVER[kind];
   useEffect(() => {
+    if (!still) sfx.sparkle();
     const a = setTimeout(() => calls.current.onCovered(), cover);
     const c = setTimeout(() => calls.current.onDone(), cover + HOLD + (still ? 300 : LIFT) + 60);
     return () => { clearTimeout(a); clearTimeout(c); };

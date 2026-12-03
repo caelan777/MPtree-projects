@@ -44,6 +44,11 @@ function flush(restart: boolean) {
   if (before < SHOW_AT && store.ms >= SHOW_AT) emit();
 }
 
+/** How long has been listened in all, the stretch going on now included. */
+export function listenedMs(): number {
+  return store.ms + (since === null ? 0 : Math.min(Math.max(0, Date.now() - since), MAX_STRETCH));
+}
+
 /** Called whenever playing starts or stops. */
 export function setListening(playing: boolean): void {
   if (playing) { if (since === null) since = Date.now(); }

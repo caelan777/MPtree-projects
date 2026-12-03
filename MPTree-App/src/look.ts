@@ -148,6 +148,10 @@ export const ownsXmas = (): boolean => xmasOpened() || look.env === "xmas";
 /** The records anyone may have: the black one, the white one that goes with
  *  the White style, which is free as a whole, and the red Christmas one once
  *  the present is open. The green Christmas one is Pro. */
+/** The icons anyone may have: the plain one, and Christmas's own once the
+ *  present is open (free, Caelan 3 Dec, not part of the limited edition). */
+export const isFreeIcon = (i: AppIcon): boolean => i === FREE.icon || (i === "xmas" && ownsXmas());
+
 export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white" || (v === "xmas-red" && ownsXmas());
 
 const KEY = "mptree_look";
@@ -356,7 +360,7 @@ function onlyHats(l: Look): boolean {
 /** Whether a look is made of free things only, so it can be kept without Pro. */
 export function isFreeLook(l: Look): boolean {
   return l.dark === FREE.dark && l.light === FREE.light && l.cardDark === FREE.card && l.cardLight === FREE.card
-    && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && l.flowers === "none" && l.icon === FREE.icon
+    && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && l.flowers === "none" && isFreeIcon(l.icon)
     && l.playerStyle === "record" && l.timeline === "line" && (l.stickers === null || onlyHats(l))
     // Snow in the app is a Pro part of Christmas.
     && !(l.env === "xmas" && l.xmas.snow);
@@ -417,6 +421,7 @@ export function resetLook(): void {
     // Christmas is free as a style: it stays on, red, without snow.
     ...(look.env === "xmas" ? {
       env: "xmas" as const, vinylDark: "xmas-red" as const, vinylLight: "xmas-red" as const,
+      icon: look.icon === "xmas" ? "xmas" as const : FREE.icon,
       xmas: { ...look.xmas, record: "xmas-red" as const, snow: false },
       stickers: look.xmas.hat === "custom" ? look.xmas.stickers : null,
     } : {}) });

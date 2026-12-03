@@ -1234,4 +1234,8 @@ export const ES: Record<string, string> = {
   "Sleep timer is on": "El temporizador está activo",
   "Equalizer, crossfade and sleep timer": "Ecualizador, fundido y temporizador",
   "Copy {n}": "Copia {n}",
+  "{d}d {h}h {m}m {s}s": "{d} d {h} h {m} min {s} s",
+  "Ends in {time}": "Termina en {time}",
+  "Sound effects": "Efectos de sonido",
+  "Small sounds with the animations.": "Pequeños sonidos con las animaciones.",
 };

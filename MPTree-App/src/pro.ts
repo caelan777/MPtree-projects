@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Preferences } from "@capacitor/preferences";
 import { Ads, Billing, System } from "./plugins";
-import { resetLook } from "./look";
+import { resetLook, getLook } from "./look";
 import { dropBackground } from "./background";
 import { t } from "./i18n";
 import { count } from "./counter";
@@ -157,7 +157,7 @@ export const subscribePro = subscribe;
 function dropProLook() {
   resetLook();
   dropBackground();
-  System.setAppIcon({ icon: "classic" }).catch(() => {});
+  System.setAppIcon({ icon: getLook().icon }).catch(() => {});
 }
 
 /** This device had Pro of its own and it went: refunded on Play, or locked

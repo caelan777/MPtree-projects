@@ -6,6 +6,7 @@ import { SpinningDisc } from "./SpinningDisc";
 import { SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
 import { LOCK_RED } from "./lockRed";
 import { XMAS, setArrival, askXmasReveal } from "../xmas";
+import { sfx } from "../sfx";
 
 // ─── THE CHRISTMAS PRESENT, ON SCREEN ────────────────────────────────────────
 // What xmas.ts keeps, as the app shows it: the present as a popup over the
@@ -205,6 +206,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
   const start = () => {
     if (k !== 0) return;
     navigator.vibrate?.(12);
+    sfx.unwrap();
     onOpened();
     setK(1);
     later(620, () => setK(2));
@@ -230,7 +232,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
     if (box.current) box.current.style.transform = `translate(${jx.toFixed(1)}px, ${jy.toFixed(1)}px) rotateZ(${jr.toFixed(1)}deg) rotateX(-20deg) rotateY(${(-34 + p * 10).toFixed(1)}deg) scale(${(1 + p * 0.1).toFixed(3)})`;
     if (lid.current && k === 0) lid.current.style.transform = `translateY(${(-GH / 2 - LH / 2 + 4 - a * 14).toFixed(1)}px) rotateZ(${(jr * 0.6).toFixed(1)}deg)`;
     if (bar.current) bar.current.style.transform = `scaleX(${p.toFixed(3)})`;
-    if (h.down && now - h.buzz > 260 - 180 * p) { h.buzz = now; navigator.vibrate?.(Math.round(6 + 14 * p)); }
+    if (h.down && now - h.buzz > 260 - 180 * p) { h.buzz = now; navigator.vibrate?.(Math.round(6 + 14 * p)); sfx.rattle(p); }
     if (p >= 1) { h.down = false; h.raf = 0; start(); return; }
     if (h.down || p > 0) h.raf = requestAnimationFrame(tick); else { h.raf = 0; h.last = 0; }
   };
@@ -246,6 +248,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
   const intoSettings = () => {
     if (k !== 3) return;
     setK(4);
+    sfx.sparkle();
     onSettings();
     later(520, () => {
       const row = document.querySelector<HTMLElement>('[data-xmas-to="personalise"]');
@@ -264,6 +267,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
       Promise.all(flights.map(f => f?.finished)).then(() => {
         bump(row, 1.04);
         navigator.vibrate?.(8);
+        sfx.pop();
         later(260, () => intoPersonalise(to));
       }).catch(() => {});
     });
@@ -296,6 +300,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
           setArrival("landed");
           bump(tile, 1.08);
           navigator.vibrate?.(14);
+          sfx.chime();
           later(380, () => finish(centre(tile)));
         }).catch(() => {});
       });

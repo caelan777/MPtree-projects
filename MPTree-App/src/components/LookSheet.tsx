@@ -18,7 +18,7 @@ import {
 } from "../background";
 import { lanternBackdrop } from "../lanternFigure";
 import {
-  useLook, getLook, previewLook, keepPreview, endPreview, hasLookChanges, isFreeLook, setLookBack, isFreeVinyl, loadLanternLock, lanternLockDays, lockLantern, unlockLantern,
+  useLook, getLook, previewLook, keepPreview, endPreview, hasLookChanges, isFreeLook, setLookBack, isFreeVinyl, isFreeIcon, loadLanternLock, lanternLockDays, lockLantern, unlockLantern,
   lanternAsked, markLanternAsked, FREE, FLOWER_RECORDS, FLOWER_KINDS, AVIELA_CARDS, LANTERN_RECORDS, LANTERN_CARDS, LANTERN_COLOURS,
   saveLook, isFlowerRecord, isLanternRecord, TIMELINES, customOf, ownsXmas, type PlayerStyle, type TimelineKind,
   type Look, type CardShade, type VinylSkin, type DarkShade, type LightShade, type FlowerRecord, type Flowers, type AvielaFlowers, type LanternRecord, type AppColour, type AppIcon,
@@ -30,7 +30,8 @@ import { StickerEditor, NameDialog } from "./Stickers";
 import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv, type StickerSetup } from "../stickers";
 import { stickerArt } from "../flowers";
 import { KlassiekHat, SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
-import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, type XmasRecord } from "../xmas";
+import { sfx } from "../sfx";
+import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, isChristmas, christmasEndsAt, type XmasRecord } from "../xmas";
 
 // ─── PERSONALISE (Pro) ───────────────────────────────────────────────────────
 // Laid out the way Android's own "Wallpaper & style" is: what MPTree will look
@@ -497,6 +498,21 @@ function HomePreview({ icon, width, height }: { icon: AppIcon; width: number; he
 }
 
 type Point = { x: number; y: number };
+/** How long the limited edition can still be had (Caelan, 3 Dec), to the
+ *  second. */
+function XmasCountdown() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
+  const left = Math.max(0, Math.floor((christmasEndsAt() - now) / 1000));
+  const d = Math.floor(left / 86400), h = Math.floor(left / 3600) % 24, m = Math.floor(left / 60) % 60, s = left % 60;
+  const time = t("{d}d {h}h {m}m {s}s", { d, h, m, s: String(s).padStart(2, "0") });
+  return (
+    <span style={{ display: "block", marginTop: 6, fontWeight: 800, color: LOCK_RED, fontVariantNumeric: "tabular-nums" }}>
+      {t("Ends in {time}", { time })}
+    </span>
+  );
+}
+
 /** The pages under the small screens: the list of choices, a style's own
  *  page, or one kind of choice on its own. */
 type Page = "main" | "aviela" | "lantern" | "xmas" | "background" | "colours" | "card" | "icons" | "records" | "stickers";
@@ -635,6 +651,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     void keepBackground();
     setKeptTheme(theme);
     // A new icon brings its own question, which says enough on its own.
+    sfx.chime();
     if (getLook().icon !== appIcon) applyIcon();
     else onToast(t("Applied"));
   };
@@ -695,8 +712,8 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     { id: "classic", label: t("Classic") }, { id: "light", label: t("Light") },
     { id: "vinyl", label: t("Record") }, { id: "stamp", label: t("Stamp") },
     { id: "aviela", label: "Aviela" }, { id: "lantern", label: "Lantern" },
-    // Christmas's own, out of the present: while the limited edition can be had.
-    ...((ownsXmas() && limited) || look.icon === "xmas" ? [{ id: "xmas" as AppIcon, label: t("Christmas") }] : []),
+    // Christmas's own, out of the present, free (Caelan, 3 Dec).
+    ...(ownsXmas() || look.icon === "xmas" ? [{ id: "xmas" as AppIcon, label: t("Christmas") }] : []),
   ];
   const RECORD_NAMES: Record<FlowerRecord, string> = {
     daisy: t("Daisy ring"), bloom: t("One bloom"), blossom: t("Blossom"), lines: t("Line drawing"), wreath: t("Wreath"),
@@ -824,11 +841,9 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   });
   const xmasApp = dark ? SHADE_PREVIEW.dark("classic") : SHADE_PREVIEW.light("classic");
   const enterXmas = (fresh: boolean) => {
-    // Put on fresh it brings its own icon, as Aviela and Lantern do, where
-    // that can be had (Pro, the limited edition); Aviela's and Lantern's own
-    // icons stay with them.
-    const icon: Partial<Look> = !fresh ? {}
-      : look.icon === "aviela" || look.icon === "lantern" ? { icon: "classic" } : {};
+    // Put on fresh it brings its own icon, as Aviela and Lantern do (Caelan,
+    // 3 Dec): free, and switched to on Apply.
+    const icon: Partial<Look> = fresh ? { icon: "xmas" } : {};
     wearXmas(look.xmas, icon);
     go("xmas");
   };
@@ -1252,6 +1267,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     <Lock T={T} />
                     <span style={{ fontSize: 13.5, lineHeight: 1.45, color: T.text }}>
                       {ADS_ON ? t("The locked items here are a limited edition. Watch an ad or get Pro to keep them.") : t("The locked items here are a limited edition. Get Pro to keep them.")}
+                      {isChristmas() && <XmasCountdown />}
                     </span>
                   </div>
                 )}
@@ -1426,7 +1442,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
               <>
                 <Grid>
                   {ICONS.map(i => (
-                    <Tile key={i.id} T={T} label={i.label} selected={look.icon === i.id} locked={!pro && i.id !== FREE.icon}
+                    <Tile key={i.id} T={T} label={i.label} selected={look.icon === i.id} locked={!pro && !isFreeIcon(i.id)}
                       onClick={() => pick({ icon: i.id })}>
                       <div style={{ width: 64, height: 64, display: "grid", placeItems: "center" }}><IconArt icon={i.id} size={58} /></div>
                     </Tile>
