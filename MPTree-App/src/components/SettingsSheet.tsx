@@ -5,7 +5,6 @@ import { TAB_MS, TAB_MOTION, makeSH, pageGround, type T } from "../themes";
 import { IC } from "./Icons";
 import { Logo } from "./Logo";
 import { Switch } from "./Switch";
-import { useSfxOn, setSfxOn } from "../sfx";
 import { FaqSheet } from "./FaqSheet";
 import { LicencesSheet } from "./LicencesSheet";
 import { LanguageSheet } from "./LanguageSheet";
@@ -33,7 +32,6 @@ const GlobeIcon    = () => <Svg><circle cx="12" cy="12" r="10"/><line x1="2" y1=
 const BellIcon     = () => <Svg><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></Svg>;
 const TextIcon     = () => <Svg><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></Svg>;
 const LayersIcon   = () => <Svg><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></Svg>;
-const SoundIcon    = () => <Svg><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></Svg>;
 const PlayIcon     = () => <Svg><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></Svg>;
 const HelpIcon     = () => <Svg><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></Svg>;
 const MailIcon     = () => <Svg><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></Svg>;
@@ -169,7 +167,6 @@ export function SettingsSheet({
   onFeedback, onRate, onPrivacy,
   onClose, backRef, T,
 }: SettingsSheetProps) {
-  const sfxOn = useSfxOn();
   const sh = makeSH(T);
   const adDay = useAdDay();
   const price = useProPrice();
@@ -479,13 +476,6 @@ export function SettingsSheet({
             label={t("Play alongside other apps")}
             sub={t("Keep playing when another app, like a video, makes sound.")}
             right={<Switch on={mixOthers} T={T} />}
-          />
-          <Row T={T}
-            onClick={() => setSfxOn(!sfxOn)}
-            icon={<SoundIcon />}
-            label={t("Christmas sounds")}
-            sub={t("Music and sleigh bells with the Christmas present.")}
-            right={<Switch on={sfxOn} T={T} />}
           />
         </Section>
 

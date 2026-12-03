@@ -1236,6 +1236,4 @@ export const NL: Record<string, string> = {
   "Copy {n}": "Kopie {n}",
   "{d}d {h}h {m}m {s}s": "{d}d {h}u {m}m {s}s",
   "Ends in {time}": "Eindigt over {time}",
-  "Christmas sounds": "Kerstgeluiden",
-  "Music and sleigh bells with the Christmas present.": "Muziek en arrensleebelletjes bij het kerstcadeau.",
 };

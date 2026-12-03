@@ -1236,6 +1236,4 @@ export const ES: Record<string, string> = {
   "Copy {n}": "Copia {n}",
   "{d}d {h}h {m}m {s}s": "{d} d {h} h {m} min {s} s",
   "Ends in {time}": "Termina en {time}",
-  "Christmas sounds": "Sonidos navideños",
-  "Music and sleigh bells with the Christmas present.": "Música y cascabeles con el regalo de Navidad.",
 };

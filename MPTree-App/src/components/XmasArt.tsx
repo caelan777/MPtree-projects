@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { sfx } from "../sfx";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { XMAS, HAT_W, HAT_H, hatSrc } from "../xmas";
 import { MARK_PATH } from "./Logo";
 
@@ -126,12 +125,6 @@ export function ChristmasHat({ size = 0.5, drop = false }: { size?: number; drop
   // The brim's middle is at 30 by 40.5 in the hat's own box.
   const left = BRIM.x - size * 30 / HAT_W;
   const top = BRIM.y - size * 40.5 / HAT_W;
-  // The hat lands on the mark with a small pop.
-  useEffect(() => {
-    if (!drop) return;
-    const id = window.setTimeout(() => sfx.pop(), 420);
-    return () => window.clearTimeout(id);
-  }, [drop]);
   return (
     <>
       {drop && <style>{FALL_STYLE}</style>}

@@ -1226,6 +1226,4 @@ export const RU: Record<string, string> = {
   "Copy {n}": "Копия {n}",
   "{d}d {h}h {m}m {s}s": "{d} д {h} ч {m} мин {s} с",
   "Ends in {time}": "Закончится через {time}",
-  "Christmas sounds": "Рождественские звуки",
-  "Music and sleigh bells with the Christmas present.": "Музыка и бубенцы с рождественским подарком.",
 };

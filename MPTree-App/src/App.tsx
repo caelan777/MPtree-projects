@@ -42,7 +42,6 @@ import { ProSheet, type ProFrom } from "./components/ProSheet";
 import { ListenCard } from "./components/ListenCard";
 import { useListenCard, loadListen, setListening, closeListenCard } from "./listen";
 import { loadUsage } from "./usage";
-import { loadSfx } from "./sfx";
 import { AdDayPrompt, type AdDayStage } from "./components/AdDayPrompt";
 import { LookSheet, CutTrackSheet, EQSheet, preloadSheets, lookReady, loadLookSheet } from "./lazySheets";
 import { NextUpPanel } from "./components/NextUpPanel";
@@ -1089,7 +1088,7 @@ export default function App() {
       if (l.env === "xmas" && l.icon === "classic") { saveLook({ icon: "xmas" }); System.setAppIcon({ icon: "xmas", restart: false }).catch(() => {}); }
     } catch { /* next time */ }
   };
-  useEffect(() => { void loadLook().then(xmasIconOnce); loadBackground(); loadPro(); void loadListen().then(loadUsage); loadXmas(); void loadSfx(); }, []);
+  useEffect(() => { void loadLook().then(xmasIconOnce); loadBackground(); loadPro(); void loadListen().then(loadUsage); loadXmas(); }, []);
   // Pro in the Christmas days: the limited edition of Christmas (the green
   // record, the snow, the icon) is theirs to keep (xmas.ts).
   useEffect(() => { if (pro) claimLimited(); }, [pro]);
