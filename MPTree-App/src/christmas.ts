@@ -1,33 +1,12 @@
 // ─── CHRISTMAS ───────────────────────────────────────────────────────────────
 // From 1 December up to and including 26 December (Caelan, 3 Dec): a
-// Christmas hat on the mark, at the start and on the header card, and a
 // Christmas wall on the way to Discover (DiscoverView's Wall). Black and white
-// like the rest of the app: the hat is drawn in the mark's own colour, with
-// the rim and the pompom in the ground's.
+// like the rest of the app. The hat that sat on the mark here is gone: the
+// hat goes on the header card's corner only, as a present (xmas.ts).
 
 /** Whether today is in the Christmas days. */
 export function isChristmas(now = new Date()): boolean {
   return now.getMonth() === 11 && now.getDate() <= 26;
-}
-
-/**
- * The hat, laid over a Logo of the same box: the parent is position:relative
- * and as large as the mark. It sits on the mark's left peak, tipped over.
- * `drop` lets it fall on with a little bounce, for the start.
- */
-export function ChristmasHat({ color, ground, drop = false }: { color: string; ground: string; drop?: boolean }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 120 100" style={{
-      position: "absolute", left: "-15%", top: "-25%", width: "52%", overflow: "visible", pointerEvents: "none",
-      transform: "rotate(-16deg)", transformOrigin: "50% 80%",
-      animation: drop ? "mpHatDrop 0.7s cubic-bezier(0.3, 1.4, 0.5, 1) both" : undefined,
-    }}>
-      {drop && <style>{"@keyframes mpHatDrop { from { opacity: 0; transform: translateY(-60%) rotate(-30deg); } 40% { opacity: 1; } to { opacity: 1; transform: rotate(-16deg); } } @media (prefers-reduced-motion: reduce) { svg { animation: none !important; } }"}</style>}
-      <path d="M16 74C22 36 56 8 96 16C108 19 112 32 106 44C98 40 91 46 88 74Z" fill={color} />
-      <circle cx="105" cy="50" r="11" fill={ground} stroke={color} strokeWidth="6" />
-      <rect x="6" y="68" width="92" height="22" rx="11" fill={ground} stroke={color} strokeWidth="6" />
-    </svg>
-  );
 }
 
 /** Christmas sleeves for the wall on the way to Discover, in the same black

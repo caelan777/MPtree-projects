@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { XMAS_RECORDS, isXmasRecord, ownsRecord, type XmasRecord } from "./xmas";
 import { Preferences } from "@capacitor/preferences";
 import { cleanSetups, setupById, type StickerSetup } from "./stickers";
 
@@ -20,7 +21,7 @@ export const isFlowerRecord = (v: string): v is FlowerRecord => (FLOWER_RECORDS 
 export const LANTERN_RECORDS = ["lantern", "lantern-rings", "lantern-core", "lantern-dash", "lantern-solid", "lantern-burst"] as const;
 export type LanternRecord = typeof LANTERN_RECORDS[number];
 export const isLanternRecord = (v: string): v is LanternRecord => (LANTERN_RECORDS as readonly string[]).includes(v);
-export type VinylSkin  = "classic" | "white" | "smoke" | "marble" | LanternRecord | FlowerRecord;
+export type VinylSkin  = "classic" | "white" | "smoke" | "marble" | LanternRecord | FlowerRecord | XmasRecord;
 /** How the app itself wears flowers: not at all, or one of Aviela's ways. */
 export const FLOWER_KINDS = ["sprig", "garland", "mark", "bloom", "vine", "corners", "confetti", "lines", "daisies", "meadow"] as const;
 export type AvielaFlowers = typeof FLOWER_KINDS[number];
@@ -134,7 +135,7 @@ export const FREE = { vinyl: "classic", dark: "classic", light: "classic", card:
 
 /** The records anyone may have: the black one, and the white one that goes
  *  with the White style, which is free as a whole. */
-export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white";
+export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white" || (isXmasRecord(v) && ownsRecord(v));
 
 const KEY = "mptree_look";
 const COVER_KEY = "mptree_cover_disc";
@@ -182,7 +183,7 @@ export async function loadLook(): Promise<Look> {
       // Picture disc used to be one of the records; it is the tap now.
       if ((stored.vinyl as string) === "picture") look = { ...look, photoDisc: true };
       for (const k of ["vinylDark", "vinylLight"] as const) {
-        if (!(["classic", "white", "smoke", "marble"] as string[]).includes(look[k]) && !isFlowerRecord(look[k]) && !isLanternRecord(look[k])) look = { ...look, [k]: "classic" };
+        if (!(["classic", "white", "smoke", "marble"] as string[]).includes(look[k]) && !isFlowerRecord(look[k]) && !isLanternRecord(look[k]) && !isXmasRecord(look[k])) look = { ...look, [k]: "classic" };
       }
       // Test build 38 had light on the card for Lantern; that is gone.
       if (look.flowers !== "none" && !isAvielaFlowers(look.flowers)) look = { ...look, flowers: "none" };
@@ -250,7 +251,7 @@ export async function loadLook(): Promise<Look> {
 }
 
 const VINYL_IDS = ["classic", "white", "smoke", "marble"];
-const isVinyl = (v: unknown): v is VinylSkin => typeof v === "string" && (VINYL_IDS.includes(v) || isFlowerRecord(v) || isLanternRecord(v));
+const isVinyl = (v: unknown): v is VinylSkin => typeof v === "string" && (VINYL_IDS.includes(v) || isFlowerRecord(v) || isLanternRecord(v) || isXmasRecord(v));
 const isCard = (v: unknown): v is CardShade => typeof v === "string" && /^(default|dark:(classic|graphite|lantern)|light:(classic|paper|stone|pink|sage|lantern))$/.test(v);
 /** Custom's picks read back from storage; what is missing or broken comes
  *  from `fallback`. */
@@ -274,8 +275,10 @@ function cleanCustom(v: unknown, fallback: CustomLook): CustomLook {
 /** The records a swipe on the player's record goes through: the two free
  *  ones, and with Pro every record, Lantern's too unless it is shut. */
 export function swipeRecords(pro: boolean): VinylSkin[] {
-  if (!pro) return ["classic", "white"];
-  return ["classic", "white", "smoke", "marble", ...FLOWER_RECORDS, ...(lanternLockDays() > 0 ? [] : LANTERN_RECORDS)];
+  // The Christmas records someone has are theirs, Pro or not (xmas.ts).
+  const xmas = XMAS_RECORDS.filter(ownsRecord);
+  if (!pro) return ["classic", "white", ...xmas];
+  return ["classic", "white", "smoke", "marble", ...FLOWER_RECORDS, ...(lanternLockDays() > 0 ? [] : LANTERN_RECORDS), ...xmas];
 }
 
 export function saveLook(patch: Partial<Look>): Look {

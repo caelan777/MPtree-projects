@@ -25,6 +25,7 @@ export const MAX_SETUPS = 24;
  *  screen's width. */
 export const START_WIDTH: Record<StickerKind, number> = {
   sprig: 0.36, bunch: 0.24, bloom: 0.3, flower: 0.1, daisy: 0.1, garland: 0.28, vine: 0.3, lines: 0.36, meadow: 0.2,
+  hat: 0.18, snowcap: 0.5, flakes: 0.2,
 };
 
 /** The setup with this id. (Test build 127 had ready-made ones too, with ids

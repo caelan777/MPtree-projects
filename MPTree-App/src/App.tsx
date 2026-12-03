@@ -57,7 +57,10 @@ import {
   prepareSync, initSync, syncChanged, useSync, beforeDeleteForever, deleteWarnings, restoreDeleted, claimSongs, ROOM_MARGIN, type Host,
 } from "./sync/engine";
 import { findSuspects, findTwins } from "./cleanup";
-import { isChristmas, ChristmasHat } from "./christmas";
+import { loadXmas, useXmas, decoNow, appSnowOn, presentsOn, afterXmas } from "./xmas";
+import { PresentsRow, PresentLock, PresentUnwrap, AppSnow } from "./components/Xmas";
+import { wearPresent } from "./xmasWear";
+import { CardHat, SnowCap, SnowFall } from "./components/XmasArt";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
 import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
@@ -1062,7 +1065,7 @@ export default function App() {
   };
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const sync = useSync();
-  useEffect(() => { loadLook(); loadBackground(); loadPro(); loadListen(); }, []);
+  useEffect(() => { loadLook(); loadBackground(); loadPro(); loadListen(); loadXmas(); }, []);
 
   // Keep the WebView below the Android status bar. CSS env(safe-area-inset-top)
   // is unreliable on Capacitor Android (often reports 0), so we explicitly turn
@@ -3913,8 +3916,20 @@ export default function App() {
   // The header card's own palette: the app's, or a Pro shade picked for the
   // card alone. Everything inside the card and the folded logo button is drawn
   // with CT rather than TH. Paint only, never a dimension. See cardPalette.
-  // The Christmas days: a hat on the header card's mark (christmas.tsx).
-  const christmas = isChristmas();
+  // The Christmas presents (xmas.ts): what is on the header card, snow in
+  // the app, the row under the card, and the present being opened.
+  const xmas = useXmas();
+  const xmasDeco = decoNow(xmas);
+  const [unwrapping, setUnwrapping] = useState<number | null>(null);
+  const [presentLock, setPresentLock] = useState<2 | 3 | null>(null);
+  const [presentsH, setPresentsH] = useState(0);
+  const showPresents = presentsOn(xmas) && libraryReady;
+  // Present 1 just opens. 2 and 3 open at once with Pro until Christmas is
+  // over, else the sheet asks for an ad; after Christmas they take both.
+  const tapPresent = (n: number) => {
+    if (n === 1 || (pro && !afterXmas())) setUnwrapping(n);
+    else setPresentLock(n as 2 | 3);
+  };
   const ownCard = cardPalette(theme === "dark" ? look.cardDark : look.cardLight, TH);
   const CT = ownCard === TH ? TH : tinted(ownCard);
   // Aviela's flowers on the card take their colours from the card's ground.
@@ -4074,7 +4089,7 @@ export default function App() {
     && Date.now() - cleanupCardState.firstSeen > 24 * 60 * 60 * 1000
     && (cleanupCardState.closedAt === null || cleanupFound > cleanupCardState.closedAt)
     && !showListenCard && !showMusicHint && !selectMode && !search.trim();
-  const pullOffset = (refreshing ? 46 : pullDist) + (showMusicHint ? musicHintH : 0) + (showListenCard ? listenCardH : 0) + (showCleanupCard ? cleanupCardH : 0);
+  const pullOffset = (refreshing ? 46 : pullDist) + (showMusicHint ? musicHintH : 0) + (showListenCard ? listenCardH : 0) + (showCleanupCard ? cleanupCardH : 0) + (showPresents ? presentsH : 0);
   // Virtualization assumes a uniform ROW_H. That used to be broken by the
   // long-press menu expanding a row inline, hence an `!activeMenu` guard here;
   // the menu is a sheet now, so every row is the same height at all times.
@@ -4250,6 +4265,9 @@ export default function App() {
           <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", ...ground }} />
         </>}
 
+        {/* Christmas present 2: snow over the app, behind everything in it. */}
+        {appSnowOn(xmas) && <AppSnow />}
+
         {/* On a TV, everything from here to the TV screen below is left out. */}
         {!isTv && <>
         {/* ═══ FLOATING HEADER CARD ════════════════════════════════════════ */}
@@ -4287,6 +4305,10 @@ export default function App() {
           {[cardFlowers(look.flowers, flowerTone), cornerFlowers(look.flowers, flowerTone)].map((layer, i) => layer && (
             <div key={i} aria-hidden="true" style={{ ...layer, opacity: chromeCollapsed ? 0 : 1, transition: chromeAnimate ? "opacity 0.15s ease" : "none" }} />
           ))}
+          {/* Christmas: snow falling in the card (present 3). */}
+          {(xmasDeco === "snow" || xmasDeco === "both") && (
+            <SnowFall amount={9} size={1.6} speed={7} style={{ opacity: chromeCollapsed ? 0 : 1, transition: chromeAnimate ? "opacity 0.15s ease" : "none" }} />
+          )}
           {stickerSet && (
             <StickerLayer items={stickerSet.items} place="card" tone={flowerTone}
               style={{ opacity: chromeCollapsed ? 0 : 1, transition: chromeAnimate ? "opacity 0.15s ease" : "none" }} />
@@ -4322,7 +4344,6 @@ export default function App() {
               style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", position: "relative", color: CT.text }}
             >
               <Logo size={48} color={CT.text} />
-              {christmas && look.flowers !== "mark" && <ChristmasHat color={CT.text} ground={CT.playerBg} />}
               {look.flowers === "mark" && (
                 <span aria-hidden="true" style={{ position: "absolute", right: -7, top: 1, width: 19, height: 19, backgroundImage: logoFlower(), backgroundSize: "contain", pointerEvents: "none" }} />
               )}
@@ -4531,11 +4552,29 @@ export default function App() {
             >
               <span style={{ position: "relative", display: "block" }}>
                 <Logo size={30} color={CT.text} />
-                {christmas && look.flowers !== "mark" && <ChristmasHat color={CT.text} ground={CT.playerBg} />}
               </span>
             </button>
           </div>
         </div>
+
+        {/* Christmas on the header card (xmas.ts): a cap of snow along its top
+            and the red hat on its top right corner, sticking out. Laid next to
+            the card, not in it, because the card cuts off what crosses its
+            edge. Only on the open card. */}
+        {xmasDeco !== "none" && (() => {
+          const on = !chromeCollapsed && !selecting;
+          const fade: React.CSSProperties = { opacity: on ? 1 : 0, transition: chromeAnimate ? "opacity 0.15s ease" : "none", pointerEvents: "none", zIndex: 61 };
+          return <>
+            {(xmasDeco === "snow" || xmasDeco === "both") && (
+              <SnowCap style={{ ...fade, position: "absolute", left: 12, top: "calc(env(safe-area-inset-top, 0px) - 5px)", width: "calc(100% - 24px)", height: 22 }} />
+            )}
+            {(xmasDeco === "hat" || xmasDeco === "both") && (
+              <span aria-hidden="true" style={{ ...fade, position: "absolute", right: 0, top: "calc(env(safe-area-inset-top, 0px) - 22px)", width: 62, height: 50 }}>
+                <CardHat width={56} style={{ left: 0, top: 0 }} />
+              </span>
+            )}
+          </>;
+        })()}
 
         {/* ── Collapse hint ────────────────────────────────────────────────
             The first few times the chrome folds itself away, say so. Without
@@ -4744,6 +4783,8 @@ export default function App() {
                 <ListenCard T={TH} onHeight={setListenCardH} onClose={closeListenCard}
                   onPro={() => { closeListenCard(); setProOpen(true, "listen"); }} />
               )}
+
+              {showPresents && <PresentsRow T={TH} onTap={tapPresent} onHeight={setPresentsH} />}
 
               {showCleanupCard && (
                 <CleanupCard T={TH} twice={cleanupTwice} notSongs={cleanupSuspects.length} onHeight={setCleanupCardH}
@@ -5394,6 +5435,7 @@ export default function App() {
           <div key="look" aria-hidden={!lookOpen || undefined} style={lookOpen ? undefined : { position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}>
           <LookSheet
             theme={theme} onSetTheme={setTheme}
+            onPresent={tapPresent}
             // The real player, for the small screen next to the copy of the
             // list. Its buttons do nothing there; it is only looked at.
             player={lookSong ? (
@@ -5481,6 +5523,14 @@ export default function App() {
             backRef={accountBackRef}
             T={TH} />
         )}</PageExit>
+        {presentLock !== null && (
+          <PresentLock n={presentLock} T={TH} onClose={() => setPresentLock(null)} onToast={showToast}
+            onNeedPro={() => { setPresentLock(null); setProOpen(true); }}
+            onOpen={n => { setPresentLock(null); setUnwrapping(n); }} />
+        )}
+        {unwrapping !== null && (
+          <PresentUnwrap n={unwrapping} T={TH} onDone={() => { const n = unwrapping; setUnwrapping(null); showToast(wearPresent(n)); }} />
+        )}
         <PageExit open={proOpen}>{proOpen && (
           <ProSheet
             onClose={() => setProOpen(false)}

@@ -302,6 +302,36 @@ export async function watchAdForPro(): Promise<AdResult> {
   return free ? "pro-free" : "pro";
 }
 
+/** One ad for a Christmas present (xmas.ts): watched to the end it opens
+ *  the present, and gives no day of Pro. Where Google has no ad to give the
+ *  present opens anyway, as the day does. */
+export async function watchAdForPresent(): Promise<"ok" | Exclude<AdResult, "pro" | "pro-free">> {
+  if (!ADS_ON) return __PRO_TEST__ || import.meta.env.DEV ? "ok" : "failed";
+  count("ad-start");
+  try {
+    const r = await Ads.showRewarded({ adUnitId: AD_UNIT });
+    if (!r.rewarded) {
+      const why = r.reason;
+      if (why === "offline" || why === "closed" || why === "consent") return why;
+    }
+  } catch (e) {
+    if ((e as { code?: string })?.code === "BUSY") return "failed";
+  }
+  count("ad-done");
+  return "ok";
+}
+
+/** Christmas present 3: Pro for `days` days, from now, as a day for an ad
+ *  that lasts longer. Nothing happens for whoever has Pro of their own. */
+export function giftProDays(days: number): boolean {
+  if (owned || fromAccount) return false;
+  const now = Date.now();
+  const until = Math.max(now + days * DAY, adDay.state === "live" ? adDay.until : 0);
+  storeDay({ from: now, until });
+  runDay(now, until);
+  return true;
+}
+
 /** What to say when the day is on: with the ad, or without one. */
 export function adOkText(r: "pro" | "pro-free"): string {
   return r === "pro" ? t("Pro is on for 24 hours") : t("There was no ad to show, so Pro is on for 24 hours anyway.");

@@ -366,8 +366,11 @@ export const settingsHalo = (kind: Flowers): number | null => (kind === "bloom" 
 // so it can sit anywhere and be turned, unlike the card's own, which grow in
 // from an edge and are cut off by it.
 
-/** The stickers there are. All of them Aviela's, for now. */
-export const STICKER_KINDS = ["sprig", "bunch", "bloom", "flower", "daisy", "garland", "vine", "lines", "meadow"] as const;
+/** The stickers there are: Aviela's, and the three from the Christmas
+ *  presents (xmas.ts), which only show in the tray once they are someone's. */
+export const STICKER_KINDS = ["sprig", "bunch", "bloom", "flower", "daisy", "garland", "vine", "lines", "meadow", "hat", "snowcap", "flakes"] as const;
+/** The Christmas ones, and the present each comes in. */
+export const XMAS_STICKERS: Partial<Record<StickerKind, 1 | 3>> = { hat: 1, snowcap: 3, flakes: 3 };
 export type StickerKind = typeof STICKER_KINDS[number];
 
 function drawSticker(kind: StickerKind, p: Paint): [number, number, string] {
@@ -400,6 +403,10 @@ function drawSticker(kind: StickerKind, p: Paint): [number, number, string] {
       + flower(66, 38, 19, { n: 6, fill: "none", heart: "none", line: p.line, turn: 10 })
       + flower(98, 62, 13, { n: 5, fill: "none", heart: "none", line: p.line })
       + flower(118, 24, 10, { n: 5, fill: "none", heart: "none", line: p.line, turn: 20 })];
+    // The Christmas ones keep their own colours on any ground.
+    case "hat": return [60, 48, "<path d='M16 38 C 18 24, 26 12, 38 10 C 46 9, 51 14, 50 21 C 46 18, 41 19, 39 23 C 37 27, 38 33, 40 38 Z' fill='#c8202d'/><path d='M38 10 C 46 9, 51 14, 50 21 C 46 18, 41 19, 39 23 C 37 27, 38 33, 40 38 L 33 38 C 32 28, 33 17, 38 10 Z' fill='#a3141f'/><circle cx='50' cy='22' r='5.5' fill='#ffffff' stroke='#d6d6d6' stroke-width='.9'/><rect x='12' y='35' width='36' height='11' rx='5.5' fill='#ffffff' stroke='#d6d6d6' stroke-width='.9'/>"];
+    case "snowcap": return [120, 30, "<path d='M4 20C4 9 12 5 22 7C38 3 52 9 64 5C80 1 92 8 104 6C112 5 116 12 116 20C116 23 112 23 110 21C106 28 98 28 94 22C84 25 74 24 64 22C58 30 50 29 46 22C36 25 24 23 16 23C12 27 6 26 4 20Z' fill='#f6f1e7' stroke='#c9ced3' stroke-width='.8'/>"];
+    case "flakes": return [80, 60, "<g stroke-linecap='round' fill='none'><g stroke='#8fa0ad' stroke-width='4.2'><path d='M22 8v28M9.9 15l24.2 14M9.9 29l24.2-14'/><path d='M60 26v20M51.3 31l17.4 10M51.3 41l17.4-10'/><path d='M58 4v10M53.7 6.5l8.6 5M53.7 11.5l8.6-5'/></g><g stroke='#f6f1e7' stroke-width='2.6'><path d='M22 8v28M9.9 15l24.2 14M9.9 29l24.2-14'/><path d='M60 26v20M51.3 31l17.4 10M51.3 41l17.4-10'/><path d='M58 4v10M53.7 6.5l8.6 5M53.7 11.5l8.6-5'/></g></g>"];
     case "meadow": {
       const grow: [number, number, number, number][] = [[12, 32, 10, 0], [32, 12, 12, 1], [52, 38, 9, 2]];
       return [64, 84, grow.map(([x, top, r, k]) =>

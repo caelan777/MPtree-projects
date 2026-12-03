@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { T } from "../themes";
 import { t } from "../i18n";
-import { stickerArt, STICKER_KINDS, type StickerKind, type Tone } from "../flowers";
+import { stickerArt, STICKER_KINDS, XMAS_STICKERS, type StickerKind, type Tone } from "../flowers";
+import { owns as ownsXmas } from "../xmas";
 import { START_WIDTH, MAX_STICKERS, type Sticker, type StickerPlace, type StickerSetup } from "../stickers";
 
 // ─── STICKERS ON SCREEN ──────────────────────────────────────────────────────
@@ -23,6 +24,9 @@ export function stickerName(k: StickerKind): string {
     case "vine": return t("Vine");
     case "lines": return t("Line art");
     case "meadow": return t("Meadow");
+    case "hat": return t("Hat");
+    case "snowcap": return t("Snow cap");
+    case "flakes": return t("Snowflakes");
   }
 }
 
@@ -373,7 +377,8 @@ export function StickerEditor({ T, initial, name, own, quick = false, cardTone, 
           ))}
         </div>
         <div style={{ display: "flex", gap: 10, overflowX: "auto", padding: "2px 14px 4px", scrollbarWidth: "none", touchAction: "pan-x" }}>
-          {STICKER_KINDS.map(k => {
+          {/* The Christmas stickers first, once the present they are in is theirs. */}
+          {[...STICKER_KINDS].sort((a, b) => (XMAS_STICKERS[b] ? 1 : 0) - (XMAS_STICKERS[a] ? 1 : 0)).filter(k => !XMAS_STICKERS[k] || ownsXmas(XMAS_STICKERS[k]!)).map(k => {
             const a = stickerArt(k, pageTone);
             const wide = a.w / a.h > 1.6;
             return (
