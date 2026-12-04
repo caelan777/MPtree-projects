@@ -630,7 +630,7 @@ export function PlayerExpandSheet({
           position: "absolute", inset: 0, background: T.overlayBg, opacity: scrimOpacity,
           transition: isDraggingOpen || isDraggingClose || (card && !armed) ? "none" : `opacity ${TAB_MS}ms linear`,
         }} />
-      <style>{`
+      <style href="mp-player" precedence="mp">{`
         @keyframes pesSlideUp   { from { transform: translateY(100%); } to { transform: translateY(0); } }
         @keyframes pesSlideDown { from { transform: translateY(0); } to { transform: translateY(100%); } }
         @keyframes pesFadeIn    { from { opacity: 0; } to { opacity: 1; } }

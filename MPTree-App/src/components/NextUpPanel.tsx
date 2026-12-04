@@ -64,7 +64,7 @@ export function NextUpPanel({ items, onPlay, onMove, onClose, T }: {
         animation: "mpNextUpIn 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
       }}
     >
-      <style>{"@keyframes mpNextUpIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }"}</style>
+      <style href="mp-nextup" precedence="mp">{"@keyframes mpNextUpIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }"}</style>
       <div style={{
         display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", flexShrink: 0,
         background: T.card, border: `1px solid ${T.border}`, borderRadius: 18,

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from "react";
+import React, { Activity, startTransition, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from "react";
 import { viewW, sideW, applyColumn, sideOnRight, setSideOnRight } from "./utils";
 import { SidePlayer } from "./components/SidePlayer";
 import { createPortal, flushSync } from "react-dom";
@@ -66,7 +66,7 @@ import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
 import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
 import { usePro, loadPro, useAdDay, notNowAdDay, watchAdForPro, adFailText, adOkText } from "./pro";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
-import { isMissingArtist, extractDominantColor, indexById }  from "./utils";
+import { isMissingArtist, extractDominantColor, indexById, whenQuiet }  from "./utils";
 import { planPlayNext, mergePins } from "./queue";
 import { PlaylistsView }    from "./components/PlaylistsView";
 import { DiscoverView, DiscoverIcon, NewBadge, WALL_MS } from "./components/DiscoverView";
@@ -1048,16 +1048,51 @@ export default function App() {
   const lookFromDiscover = useRef(false);
   // Whether Personalise's code is read, so it can cover Settings at once.
   const [lookLoaded, setLookLoaded] = useState(lookReady);
-  // Personalise drawn once, out of sight, a while after start-up: its first
-  // real opening waited on drawing it (and its pictures) the first time.
+  // Personalise and the big player made once ahead, a few seconds after
+  // start-up, and thrown away again: the first real opening of either ran
+  // all its code for the first time and stuttered. Personalise hidden in
+  // React's Activity (made in small pieces when the phone has a moment, never
+  // laid out or drawn, nothing of it switched on); the player also laid out,
+  // unseen, as its words cost the most the first time. 1.7.17 drew
+  // Personalise for real at 1% instead, a second app over the app, and that
+  // made the phone lag (Caelan, 4 Dec).
+  // Both wait for a moment the screen is left alone (whenQuiet), and neither
+  // happens once the real one has been opened: closing it in the middle of
+  // the copy's time made Personalise vanish without its slide.
   const [lookWarm, setLookWarm] = useState(false);
+  const lookWarmed = useRef(false);
   useEffect(() => {
     let off = 0;
-    const id = window.setTimeout(() => {
-      loadLookSheet().then(() => { setLookWarm(true); off = window.setTimeout(() => setLookWarm(false), 1500); }).catch(() => {});
-    }, 7000);
-    return () => { window.clearTimeout(id); window.clearTimeout(off); };
+    const stop = whenQuiet(6000, 1000, () => {
+      loadLookSheet().then(() => {
+        if (lookWarmed.current) return;
+        lookWarmed.current = true;
+        setLookWarm(true);
+        off = window.setTimeout(() => setLookWarm(false), 2500);
+      }).catch(() => {});
+    });
+    return () => { stop(); window.clearTimeout(off); };
   }, []);
+  const [playerWarm, setPlayerWarm] = useState(false);
+  const playerWarmed = useRef(false);
+  const hasSong = !!currentSong;
+  useEffect(() => {
+    if (!hasSong || playerWarmed.current) return;
+    let off = 0;
+    const stop = whenQuiet(2500, 1000, () => {
+      if (playerWarmed.current) return;
+      playerWarmed.current = true;
+      // In a transition, so React makes it in small pieces.
+      startTransition(() => setPlayerWarm(true));
+      off = window.setTimeout(() => setPlayerWarm(false), 2000);
+    });
+    return () => { stop(); window.clearTimeout(off); setPlayerWarm(false); };
+  }, [hasSong]);
+  // Opened for real: no copy any more (openLook, expandFromMini, the drag).
+  const warmDone = (which: "look" | "player") => {
+    if (which === "look") { lookWarmed.current = true; setLookWarm(false); }
+    else { playerWarmed.current = true; setPlayerWarm(false); }
+  };
   const openLook = () => {
     if (discoverOpenRef.current) { lookFromDiscover.current = true; setDiscoverOpen(false); }
     // Personalise goes over everything: Account & sync too, which was left
@@ -1069,6 +1104,7 @@ export default function App() {
     setChromeOpen(true);
     setPlayerFolded(false);
     setLookOpen(true);
+    warmDone("look");
     // A beat after the code is read, so Personalise has drawn before Settings goes.
     if (!lookReady()) loadLookSheet().then(() => setTimeout(() => setLookLoaded(true), 60)).catch(() => setLookLoaded(true));
   };
@@ -2269,6 +2305,7 @@ export default function App() {
     openedByDragRef.current = false;
     setMiniMorph("lift");
     setPlayerExpanded(true);
+    warmDone("player");
   };
   const miniGrow = () => setMiniMorph(m => (m === "lift" ? "out" : m));
   const miniBack = () => setMiniMorph(m => (m === "out" || m === "lift" ? "in" : m));
@@ -2408,6 +2445,7 @@ export default function App() {
         hapticImpact("light");
         setMiniMorph("out");
         setPlayerExpanded(true);
+        warmDone("player");
         setExpandDrag(null);
       } else {
         // Not far enough: settle back down smoothly, then unmount.
@@ -4236,13 +4274,17 @@ export default function App() {
         .slider::-webkit-slider-thumb { -webkit-appearance:none; width:13px; height:13px; border-radius:50%; background:${TH.text}; cursor:pointer; }
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
         /* Gentle upward nudge on the mini-player handle: "you can swipe this up".
-           Small travel + long pauses so it hints without being distracting. */
+           Small travel + long pauses so it hints without being distracting.
+           Three nudges in one round of 10.5 s, not one round of 3.5 s: the
+           same movement, but Chrome wakes the page at the end of every round
+           of an endless animation (React listens for animation events), and
+           short rounds kept the phone busy while nothing happened. */
         @keyframes swipeHint {
-          0%, 70%, 100% { transform: translateY(0); opacity: 0.85; }
-          78%           { transform: translateY(-4px); opacity: 1; }
-          86%           { transform: translateY(0); opacity: 0.85; }
+          0%, 23.33%, 33.33%, 56.67%, 66.67%, 90%, 100% { transform: translateY(0); opacity: 0.85; }
+          26%, 59.33%, 92.67%                           { transform: translateY(-4px); opacity: 1; }
+          28.67%, 62%, 95.33%                           { transform: translateY(0); opacity: 0.85; }
         }
-        .swipe-hint { animation: swipeHint 3.5s ease-in-out infinite; }
+        .swipe-hint { animation: swipeHint 10.5s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) { .swipe-hint { animation: none; } }
         /* Scroll-to-top: fade + rise in, fade + sink out. */
         .stt { transition: opacity 0.25s ease, transform 0.25s ease; }
@@ -4264,8 +4306,14 @@ export default function App() {
         /* Bars on the album art of the track that is playing. Defined here
            rather than in AlbumArt so a single rule serves every list that
            renders one (Songs, playlists, the bin). */
-        @keyframes mpEq { 0%,100% { transform: scaleY(0.22); } 50% { transform: scaleY(0.92); } }
-        .mp-eqbar { height: 100%; transform: scaleY(0.4); transform-origin: 50% 100%; will-change: transform; animation: mpEq 0.9s ease-in-out infinite; }
+        /* Ten rises in one round of 9 s, the same as one round of 0.9 s, but
+           the page is woken ten times less (see swipeHint): four bars at
+           0.9 s kept it busy about 20 times a second while a song played. */
+        @keyframes mpEq {
+          0%, 10%, 20%, 30%, 40%, 50%, 60%, 70%, 80%, 90%, 100% { transform: scaleY(0.22); }
+          5%, 15%, 25%, 35%, 45%, 55%, 65%, 75%, 85%, 95% { transform: scaleY(0.92); }
+        }
+        .mp-eqbar { height: 100%; transform: scaleY(0.4); transform-origin: 50% 100%; will-change: transform; animation: mpEq 9s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) { .mp-eqbar { animation: none; transform: scaleY(0.6); } }
         /* The "tap the logo" pill shown the first few automatic collapses. */
         @keyframes mpHintIn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
@@ -5445,8 +5493,8 @@ export default function App() {
         <PageExit open={lookOpen || lookWarm} seen={lookOpen}>{(lookOpen || lookWarm) && (() => {
           // What the small player shows: the song that is on, or the first.
           const lookSong = currentSong ?? displayList[0];
-          return (
-          <div key="look" aria-hidden={!lookOpen || undefined} style={lookOpen ? undefined : { position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}>
+          const sheet = (
+          <div key="look">
           <LookSheet
             theme={theme} onSetTheme={setTheme}
             // The real player, for the small screen next to the copy of the
@@ -5503,6 +5551,8 @@ export default function App() {
             T={TH} />
           </div>
           );
+          // Made ahead, hidden (lookWarm); opened for real, a fresh one.
+          return lookOpen ? sheet : <Activity mode="hidden">{sheet}</Activity>;
         })()}</PageExit>
         <PageExit open={cleanupOpen}>{cleanupOpen && (
           <CleanupSheet
@@ -5629,8 +5679,10 @@ export default function App() {
           />
         )}</PageExit>
 
-        {(playerExpanded || expandDrag !== null) && currentSong && (() => {
-          return (
+        {(playerExpanded || expandDrag !== null || playerWarm) && currentSong && (() => {
+          // Not live: the copy made ahead, which must not move the mini player.
+          const live = playerExpanded || expandDrag !== null;
+          const sheet = (
             <PlayerExpandSheet
               rowSize={{ h: ROW_H, art: ART, title: ROW_TITLE, sub: ROW_SUB }}
               onNoCover={() => showToast(t("This song has no cover. Add one with Edit."))}
@@ -5696,13 +5748,22 @@ export default function App() {
               dragProgress={playerExpanded ? null : expandDrag}
               dragSettling={expandSettling}
               skipEnter={openedByDragRef.current}
-              fromRect={miniRect}
-              onCardTop={setCardTop}
-              onGrow={miniGrow}
+              fromRect={live ? miniRect : null}
+              onCardTop={live ? setCardTop : undefined}
+              onGrow={live ? miniGrow : undefined}
               onCloseDrag={miniDrag}
               onCloseStart={miniBack}
               T={TH}
             />
+          );
+          if (live) return sheet;
+          // Made ahead once (playerWarm), laid out for real but never drawn:
+          // the first opening spent most of its time laying out its words for
+          // the first time. Opened for real, it is a fresh one.
+          return (
+            <div aria-hidden="true" inert style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}>
+              {sheet}
+            </div>
           );
         })()}
 

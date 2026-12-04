@@ -312,7 +312,7 @@ export function SettingsSheet({
     <div className={tv ? "tv-panel-veil" : undefined} style={tv ? { visibility: hidden ? "hidden" : undefined } : { ...sh.overlay, background: "transparent", visibility: hidden ? "hidden" : undefined }} onClick={close}>
       {!tv && (
         <>
-          <style>{`@media (prefers-reduced-motion: reduce) { .set-move { transition: none !important; } }`}</style>
+          <style href="mp-settings" precedence="mp">{`@media (prefers-reduced-motion: reduce) { .set-move { transition: none !important; } }`}</style>
           <div ref={scrimRef} aria-hidden="true" className="set-move" style={{
             position: "absolute", inset: 0, background: T.overlayBg, opacity: down ? 0 : 1,
             transition: dragging ? "none" : `opacity ${TAB_MS}ms linear`,

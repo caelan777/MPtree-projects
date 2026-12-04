@@ -14,7 +14,9 @@ const FALL_STYLE = `
   @keyframes mpHatDrop { from { opacity: 0; transform: translateY(-70%) rotate(-40deg); } 45% { opacity: 1; } to { opacity: 1; transform: rotate(-12deg); } }
   @media (prefers-reduced-motion: reduce) { .mp-xmas-fall, .mp-hat-drop { animation: none !important; } }
 `;
-export const XmasFallStyle = () => <style>{FALL_STYLE}</style>;
+// Once in the page's head, however much snow is falling (SpinningDisc's style
+// says why).
+export const XmasFallStyle = () => <style href="mp-xmas-fall" precedence="mp">{FALL_STYLE}</style>;
 
 const rnd = (i: number, k: number, seed: number) => { const x = Math.sin(i * 12.9898 + k * 78.233 + seed) * 43758.5453; return x - Math.floor(x); };
 
@@ -127,7 +129,7 @@ export function ChristmasHat({ size = 0.5, drop = false }: { size?: number; drop
   const top = BRIM.y - size * 40.5 / HAT_W;
   return (
     <>
-      {drop && <style>{FALL_STYLE}</style>}
+      {drop && <XmasFallStyle />}
       <img src={hatSrc()} alt="" aria-hidden="true" draggable={false} data-xmas-hat="" className={drop ? "mp-hat-drop" : undefined} style={{
         position: "absolute", left: `${(left * 100).toFixed(2)}%`, top: `${(top * 100).toFixed(2)}%`, width: `${size * 100}%`, height: "auto",
         aspectRatio: `${HAT_W} / ${HAT_H}`, pointerEvents: "none",

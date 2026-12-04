@@ -225,39 +225,11 @@ const ART: Record<XmasRecord, () => string> = {
     + "<circle cx='180' cy='180' r='44' fill='none' stroke='#d9b25f' stroke-width='.9'/>"),
 };
 const artCache = new Map<XmasRecord, string>();
-// The same picture as a bitmap (Caelan, 3 Dec: the player glitched while it
-// grew with a Christmas record on). An SVG of a few hundred shapes is drawn
-// again at every size the growing player passes through; a bitmap is only
-// scaled. Made once, in the background; the SVG shows until it is there.
-const bitmaps = new Map<XmasRecord, string | Promise<void>>();
-function bake(r: XmasRecord, svg: string): void {
-  if (bitmaps.has(r) || typeof document === "undefined") return;
-  bitmaps.set(r, (async () => {
-    try {
-      const im = new Image();
-      im.src = svg;
-      await im.decode();
-      const c = document.createElement("canvas");
-      c.width = c.height = 720;
-      const g = c.getContext("2d");
-      if (!g) throw new Error("no canvas");
-      g.drawImage(im, 0, 0, 720, 720);
-      const blob = await new Promise<Blob | null>(res => c.toBlob(res, "image/png"));
-      if (!blob) throw new Error("no blob");
-      const url = URL.createObjectURL(blob);
-      const ready = new Image(); ready.src = url; await ready.decode().catch(() => {});
-      bitmaps.set(r, url);
-      emit();
-    } catch { /* the SVG stays */ }
-  })());
-}
-/** A Christmas record's picture, drawn once. */
-export function xmasRecordArt(r: XmasRecord): string {
-  const b = bitmaps.get(r);
-  if (typeof b === "string") return b;
+/** A Christmas record's drawing. The app shows the picture made from it
+ *  (drawnRecords.ts). */
+export function xmasRecordSvg(r: XmasRecord): string {
   let a = artCache.get(r);
   if (!a) { a = ART[r](); artCache.set(r, a); }
-  bake(r, a);
   return a;
 }
 /** The label in the middle: the colour of the record's own. */
@@ -316,22 +288,24 @@ export const wallSleeve = (i: number, n: number) => (i * 7 + (i >> 3)) % n;
 
 // The whole Christmas wall, drawn once into one picture per screen size. The
 // pass to Discover then moves a single image: with a hundred SVG tiles it
-// stuttered on a phone (Caelan, 3 Dec).
-const walls = new Map<string, string | Promise<string | null>>();
+// stuttered on a phone (Caelan, 3 Dec). The picture stays a canvas, which the
+// wall copies (DiscoverView): turning it into a PNG first took the phone a
+// long moment just after start-up (Caelan, 4 Dec).
+const walls = new Map<string, HTMLCanvasElement | Promise<HTMLCanvasElement | null>>();
 const wallKey = (cols: number, rows: number, size: number) => `${cols}x${rows}@${size.toFixed(1)}`;
 
 /** The wall's picture if it is ready, else null (and it starts being drawn). */
-export function xmasWall(cols: number, rows: number, size: number): string | null {
+export function xmasWall(cols: number, rows: number, size: number): HTMLCanvasElement | null {
   const w = walls.get(wallKey(cols, rows, size));
-  if (typeof w === "string") return w;
+  if (w && !(w instanceof Promise)) return w;
   if (!w) void prewarmXmasWall(cols, rows, size);
   return null;
 }
 
-export function prewarmXmasWall(cols: number, rows: number, size: number): Promise<string | null> {
+export function prewarmXmasWall(cols: number, rows: number, size: number): Promise<HTMLCanvasElement | null> {
   const key = wallKey(cols, rows, size);
   const have = walls.get(key);
-  if (typeof have === "string") return Promise.resolve(have);
+  if (have && !(have instanceof Promise)) return Promise.resolve(have);
   if (have) return have;
   const job = (async () => {
     try {
@@ -341,15 +315,10 @@ export function prewarmXmasWall(cols: number, rows: number, size: number): Promi
       const c = document.createElement("canvas");
       c.width = cell * cols; c.height = cell * rows;
       const g = c.getContext("2d");
-      if (!g) return null;
+      if (!g) { walls.delete(key); return null; }
       for (let i = 0; i < cols * rows; i++) g.drawImage(imgs[wallSleeve(i, imgs.length)], (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
-      const blob = await new Promise<Blob | null>(r => c.toBlob(r, "image/png"));
-      if (!blob) return null;
-      const url = URL.createObjectURL(blob);
-      // Decoded before it is needed, so the first pass does not wait for it.
-      const im = new Image(); im.src = url; await im.decode().catch(() => {});
-      walls.set(key, url);
-      return url;
+      walls.set(key, c);
+      return c;
     } catch { walls.delete(key); return null; }
   })();
   walls.set(key, job);

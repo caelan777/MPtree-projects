@@ -53,10 +53,18 @@ export function preloadSheets(): void {
   preloaded = true;
   for (const s of [LookSheet, CutTrackSheet, EQSheet, CropSheet]) s.warm();
   // Personalise's first opening waited on decoding every record's picture;
-  // decoded now, while nothing happens, it opens at once.
+  // decoded now, while nothing happens, it opens at once. The small pictures
+  // of the choices, and the large one of the record in use, for the player.
+  // Kept, so what was decoded is not thrown away again.
   void Promise.all([import("./look"), import("./components/SpinningDisc")]).then(([l, d]) => {
-    for (const v of l.swipeRecords(true)) {
-      try { const img = new Image(); img.src = d.recordPicture(v).src; img.decode?.().catch(() => {}); } catch { /* skip */ }
+    const look = l.getLook();
+    const srcs = new Set([
+      ...l.swipeRecords(true).map(v => d.recordPicture(v, true).src),
+      d.recordPicture(look.vinylDark).src, d.recordPicture(look.vinylLight).src,
+    ]);
+    for (const src of srcs) {
+      try { const img = new Image(); img.src = src; img.decode?.().catch(() => {}); decoded.push(img); } catch { /* skip */ }
     }
   }).catch(() => {});
 }
+const decoded: HTMLImageElement[] = [];

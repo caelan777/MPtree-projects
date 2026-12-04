@@ -800,7 +800,7 @@ function DiscoverViewInner({
         pointerEvents: open && shown ? undefined : "none",
       }}
     >
-      <style>{KEYFRAMES}</style>
+      <style href="mp-discover" precedence="mp">{KEYFRAMES}</style>
 
       <div
         ref={rootScrollRef}
@@ -914,7 +914,7 @@ function DiscoverViewInner({
           )}
           {card && (
             <div onClick={closeCard} style={{ position: "fixed", inset: 0, zIndex: 380, display: "flex", alignItems: "center", justifyContent: "center", background: card.fly ? "rgba(0,0,0,0)" : "rgba(0,0,0,0.55)", transition: `background ${FLY_MS}ms ease, opacity 0.16s ease`, opacity: cardOut ? 0 : 1, animation: "mptree-fade-in 0.22s ease backwards", color: T.text }}>
-              <style>{KEYFRAMES}</style>
+              <style href="mp-discover" precedence="mp">{KEYFRAMES}</style>
               {/* Outer: the flight into Songs. Inner: coming forward. Two
                   elements, so the two transforms never fight. */}
               <div ref={cardRef} style={{
@@ -1068,7 +1068,7 @@ function Wall({ up }: { up: boolean }) {
       animation: `mptree-wall-flow ${WALL_MS}ms cubic-bezier(0.45, 0, 0.55, 1) ${up ? "reverse" : "normal"} both`,
     }}>
       {picture ? (
-        <div style={{ width: cols * size, height: rows * size, backgroundImage: `url("${picture}")`, backgroundSize: "100% 100%" }} />
+        <WallPicture from={picture} width={cols * size} height={rows * size} />
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
           {tiles.map((bg, i) => <div key={i} style={{ aspectRatio: "1", background: bg }} />)}
@@ -1076,6 +1076,20 @@ function Wall({ up }: { up: boolean }) {
       )}
     </div>
   );
+}
+
+/** The Christmas wall's picture (xmas.ts), copied onto a canvas of its own
+ *  before the wall is first drawn: two passes can be on screen at once. */
+function WallPicture({ from, width, height }: { from: HTMLCanvasElement; width: number; height: number }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useLayoutEffect(() => {
+    const c = ref.current;
+    const g = c?.getContext("2d");
+    if (!c || !g) return;
+    c.width = from.width; c.height = from.height;
+    g.drawImage(from, 0, 0);
+  }, [from]);
+  return <canvas ref={ref} style={{ display: "block", width, height }} />;
 }
 
 /** "© Artist · Open Music License", "© Artist · CC BY 3.0", or no © when

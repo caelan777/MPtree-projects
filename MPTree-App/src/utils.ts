@@ -176,3 +176,29 @@ export function indexById<S extends { id: string }>(list: readonly S[]): Map<str
   for (const s of list) if (!m.has(s.id)) m.set(s.id, s);
   return m;
 }
+
+/** Runs `go` once, no sooner than `after` ms from now, and only once the
+ *  screen has been left alone (no touch, tap, key or scroll) for `quiet` ms.
+ *  For work done ahead, out of sight: it must never land on a finger that is
+ *  scrolling. Gives back a stop.
+ */
+export function whenQuiet(after: number, quiet: number, go: () => void): () => void {
+  const EVENTS = ["pointerdown", "touchstart", "click", "keydown", "scroll", "wheel"];
+  const due = Date.now() + after;
+  let last = 0;
+  let id = 0;
+  const touched = () => { last = Date.now(); };
+  const stop = () => {
+    window.clearTimeout(id);
+    for (const e of EVENTS) window.removeEventListener(e, touched, true);
+  };
+  const check = () => {
+    const at = Math.max(due, last + quiet);
+    if (Date.now() < at) { id = window.setTimeout(check, at - Date.now()); return; }
+    stop();
+    go();
+  };
+  for (const e of EVENTS) window.addEventListener(e, touched, { capture: true, passive: true });
+  id = window.setTimeout(check, after);
+  return stop;
+}

@@ -255,9 +255,27 @@ function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width:
         if (!app || !into) return;
         const copy = app.cloneNode(true) as HTMLElement;
         copy.removeAttribute("data-app-shell");
-        copy.querySelectorAll<HTMLElement>("*").forEach(n => {
-          if (n.style.position === "fixed" && Number(n.style.zIndex) >= 400) n.remove();
-        });
+        // Only what is on the screen goes into the copy. The songs below the
+        // screen, a page that is not shown and a second copy of every style
+        // in the app made it as heavy as the rest of Personalise together,
+        // and the page opened slowly (Caelan, 4 Dec). The copy and the app
+        // are the same tree, so the n-th element of one is the n-th of the
+        // other.
+        const from = app.querySelectorAll<HTMLElement>("*");
+        const to = copy.querySelectorAll<HTMLElement>("*");
+        const out: Element[] = [];
+        const H = window.innerHeight;
+        for (let i = 0; i < to.length; i++) {
+          const n = to[i];
+          if (n.tagName === "STYLE" || n.style.display === "none") { out.push(n); continue; }
+          if (n.style.position === "fixed" && Number(n.style.zIndex) >= 400) { out.push(n); continue; }
+          if (n.hasAttribute("data-song-row")) {
+            const r = from[i].getBoundingClientRect();
+            if (r.bottom < -40 || r.top > H + 40) out.push(n);
+          }
+        }
+        out.forEach(n => n.remove());
+        copy.classList.add("mp-copy");
         copy.style.minHeight = "0";
         copy.style.height = "100%";
         into.replaceChildren(copy);
@@ -269,11 +287,16 @@ function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width:
   // small player, the shuffle button) are placed in, so they land where they
   // are on the real screen.
   return (
-    <div ref={host} style={{
-      position: "absolute", top: 0, left: 0, width, height, overflow: "hidden",
-      transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none",
-      opacity: ready ? 1 : 0, transition: "opacity 0.2s ease",
-    }} />
+    <>
+      {/* The copy is a picture of the app: its records and snow stand still,
+          and need no layers of their own. */}
+      <style href="mp-copy" precedence="mp">{".mp-copy .mp-vinyl, .mp-copy .mp-xmas-fall { animation-play-state: paused !important; will-change: auto !important; }"}</style>
+      <div ref={host} style={{
+        position: "absolute", top: 0, left: 0, width, height, overflow: "hidden",
+        transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none",
+        opacity: ready ? 1 : 0, transition: "opacity 0.2s ease",
+      }} />
+    </>
   );
 }
 

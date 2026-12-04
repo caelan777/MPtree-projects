@@ -1,0 +1,27 @@
+// Made by scripts/records.mjs: the fingerprint of the drawing each record's
+// pictures in public/records/ were made from. Do not edit; run the script.
+export const RECORD_PRINTS: Record<string, string> = {
+  "xmas-red": "a632ab32",
+  "xmas-green": "d3c3c7cf",
+  "marble": "f2a9cc1f",
+  "lily": "52ea3595",
+  "daisy": "62015c16",
+  "bloom": "5f34ab68",
+  "blossom": "0522cdbe",
+  "lines": "23dd41c2",
+  "wreath": "6f4ab7ae",
+  "petals": "e89f7cfc",
+  "ditsy": "1999c621",
+  "bouquet": "3dbf1cd0",
+  "dahlia": "7b089050",
+  "oxeye": "fc8e0118",
+  "night": "d0d1078e",
+  "branch": "d3e12a8d",
+  "posy": "246cdc28",
+  "lantern": "d16fedf4",
+  "lantern-rings": "fc65053c",
+  "lantern-core": "8a690595",
+  "lantern-dash": "1adb0464",
+  "lantern-solid": "2db1989b",
+  "lantern-burst": "334c259d",
+};

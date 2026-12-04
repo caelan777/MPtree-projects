@@ -3,10 +3,11 @@ import { Logo } from "./Logo";
 import { t } from "../i18n";
 import { useLook, useVinyl, saveLook, isFlowerRecord, isLanternRecord, swipeRecords, type VinylSkin } from "../look";
 import { usePro } from "../pro";
-import { lanternRecord, LANTERN_LABEL } from "../lantern";
-import { recordArt, RECORD_LABEL, DARK_RECORDS } from "../flowers";
-import { isXmasRecord, xmasRecordArt, XMAS_LABEL, SNOWY_RECORDS, useXmasVersion } from "../xmas";
+import { LANTERN_LABEL } from "../lantern";
+import { RECORD_LABEL, DARK_RECORDS } from "../flowers";
+import { isXmasRecord, XMAS_LABEL, SNOWY_RECORDS } from "../xmas";
 import { SnowFall } from "./XmasArt";
+import { isDrawnRecord, recordFile, smallEnough } from "../drawnRecords";
 
 // ─── SPINNING DISC ───────────────────────────────────────────────────────────
 // The record for the expanded player: the real vinyl.webp turning on its
@@ -43,7 +44,9 @@ const DISC_STYLE = `
 
 type SpinningDiscProps = {
   size: number;
-  /** True while audio is playing; the record turns only then. */
+  /** True while audio is playing; the record turns only then. Left out, the
+   *  record is a still picture that never turns (the choices in Personalise):
+   *  it then gets no layer of its own, so a page of them stays light. */
   spinning?: boolean;
   title?: string;
   /** When set, the centre label shows this photo instead of the MPTree mark. */
@@ -65,21 +68,9 @@ type SpinningDiscProps = {
 // layer above it that stays still: grooves are circles, so turning them shows
 // nothing, and a highlight is where the light is, which does not orbit.
 
-// White marble with grey veins, drawn once by the browser from an SVG. As an <img>
-// it is rasterised a single time and then turned as a texture, exactly like
-// vinyl.webp, so it costs the compositor nothing extra per frame.
-const MARBLE = "data:image/svg+xml," + encodeURIComponent(
-  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'>" +
-  "<filter id='m' x='0' y='0' width='100%' height='100%'>" +
-  "<feTurbulence type='fractalNoise' baseFrequency='0.01 0.02' numOctaves='3' seed='11'/>" +
-  "<feColorMatrix type='saturate' values='0'/>" +
-  "<feComponentTransfer>" +
-  "<feFuncR type='table' tableValues='0.96 0.97 0.95 0.96 0.22 0.95 0.97 0.96 0.14 0.95'/>" +
-  "<feFuncG type='table' tableValues='0.96 0.97 0.95 0.96 0.22 0.95 0.97 0.96 0.14 0.95'/>" +
-  "<feFuncB type='table' tableValues='0.97 0.98 0.96 0.97 0.23 0.96 0.98 0.97 0.15 0.96'/>" +
-  "<feFuncA type='table' tableValues='1 1'/>" +
-  "</feComponentTransfer></filter>" +
-  "<rect width='400' height='400' filter='url(#m)'/></svg>");
+// The marble, Aviela's, Lantern's and Christmas's records are pictures made
+// from their drawings ahead of time (drawnRecords.ts), turned as a texture
+// exactly like vinyl.webp.
 
 const GROOVES =
   "repeating-radial-gradient(circle at center, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,0,0,0.22) 2.6px, rgba(0,0,0,0) 3.3px)";
@@ -88,14 +79,15 @@ const SHEEN =
   "rgba(255,255,255,0) 180deg, rgba(255,255,255,0.11) 205deg, rgba(255,255,255,0) 235deg, rgba(255,255,255,0) 360deg)";
 
 /** A record's own picture and label, as the player draws them: also used to
- *  hand the record to the home screen widgets (widget.ts). */
-export function recordPicture(skin: VinylSkin): { src: string; filter?: string; opacity: number; labelBg: string; labelInk: string } {
+ *  hand the record to the home screen widgets (widget.ts). `small`: the small
+ *  picture of a drawn record, for a choice rather than the player. */
+export function recordPicture(skin: VinylSkin, small = false): { src: string; filter?: string; opacity: number; labelBg: string; labelInk: string } {
   const flower = isFlowerRecord(skin) ? skin : null;
   const lantern = isLanternRecord(skin) ? skin : null;
   const pale = skin === "white" || skin === "marble";
-  if (isXmasRecord(skin)) return { src: xmasRecordArt(skin), opacity: 1, labelBg: XMAS_LABEL[skin].bg, labelInk: XMAS_LABEL[skin].ink };
+  if (isXmasRecord(skin)) return { src: recordFile(skin, small), opacity: 1, labelBg: XMAS_LABEL[skin].bg, labelInk: XMAS_LABEL[skin].ink };
   return {
-    src: flower ? recordArt(flower) : lantern ? lanternRecord(lantern) : skin === "marble" ? MARBLE : "/vinyl.webp",
+    src: isDrawnRecord(skin) ? recordFile(skin, small) : "/vinyl.webp",
     filter: skin === "white" ? "invert(1) grayscale(1) brightness(1.08)" : skin === "smoke" ? "grayscale(1) brightness(1.9) contrast(0.75)" : undefined,
     opacity: skin === "smoke" ? 0.62 : 1,
     labelBg: flower ? RECORD_LABEL[flower].bg : lantern ? LANTERN_LABEL[lantern].bg : pale ? "#000000" : "#ffffff",
@@ -104,12 +96,12 @@ export function recordPicture(skin: VinylSkin): { src: string; filter?: string; 
 }
 
 export const SpinningDisc = memo(function SpinningDisc({
-  size, spinning = false, title = "", customPhoto, skin: forced, tappable = false, onNoCover, onPhoto,
+  size, spinning, title = "", customPhoto, skin: forced, tappable = false, onNoCover, onPhoto,
 }: SpinningDiscProps) {
   const look = useLook();
   const vinyl = useVinyl();
-  // The Christmas records turn from SVG into a bitmap once it is made (xmas.ts).
-  useXmasVersion();
+  // Only a record that can turn gets the turning and a layer of its own.
+  const turns = spinning !== undefined;
   // The picture disc is not a record you pick but a tap on the record, so it
   // is only ever shown for real, never in a preview, and only with a cover.
   const picture = !forced && look.photoDisc && !!customPhoto;
@@ -173,7 +165,7 @@ export const SpinningDisc = memo(function SpinningDisc({
   const lantern = skin !== "picture" && isLanternRecord(skin) ? skin : null;
   // And the two of Christmas (xmas.ts); snow falls over the green one.
   const xmas = skin !== "picture" && isXmasRecord(skin) ? skin : null;
-  const recordSrc = xmas ? xmasRecordArt(xmas) : flower ? recordArt(flower) : lantern ? lanternRecord(lantern) : skin === "marble" ? MARBLE : skin === "picture" ? customPhoto! : "/vinyl.webp";
+  const recordSrc = skin === "picture" ? customPhoto! : isDrawnRecord(skin) ? recordFile(skin, smallEnough(size)) : "/vinyl.webp";
   const recordFilter =
     skin === "white" ? "invert(1) grayscale(1) brightness(1.08)"
     : skin === "smoke" ? "grayscale(1) brightness(1.9) contrast(0.75)"
@@ -206,23 +198,32 @@ export const SpinningDisc = memo(function SpinningDisc({
       // the parent reflow.
       contain: "layout paint",
     }}>
-      <style>{DISC_STYLE}</style>
+      {/* Once in the page's head, however many records are on screen: a
+          style element of its own per record made the browser look over
+          every style in the app again for each one. */}
+      <style href="mp-disc" precedence="mp">{DISC_STYLE}</style>
       <img
         className="mp-vinyl"
         src={recordSrc}
         alt=""
         draggable={false}
+        // The big one, in the player, is drawn with its picture in the very
+        // frame it appears in: decoded on the side, a growing player showed
+        // a frame or two without its record (Caelan, 4 Dec).
+        decoding={size >= 120 ? "sync" : "async"}
         style={{
           gridArea: "1 / 1", width: "100%", height: "100%", borderRadius: "50%",
           objectFit: "cover", display: "block", userSelect: "none",
           filter: recordFilter,
           opacity: skin === "smoke" ? 0.62 : 1,
-          animation: "mpDiscSpin 7s linear infinite",
-          animationPlayState: spinning ? "running" : "paused",
-          // Its own compositor layer, so turning it is a transform the GPU
-          // applies to an existing texture rather than a repaint every frame.
-          willChange: "transform",
-          backfaceVisibility: "hidden",
+          ...(turns ? {
+            animation: "mpDiscSpin 7s linear infinite",
+            animationPlayState: spinning ? "running" : "paused",
+            // Its own compositor layer, so turning it is a transform the GPU
+            // applies to an existing texture rather than a repaint every frame.
+            willChange: "transform",
+            backfaceVisibility: "hidden",
+          } : null),
         }}
       />
       {(drawn || flower || lantern || xmas) && (
@@ -233,6 +234,9 @@ export const SpinningDisc = memo(function SpinningDisc({
             ? `inset 0 0 0 ${Math.max(1, Math.round(size * 0.008))}px rgba(32,24,27,0.22)`
             : `inset 0 0 0 ${Math.max(2, Math.round(size * 0.018))}px rgba(0,0,0,0.85)`,
           pointerEvents: "none",
+          // In the player the sheen is its own layer, painted once, not again
+          // on every frame of the player growing.
+          willChange: turns && size >= 120 ? "transform" : undefined,
         }} />
       )}
       {/* Snow falling over the green Christmas record, still while it turns,

@@ -20,7 +20,7 @@ const css = `
 /** The class that brings a page in as Backup's come in, for a page that
  *  draws its own frame (Personalise, Pro, Audio Effects, Account). */
 export const PAGE_IN = "mp-fp";
-export function PageInStyle() { return <style>{css}</style>; }
+export function PageInStyle() { return <style href="mp-fp" precedence="mp">{css}</style>; }
 /** For a page that only goes out this way: it comes in by itself. */
 export const PAGE_OUT = "mp-fp-out";
 
@@ -76,7 +76,7 @@ export function FullPage({ title, onBack, right, children, T, z = 440, scroll = 
 }) {
   return (
     <div className={PAGE_IN} style={{ position: "fixed", inset: 0, zIndex: z, background: pageGround(T), color: T.text, display: "flex", flexDirection: "column" }}>
-      <style>{css}</style>
+      <style href="mp-fp" precedence="mp">{css}</style>
       <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "calc(env(safe-area-inset-top, 0px) + 8px) 10px 6px", flexShrink: 0, minHeight: 50 }}>
         <BackButton onClick={onBack} T={T} />
         <span style={{ flex: 1, minWidth: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</span>
