@@ -1171,6 +1171,7 @@ export const RU: Record<string, string> = {
   "Christmas Green": "Рождественский зелёный",
   "A hat on the logo": "Шапка на логотипе",
   "Snow in the app": "Снег в приложении",
+  "Snow": "Снег",
   "Christmas": "Рождество",
   "Your present": "Ваш подарок",
   "Merry Christmas": "С Рождеством",

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { XMAS, HAT_W, HAT_H, hatSrc } from "../xmas";
 import { MARK_PATH } from "./Logo";
 
@@ -10,7 +10,9 @@ import { MARK_PATH } from "./Logo";
 // the start screen can use them without pulling in the rest.
 
 const FALL_STYLE = `
-  @keyframes mpXmasFall { from { transform: translateY(0); } to { transform: translateY(var(--mp-fall, 50%)); } }
+  body:has([data-mp-disc="1"]) [data-mp-snow][data-mp-bg] { visibility: hidden; }
+  @keyframes mpSnowIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes mpXmasFall { from { transform: translate3d(0,0,0); } to { transform: translate3d(0,var(--mp-fall, 50%),0); } }
   @keyframes mpHatDrop { from { opacity: 0; transform: translateY(-70%) rotate(-40deg); } 45% { opacity: 1; } to { opacity: 1; transform: rotate(-12deg); } }
   @media (prefers-reduced-motion: reduce) { .mp-xmas-fall, .mp-hat-drop { animation: none !important; } }
 `;
@@ -57,7 +59,7 @@ function snowTile(tile: number, n: number, r: number, seed: number, dark: boolea
  * already has. Redone 3 Dec for the lag Caelan saw: before, each layer was
  * twice the box, painted from seventy gradients, with a filter on top.
  */
-export function SnowFall({ amount = 12, size = 2, speed = 9, style, dark = false }: {
+export function SnowFall({ amount = 12, size = 2, speed = 9, style, dark = false, freeze = false, fade = 1, background = false }: {
   /** Flakes in the near layer; the far one has a little more, smaller. */
   amount?: number;
   /** Radius of a near flake, in pixels. */
@@ -67,38 +69,62 @@ export function SnowFall({ amount = 12, size = 2, speed = 9, style, dark = false
   style?: CSSProperties;
   /** On a white ground white snow is not seen: grey flakes then. */
   dark?: boolean;
+  /** Keep the first size: a full-screen layer must not redraw its tiles when
+   *  the keyboard or a bar changes the height (1.7.19). */
+  freeze?: boolean;
+  /** Opacity of the flakes, put on each layer and not on the box, so the box
+   *  stays a plain layer for the compositor. */
+  fade?: number;
+  /** The snow behind the whole app: hidden while the big player is open. */
+  background?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+  // Tiles are drawn a moment after mounting and shown later still, fading in,
+  // so opening a screen with snow on it never waits on the canvas (1.7.19).
+  const [drawn, setDrawn] = useState(false);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const a = setTimeout(() => setDrawn(true), 160), b = setTimeout(() => setShown(true), 520);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, []);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const m = () => { const w = el.offsetWidth, h = el.offsetHeight; if (w && h) setDims(p => p && p.w === w && p.h === h ? p : { w, h }); };
+    const m = () => {
+      const w = el.offsetWidth, h = el.offsetHeight;
+      if (w && h) setDims(p => freeze ? p ?? { w, h } : p && Math.abs(p.w - w) <= 6 && Math.abs(p.h - h) <= 6 ? p : { w, h });
+    };
     m();
     const ro = new ResizeObserver(m);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   const layer = (n: number, r: number, secs: number, seed: number, opacity: number): CSSProperties | null => {
-    if (!dims) return null;
+    if (!dims || !drawn) return null;
     const tile = Math.round(Math.min(200, Math.max(dims.w, dims.h)));
     const per = Math.max(2, Math.round(n * tile * tile / (dims.w * dims.h)));
     const img = snowTile(tile, per, r, seed, dark);
-    if (!img) return null;
+    if (!img || !shown) return null;
     return {
       position: "absolute", left: 0, right: 0, top: -tile, height: `calc(100% + ${tile}px)`,
       backgroundImage: `url(${img})`, backgroundSize: `${tile}px ${tile}px`, backgroundRepeat: "repeat",
       ["--mp-fall" as string]: `${tile}px`,
-      animation: `mpXmasFall ${(secs * tile / dims.h).toFixed(2)}s linear infinite`, opacity, willChange: "transform",
+      animation: `mpXmasFall ${(secs * tile / dims.h).toFixed(2)}s linear infinite`, opacity: opacity * fade, willChange: "transform", backfaceVisibility: "hidden",
     };
   };
   const far = layer(Math.round(amount * 1.4), Math.max(1, size * 0.6), speed * 1.6, 7, 0.7);
   const near = layer(amount, size, speed, 3, 1);
   return (
-    <div ref={box} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", ...style }}>
+    <div ref={box} aria-hidden="true" data-mp-snow="1" data-mp-bg={background ? "1" : undefined}
+      style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", ...style }}>
       <XmasFallStyle />
-      {far && <div className="mp-xmas-fall" style={far} />}
-      {near && <div className="mp-xmas-fall" style={near} />}
+      {(far || near) && (
+        <div style={{ position: "absolute", inset: 0, animation: "mpSnowIn 0.6s ease-out both" }}>
+          {far && <div className="mp-xmas-fall" style={far} />}
+          {near && <div className="mp-xmas-fall" style={near} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -213,8 +239,13 @@ export function HeaderHat({ cardRef, collapsed, hidden, animate, size = 1.2 }: {
     const ro = new ResizeObserver(measure);
     if (full) ro.observe(full);
     window.addEventListener("resize", measure);
-    return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
-  }, [cardRef]);
+    // The card folds with a transition: measured mid-fold the small mark is
+    // not where it ends up, and the hat sat beside the round button (Caelan,
+    // 6 Dec). Measured again once the fold is done.
+    const settle = [setTimeout(measure, 120), setTimeout(measure, 450), setTimeout(measure, 900)];
+    card.addEventListener("transitionend", measure);
+    return () => { ro.disconnect(); window.removeEventListener("resize", measure); card.removeEventListener("transitionend", measure); settle.forEach(clearTimeout); };
+  }, [cardRef, collapsed]);
   const one = (b: Box | null, on: boolean) => b && (
     <span aria-hidden="true" style={{
       position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h, zIndex: 61, pointerEvents: "none",

@@ -196,7 +196,7 @@ export const SpinningDisc = memo(function SpinningDisc({
         : skin === "smoke" || (flower && !DARK_RECORDS.includes(flower)) ? "0 6px 24px rgba(0,0,0,0.22)" : "0 6px 24px rgba(0,0,0,0.4)",
       // Nothing inside affects layout outside, so a spinning frame cannot make
       // the parent reflow.
-      contain: "layout paint",
+      contain: "layout paint", transform: "translateZ(0)", isolation: "isolate",
     }}>
       {/* Once in the page's head, however many records are on screen: a
           style element of its own per record made the browser look over
@@ -214,6 +214,9 @@ export const SpinningDisc = memo(function SpinningDisc({
         style={{
           gridArea: "1 / 1", width: "100%", height: "100%", borderRadius: "50%",
           objectFit: "cover", display: "block", userSelect: "none",
+          // The small picture behind the big one, so a growing player never
+          // shows an empty frame while the large one decodes (1.7.19).
+          ...(isDrawnRecord(skin) ? { backgroundImage: `url(${recordFile(skin, true)})`, backgroundSize: "cover" } : null),
           filter: recordFilter,
           opacity: skin === "smoke" ? 0.62 : 1,
           ...(turns ? {

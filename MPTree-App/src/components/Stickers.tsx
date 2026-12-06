@@ -117,11 +117,13 @@ type EditorProps = {
   kinds?: readonly StickerKind[];
   /** The tray's heading. */
   title?: string;
+  /** A sticker picked on the Stickers page: put down at once, selected. */
+  adding?: StickerKind;
   onSave: (items: Sticker[], name: string, asNew: boolean) => void;
   onCancel: () => void;
 };
 
-export function StickerEditor({ T, initial, name, own, quick = false, cardTone, pageTone, kinds = FLOWER_STICKERS, title, onSave, onCancel }: EditorProps) {
+export function StickerEditor({ T, initial, name, own, quick = false, cardTone, pageTone, kinds = FLOWER_STICKERS, title, adding, onSave, onCancel }: EditorProps) {
   // The songs page as it is now, copied, behind the stickers. Its own stickers
   // are left out of the copy: they are the ones being moved about here.
   const host = useRef<HTMLDivElement>(null);
@@ -289,6 +291,15 @@ export function StickerEditor({ T, initial, name, own, quick = false, cardTone, 
     setHint(false);
   };
   const remove = (id: number) => { setItems(list => list.filter(s => s.id !== id)); setSel(null); };
+
+  // Opened from a sticker on the Stickers page: that one goes down first.
+  const added = useRef(false);
+  useEffect(() => {
+    if (!adding || added.current) return;
+    added.current = true;
+    add(adding);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const cancel = () => { if (dirty) setLeaving(true); else onCancel(); };
   const dragging = !!live && gesture.current?.mode === "move";

@@ -29,6 +29,22 @@ export function recordFile(key: DrawnRecord, small = false): string {
   return `${import.meta.env.BASE_URL}records/${key}${small ? "-s" : ""}.webp`;
 }
 
+// The Christmas records decoded once, shortly after start, so the player's
+// first grow and the present never wait on them (1.7.19).
+const warm: HTMLImageElement[] = [];
+if (typeof window !== "undefined" && typeof Image !== "undefined") {
+  setTimeout(() => {
+    if (warm.length) return;
+    for (const key of XMAS_RECORDS) for (const small of [true, false]) {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = recordFile(key, small);
+      warm.push(img);
+      img.decode?.().catch(() => {});
+    }
+  }, 800);
+}
+
 /** Whether a record `size` CSS pixels wide is drawn sharp enough by the small
  *  picture on this screen. */
 export function smallEnough(size: number): boolean {

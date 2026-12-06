@@ -61,6 +61,7 @@ import { findSuspects, findTwins } from "./cleanup";
 import { loadXmas, usePresentWaiting, markXmasOpened, claimLimited, XMAS } from "./xmas";
 import { PresentUnwrap, AppSnow } from "./components/Xmas";
 import { HeaderHat } from "./components/XmasArt";
+import { takeAppCopy } from "./appCopy";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
 import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
@@ -1094,6 +1095,9 @@ export default function App() {
     else { playerWarmed.current = true; setPlayerWarm(false); }
   };
   const openLook = () => {
+    // The preview's copy of the app, made now, before anything moves
+    // (appCopy.ts): when the app already looks as the preview shows it.
+    if (!discoverOpenRef.current && page === "songs" && chromeOpenRef.current && !playerFolded) takeAppCopy();
     if (discoverOpenRef.current) { lookFromDiscover.current = true; setDiscoverOpen(false); }
     // Personalise goes over everything: Account & sync too, which was left
     // open above it after buying Pro from there.
@@ -4348,8 +4352,11 @@ export default function App() {
           <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", ...lanternBackdrop(theme === "dark"), opacity: background.strength / STRENGTH_MAX }} />
           <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", ...ground }} />
         </>}
+        {/* Snow as Custom's own background: as Christmas has it, as strong
+            as the slider says. */}
+        {bgPreset === "snow" && <AppSnow light={!isDarkPalette(TH)} covered={playerExpanded || expandDrag !== null} strength={Math.min(1, 0.35 + background.strength / STRENGTH_MAX * 0.65)} />}
         {/* Christmas: snow over the app, behind everything in it. */}
-        {xmasOn && look.xmas.snow && <AppSnow light={!isDarkPalette(TH)} />}
+        {xmasOn && look.xmas.snow && <AppSnow light={!isDarkPalette(TH)} covered={playerExpanded || expandDrag !== null} />}
 
         {/* On a TV, everything from here to the TV screen below is left out. */}
         {!isTv && <>

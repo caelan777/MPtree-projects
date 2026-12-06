@@ -24,8 +24,9 @@ export type Background = {
 };
 
 /** MPTree's own backgrounds: Lantern's light behind the list, dark or light
- *  with the app (lanternFigure.ts lanternBackdrop). */
-export const BG_PRESETS = ["lantern"] as const;
+ *  with the app (lanternFigure.ts lanternBackdrop), and Christmas's falling
+ *  snow (Caelan, 6 Dec), a limited edition like the snow in Christmas. */
+export const BG_PRESETS = ["lantern", "snow"] as const;
 export type BgPreset = typeof BG_PRESETS[number];
 const isPreset = (v: unknown): v is BgPreset => (BG_PRESETS as readonly unknown[]).includes(v);
 

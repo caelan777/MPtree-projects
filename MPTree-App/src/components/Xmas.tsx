@@ -23,6 +23,9 @@ import { preparePresentSounds, presentPaperSound, presentChimesSound } from "../
 // way a tap on the tile opens it. It ends in Personalise, on Christmas.
 
 const BOUNCE = "cubic-bezier(0.34,1.56,0.64,1)";
+/** How long Settings takes to come up under the present, with room for a
+ *  slow phone: mounting it is the costly part. */
+const SETTLE_MS = 450;
 
 // ─── The present in 3D ───────────────────────────────────────────────────────
 // A wrapped box drawn with CSS 3D (Caelan, 3 Dec: "a 3D present you hold,
@@ -86,8 +89,14 @@ function Gift3D({ boxRef, lidRef, open }: { boxRef: React.Ref<HTMLDivElement>; l
 
 /** Snow over the whole app, behind the songs and the buttons. Grey on a
  *  light colour, where white would not be seen. */
-export function AppSnow({ light }: { light: boolean }) {
-  return <SnowFall amount={28} size={2.4} speed={16} dark={light} style={{ position: "fixed", zIndex: -1, opacity: light ? 0.5 : 0.9 }} />;
+export function AppSnow({ light, covered = false, strength = 1 }: { light: boolean; covered?: boolean; strength?: number }) {
+  // While the big player grows over the app and stays open, the snow behind
+  // it fades out and is taken off the screen: a layer moving under a layer
+  // that moves flickered on some phones (Caelan, 6 Dec). Back once it shrinks.
+  return <SnowFall amount={28} size={2.4} speed={16} dark={light} freeze background fade={(light ? 0.5 : 0.9) * strength}
+    style={{ position: "fixed", zIndex: -1, contain: "strict", transform: "translateZ(0)",
+      opacity: covered ? 0 : 1, visibility: covered ? "hidden" : "visible",
+      transition: covered ? "opacity 0.15s linear, visibility 0s linear 0.15s" : "opacity 0.3s linear 0.1s" }} />;
 }
 
 // ─── The unwrapping ──────────────────────────────────────────────────────────
@@ -172,7 +181,8 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
   const timers = useRef<number[]>([]);
   const stops = useRef<(() => void)[]>([]);
   const done = useRef(false);
-  const later = (ms: number, fn: () => void) => { timers.current.push(window.setTimeout(fn, ms)); };
+  const going = useRef(false);
+  const later =(ms: number, fn: () => void) => { timers.current.push(window.setTimeout(fn, ms)); };
   useEffect(() => () => {
     timers.current.forEach(clearTimeout);
     stops.current.forEach(s => s());
@@ -248,10 +258,14 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
 
   // Into the Personalise row of the real Settings.
   const intoSettings = () => {
-    if (k !== 3) return;
-    setK(4);
+    if (k !== 3 || going.current) return;
+    going.current = true;
+    // Settings opens first, under the present's own ground, and the ground
+    // goes only once it is up: opening it as the ground faded made one
+    // stutter and a sheet sliding through a fade (Caelan, 6 Dec: it flickers).
     onSettings();
-    later(520, () => {
+    later(SETTLE_MS, () => setK(4));
+    later(SETTLE_MS + 520, () => {
       const row = document.querySelector<HTMLElement>('[data-xmas-to="personalise"]');
       if (!row) { intoPersonalise(null); return; }
       const to = onStage(centre(row));
@@ -342,7 +356,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
             <span style={{ position: "absolute", left: 40, top: y + 13, width: 34, height: 4, borderRadius: 2, background: T.muted }} />
           </span>
         ))}
-        <SnowFall amount={10} size={1.8} speed={6} dark={light} />
+        {k >= 2 && <SnowFall amount={10} size={1.8} speed={6} dark={light} />}
       </div>
     );
   };
@@ -352,7 +366,7 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
       {/* The ground: the app's own colour, gone once they fly into the app. */}
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.62)", opacity: k === 0 ? 1 : 0, transition: "opacity 0.4s ease" }} />
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: T.bg, opacity: away || k === 0 ? 0 : 1, transition: "opacity 0.4s ease" }}>
-        <SnowFall amount={14} size={1.6} speed={14} dark={light} style={{ opacity: 0.5 }} />
+        {k >= 1 && <SnowFall amount={14} size={1.6} speed={14} dark={light} style={{ opacity: 0.5 }} />}
       </div>
       <div ref={stage} style={{ position: "absolute", left: "50%", top: "50%", width: 390, height: 844, marginLeft: -195, marginTop: -422, transform: `scale(${scale})`, color: T.text }}>
         <div aria-hidden="true" style={{ position: "absolute", left: -80, top: 190, width: 550, height: 500, background: "radial-gradient(closest-side, rgba(200,32,47,0.22), rgba(200,32,47,0))", opacity: k >= 1 && !away ? 1 : 0, transition: "opacity 0.6s ease" }} />

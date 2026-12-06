@@ -143,7 +143,8 @@ export const FREE = { vinyl: "classic", dark: "classic", light: "classic", card:
 
 /** Christmas is theirs: the present was opened on this phone, or the look
  *  (from the account, on another phone) already wears it. */
-export const ownsXmas = (): boolean => xmasOpened() || look.env === "xmas";
+// From Boxing Day the Christmas style is everyone's, present or not (1.7.19).
+export const ownsXmas = (): boolean => xmasOpened() || look.env === "xmas" || Date.now() >= new Date(2026, 11, 26).getTime();
 
 /** The records anyone may have: the black one, the white one that goes with
  *  the White style, which is free as a whole, and the red Christmas one once

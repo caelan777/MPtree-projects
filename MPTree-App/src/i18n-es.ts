@@ -1181,6 +1181,7 @@ export const ES: Record<string, string> = {
   "Christmas Green": "Verde navideño",
   "A hat on the logo": "Un gorro en el logo",
   "Snow in the app": "Nieve en la app",
+  "Snow": "Nieve",
   "Christmas": "Navidad",
   "Your present": "Tu regalo",
   "Merry Christmas": "Feliz Navidad",

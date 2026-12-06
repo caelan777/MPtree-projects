@@ -793,6 +793,9 @@ function DiscoverViewInner({
     <div
       ref={setRoot}
       aria-hidden={!open}
+      // Discover covers the app: the snow behind it is hidden meanwhile, so it
+      // is not composited under every frame (1.7.19).
+      data-mp-disc={open && shown ? "1" : undefined}
       style={{
         position: "absolute", inset: 0, zIndex: 15, background: T.bg, color: T.text,
         // Hidden, the walls in it still show (they say visible themselves).

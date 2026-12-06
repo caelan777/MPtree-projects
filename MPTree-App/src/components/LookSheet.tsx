@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { copyApp, useTakenCopy as takenCopy } from "../appCopy";
 import { BackButton, PAGE_IN, PageInStyle } from "./FullPage";
 import { viewW, viewLeft } from "../utils";
 import { makeSH, cardPalette, isDarkPalette, SHADE_PREVIEW, type T } from "../themes";
@@ -28,7 +29,8 @@ import { ProQuickSheet } from "./ProQuickSheet";
 import { LOCK_RED } from "./lockRed";
 import { StickerEditor, NameDialog } from "./Stickers";
 import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type StickerEnv, type StickerSetup } from "../stickers";
-import { stickerArt } from "../flowers";
+import { stickerArt, STICKER_KINDS, FLOWER_STICKERS, type StickerKind } from "../flowers";
+import { stickerName as nameOfSticker } from "./Stickers";
 import { KlassiekHat, SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
 import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, isChristmas, christmasEndsAt, limitedKept, type XmasRecord } from "../xmas";
 
@@ -242,47 +244,30 @@ function FlowerScreen({ kind, app, card, tone }: { kind: Flowers; app: T; card: 
  */
 function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width: number; height: number; scale: number; ready: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  // The copy made on the tap that opened the page (appCopy.ts): there from
+  // the first frame, so the preview no longer comes after the page.
+  const [early] = useState(takenCopy);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    if (early && host.current) host.current.replaceChildren(early);
+  }, [early]);
   useEffect(() => {
+    // The first stamp is what the early copy shows already.
+    if (first.current && early) { first.current = false; return; }
+    first.current = false;
     // Not while the page slides in: copying the whole app then made the
     // opening stutter (Caelan, 3 Dec). It is made once the page is still.
     if (!ready) return;
     let second = 0;
     // Two frames on: the app has drawn its new colours by then.
-    const first = requestAnimationFrame(() => {
+    const one = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        const app = document.querySelector<HTMLElement>("[data-app-shell]");
-        const into = host.current;
-        if (!app || !into) return;
-        const copy = app.cloneNode(true) as HTMLElement;
-        copy.removeAttribute("data-app-shell");
-        // Only what is on the screen goes into the copy. The songs below the
-        // screen, a page that is not shown and a second copy of every style
-        // in the app made it as heavy as the rest of Personalise together,
-        // and the page opened slowly (Caelan, 4 Dec). The copy and the app
-        // are the same tree, so the n-th element of one is the n-th of the
-        // other.
-        const from = app.querySelectorAll<HTMLElement>("*");
-        const to = copy.querySelectorAll<HTMLElement>("*");
-        const out: Element[] = [];
-        const H = window.innerHeight;
-        for (let i = 0; i < to.length; i++) {
-          const n = to[i];
-          if (n.tagName === "STYLE" || n.style.display === "none") { out.push(n); continue; }
-          if (n.style.position === "fixed" && Number(n.style.zIndex) >= 400) { out.push(n); continue; }
-          if (n.hasAttribute("data-song-row")) {
-            const r = from[i].getBoundingClientRect();
-            if (r.bottom < -40 || r.top > H + 40) out.push(n);
-          }
-        }
-        out.forEach(n => n.remove());
-        copy.classList.add("mp-copy");
-        copy.style.minHeight = "0";
-        copy.style.height = "100%";
-        into.replaceChildren(copy);
+        const copy = copyApp();
+        if (copy && host.current) host.current.replaceChildren(copy);
       });
     });
-    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
-  }, [stamp, width, height, ready]);
+    return () => { cancelAnimationFrame(one); cancelAnimationFrame(second); };
+  }, [stamp, width, height, ready, early]);
   // The transform also makes this the box that the app's fixed pieces (the
   // small player, the shuffle button) are placed in, so they land where they
   // are on the real screen.
@@ -294,7 +279,7 @@ function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width:
       <div ref={host} style={{
         position: "absolute", top: 0, left: 0, width, height, overflow: "hidden",
         transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none",
-        opacity: ready ? 1 : 0, transition: "opacity 0.2s ease",
+        opacity: ready || early ? 1 : 0, transition: "opacity 0.2s ease",
       }} />
     </>
   );
@@ -552,7 +537,9 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const [page, setPage] = useState<Page>("main");
   // The page has slid in: only then are the two small screens drawn.
   const [settled, setSettled] = useState(false);
-  useEffect(() => { const id = window.setTimeout(() => setSettled(true), 300); return () => clearTimeout(id); }, []);
+  // Just after the slide (TAB_MS): the player under it is made ahead now,
+  // hidden, so showing it costs little.
+  useEffect(() => { const id = window.setTimeout(() => setSettled(true), 230); return () => clearTimeout(id); }, []);
   // Lantern's question, while it is being asked, and how many days Lantern is
   // still shut for after a yes.
   const [asking, setAsking] = useState(false);
@@ -566,7 +553,10 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const [confirming, setConfirming] = useState(false);
   // Stickers: the setup being put together by hand (StickerEditor), and the
   // rename and delete questions on the Stickers page.
-  const [editing, setEditing] = useState<{ env: StickerEnv; id: string | null; items: readonly Sticker[]; name: string } | null>(null);
+  const [editing, setEditing] = useState<{ env: StickerEnv; id: string | null; items: readonly Sticker[]; name: string; adding?: StickerKind } | null>(null);
+  // The Stickers page: which stickers its grid shows (Caelan, 6 Dec: all of
+  // them under the preview, and a way to find one of Aviela's).
+  const [stickerFilter, setStickerFilter] = useState<"all" | "aviela" | "xmas">("all");
   // The Stickers page: Aviela's row opened before anything in it is picked.
   const [avielaRow, setAvielaRow] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -667,7 +657,9 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
 
   // What has been changed and not applied, and whether it needs Pro to keep.
   const changed = hasLookChanges() || theme !== keptTheme || hasBackgroundChanges();
-  const needsPro = !pro && (!isFreeLook(look) || hasBackground(bg));
+  // Snow kept from Christmas is theirs as a background too.
+  const freeBg = !hasBackground(bg) || (bg.preset === "snow" && limitedKept());
+  const needsPro = !pro && (!isFreeLook(look) || !freeBg);
   const apply = () => {
     keepPreview();
     void keepBackground();
@@ -682,12 +674,22 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     endBackgroundPreview();
     onClose();
   };
+  // Putting the old look back redraws the whole app: done while this page
+  // still covers it, and the page slides away only once that is drawn, so
+  // the slide has the frames to itself (Caelan, 6 Dec: leaving without
+  // applying was laggy). Two frames: one to draw the old look, one painted.
+  const leaving = useRef(false);
+  const closeAfterPaint = () => {
+    leaving.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => onClose()));
+  };
   const discard = () => {
+    if (leaving.current) return;
     endPreview();
     endBackgroundPreview();
     if (theme !== keptTheme) onSetTheme(keptTheme);
     setConfirming(false);
-    onClose();
+    closeAfterPaint();
   };
   // The phone's back button takes one step at a time, and asks before it
   // throws anything away.
@@ -1003,6 +1005,17 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
       );
     }
   };
+  // Every sticker there is, for Custom: Aviela's flowers, and Christmas's hat
+  // once Christmas is theirs.
+  const stickerKinds: readonly StickerKind[] = ownsXmas() ? STICKER_KINDS : FLOWER_STICKERS;
+  const stickerFamily = (k: StickerKind): "aviela" | "xmas" => (k === "hat" ? "xmas" : "aviela");
+  /** A sticker tapped in the grid: into Custom's own setup, where it can be
+   *  moved and sized at once. */
+  const addSticker = (k: StickerKind) => {
+    const mine = setupsOf("custom");
+    const one = (stickerSource === "own" ? setup : null) ?? mine[mine.length - 1] ?? null;
+    setEditing({ env: "custom", id: one?.id ?? null, items: one?.items ?? [], name: one?.name ?? setupName("custom", mine), adding: k });
+  };
   /** The tile that stands for stickers put down by hand. */
   const ownArt = (app: T, tone: Tone) => (
     <div style={{ width: 92, height: 64, borderRadius: 12, background: app.bg, border: `1px dashed ${app.muted}`, boxSizing: "border-box", display: "grid", placeItems: "center", position: "relative", overflow: "hidden" }}>
@@ -1183,7 +1196,11 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 {withPlayer && (
                   <div style={pane}>
                     <div style={{ position: "absolute", top: 0, left: 0, width: win.w, height: win.h, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none", opacity: settled ? 1 : 0, transition: "opacity 0.2s ease" }}>
-                      {settled && player}
+                      {/* Made from the start but hidden: React builds a hidden
+                          tree in small pieces, between frames, so the slide
+                          keeps its frames and the player is ready by the
+                          time it shows (Caelan, 6 Dec). */}
+                      <Activity mode={settled ? "visible" : "hidden"}>{player}</Activity>
                     </div>
                   </div>
                 )}
@@ -1359,6 +1376,32 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
               </>
             ) : page === "stickers" ? (
               <>
+                {/* Every sticker, right under the preview, with a filter to
+                    find one (Caelan, 6 Dec). A tap puts it down in your own
+                    stickers, where it is moved and sized by hand. */}
+                <div style={{ display: "flex", gap: 8, padding: "10px 16px 2px", overflowX: "auto", scrollbarWidth: "none" }}>
+                  {([["all", t("All {n}", { n: stickerKinds.length })], ["aviela", "Aviela"], ...(stickerKinds.includes("hat") ? [["xmas", t("Christmas")]] : [])] as [typeof stickerFilter, string][]).map(([id, label]) => (
+                    <button key={id} onClick={() => setStickerFilter(id)} aria-pressed={stickerFilter === id}
+                      style={{ flexShrink: 0, padding: "8px 14px", borderRadius: 18, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
+                        background: stickerFilter === id ? T.accent : "transparent", color: stickerFilter === id ? T.playBtnFg : T.text,
+                        border: `1px solid ${stickerFilter === id ? T.accent : T.border}` }}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", gap: "12px 6px", justifyItems: "center", padding: "10px 12px 0" }}>
+                  {stickerKinds.filter(k => stickerFilter === "all" || stickerFamily(k) === stickerFilter).map(k => {
+                    const a = stickerArt(k, pageTone);
+                    const wide = a.w / a.h > 1.6;
+                    return (
+                      <Tile key={k} T={T} label={nameOfSticker(k)} selected={false} locked={!pro} onClick={() => addSticker(k)}>
+                        <span style={{ width: 64, height: 64, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}`, display: "grid", placeItems: "center" }}>
+                          <img src={a.src} alt="" draggable={false} loading="lazy" decoding="async" style={{ width: wide ? 52 : undefined, height: wide ? undefined : 46, maxWidth: 54, maxHeight: 50 }} />
+                        </span>
+                      </Tile>
+                    );
+                  })}
+                </div>
                 <Group T={T} title={t("Stickers")}>
                   <Tile T={T} label={t("None")} selected={stickerSource === "none" && !avielaRow} onClick={() => { setAvielaRow(false); pick({ flowers: "none", stickers: null }); }}>
                     <FlowerScreen kind="none" app={T} card={cardPalette(card, T)} tone={cardTone} />
@@ -1407,6 +1450,15 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                   <Tile T={T} label="Lantern" selected={bg.preset === "lantern"} locked={!pro} onClick={() => previewBackground({ preset: "lantern" })}>
                     <div style={{ ...bgTile, background: T.bg, ...lanternBackdrop(theme === "dark"), backgroundSize: "190% auto" }} />
                   </Tile>
+                  {/* Christmas's snow, a limited edition: there while it can be
+                      had or was kept, and while it is on. */}
+                  {(limited || limitedKept() || bg.preset === "snow") && (
+                    <Tile T={T} label={t("Snow")} selected={bg.preset === "snow"} locked={!pro && !limitedKept()} onClick={() => previewBackground({ preset: "snow" })}>
+                      <div style={{ ...bgTile, background: T.bg, border: `1px solid ${T.border}`, position: "relative" }}>
+                        <SnowFall amount={9} size={1.5} speed={7} dark={!dark} />
+                      </div>
+                    </Tile>
+                  )}
                 </Grid>
                 {hasBackground(bg) && (
                   <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "18px 16px 0" }}>
@@ -1555,7 +1607,8 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
         {editing && (
           <StickerEditor T={T} initial={editing.items} name={editing.name} own={!!editing.id} quick
             cardTone={editing.env === "aviela" ? avielaTone : cardTone} pageTone={editing.env === "aviela" ? "pink" : pageTone}
-            kinds={editing.env === "xmas" ? ["hat"] : undefined} title={editing.env === "xmas" ? t("Christmas stickers") : undefined}
+            kinds={editing.env === "xmas" ? ["hat"] : editing.env === "custom" ? stickerKinds : undefined} title={editing.env === "xmas" ? t("Christmas stickers") : editing.env === "custom" ? t("Stickers") : undefined}
+            adding={editing.adding}
             onSave={saveSetup} onCancel={() => setEditing(null)} />
         )}
         {renaming && (() => {

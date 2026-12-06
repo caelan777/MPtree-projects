@@ -1181,6 +1181,7 @@ export const NL: Record<string, string> = {
   "Christmas Green": "Kerstgroen",
   "A hat on the logo": "Een muts op het logo",
   "Snow in the app": "Sneeuw in de app",
+  "Snow": "Sneeuw",
   "Christmas": "Kerst",
   "Your present": "Je cadeau",
   "Merry Christmas": "Vrolijk kerstfeest",
