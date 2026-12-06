@@ -218,6 +218,10 @@ export function HeaderHat({ cardRef, collapsed, hidden, animate, size = 1.2 }: {
   size?: number;
 }) {
   const [boxes, setBoxes] = useState<{ full: Box | null; mini: Box | null }>({ full: null, mini: null });
+  // The round button's hat shows only once the fold is done and it was
+  // measured there: shown at once, it sat under the button first and then
+  // jumped onto it (Caelan, 6 Dec).
+  const [miniAt, setMiniAt] = useState<boolean | null>(null);
   useLayoutEffect(() => {
     const card = cardRef.current;
     if (!card) return;
@@ -242,7 +246,7 @@ export function HeaderHat({ cardRef, collapsed, hidden, animate, size = 1.2 }: {
     // The card folds with a transition: measured mid-fold the small mark is
     // not where it ends up, and the hat sat beside the round button (Caelan,
     // 6 Dec). Measured again once the fold is done.
-    const settle = [setTimeout(measure, 120), setTimeout(measure, 450), setTimeout(measure, 900)];
+    const settle = [setTimeout(measure, 120), setTimeout(() => { measure(); setMiniAt(collapsed); }, 450), setTimeout(measure, 900)];
     card.addEventListener("transitionend", measure);
     return () => { ro.disconnect(); window.removeEventListener("resize", measure); card.removeEventListener("transitionend", measure); settle.forEach(clearTimeout); };
   }, [cardRef, collapsed]);
@@ -254,5 +258,5 @@ export function HeaderHat({ cardRef, collapsed, hidden, animate, size = 1.2 }: {
       <ChristmasHat size={size} />
     </span>
   );
-  return <>{one(boxes.full, !collapsed)}{one(boxes.mini, collapsed)}</>;
+  return <>{one(boxes.full, !collapsed)}{one(boxes.mini, collapsed && miniAt === true)}</>;
 }

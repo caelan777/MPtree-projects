@@ -247,26 +247,33 @@ function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width:
   // The copy made on the tap that opened the page (appCopy.ts): there from
   // the first frame, so the preview no longer comes after the page.
   const [early] = useState(takenCopy);
-  const first = useRef(true);
+  // What the copy on show was made of: a change of `ready` alone needs no new one.
+  const made = useRef(early ? `${stamp}|${width}|${height}` : "");
   useLayoutEffect(() => {
     if (early && host.current) host.current.replaceChildren(early);
   }, [early]);
   useEffect(() => {
-    // The first stamp is what the early copy shows already.
-    if (first.current && early) { first.current = false; return; }
-    first.current = false;
+    const key = `${stamp}|${width}|${height}`;
+    if (key === made.current) return;
     // Not while the page slides in: copying the whole app then made the
     // opening stutter (Caelan, 3 Dec). It is made once the page is still.
     if (!ready) return;
-    let second = 0;
+    let second = 0, again = 0;
+    const take = () => {
+      const copy = copyApp();
+      if (copy && host.current) { host.current.replaceChildren(copy); made.current = key; }
+    };
     // Two frames on: the app has drawn its new colours by then.
     const one = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        const copy = copyApp();
-        if (copy && host.current) host.current.replaceChildren(copy);
+        take();
+        // Snow just put on shows its flakes a moment later (SnowFall): copied
+        // now it was empty until something else changed (Caelan, 6 Dec).
+        // Copied once more when they are there.
+        if (document.querySelector("[data-app-shell] [data-mp-snow]:not(:has(.mp-xmas-fall))")) again = window.setTimeout(take, 750);
       });
     });
-    return () => { cancelAnimationFrame(one); cancelAnimationFrame(second); };
+    return () => { cancelAnimationFrame(one); cancelAnimationFrame(second); clearTimeout(again); };
   }, [stamp, width, height, ready, early]);
   // The transform also makes this the box that the app's fixed pieces (the
   // small player, the shuffle button) are placed in, so they land where they
@@ -557,8 +564,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   // The Stickers page: which stickers its grid shows (Caelan, 6 Dec: all of
   // them under the preview, and a way to find one of Aviela's).
   const [stickerFilter, setStickerFilter] = useState<"all" | "aviela" | "xmas">("all");
-  // The Stickers page: Aviela's row opened before anything in it is picked.
-  const [avielaRow, setAvielaRow] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   // A photo picked for the background, being placed.
@@ -1013,8 +1018,11 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
    *  moved and sized at once. */
   const addSticker = (k: StickerKind) => {
     const mine = setupsOf("custom");
-    const one = (stickerSource === "own" ? setup : null) ?? mine[mine.length - 1] ?? null;
-    setEditing({ env: "custom", id: one?.id ?? null, items: one?.items ?? [], name: one?.name ?? setupName("custom", mine), adding: k });
+    // Custom's stickers are one setup: what is on grows by this one; with
+    // nothing on, it starts again empty, in that same setup.
+    const on = stickerSource === "own" ? setup : null;
+    const one = on ?? mine[mine.length - 1] ?? null;
+    setEditing({ env: "custom", id: one?.id ?? null, items: on?.items ?? [], name: one?.name ?? setupName("custom", mine), adding: k });
   };
   /** The tile that stands for stickers put down by hand. */
   const ownArt = (app: T, tone: Tone) => (
@@ -1375,11 +1383,33 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 )}
               </>
             ) : page === "stickers" ? (
+              // One page, top to bottom (Caelan, 6 Dec): what is on now and
+              // what to do with it, then every sticker with a filter, a tap
+              // putting it down by hand, then Aviela's ready-made sets.
               <>
-                {/* Every sticker, right under the preview, with a filter to
-                    find one (Caelan, 6 Dec). A tap puts it down in your own
-                    stickers, where it is moved and sized by hand. */}
-                <div style={{ display: "flex", gap: 8, padding: "10px 16px 2px", overflowX: "auto", scrollbarWidth: "none" }}>
+                {(() => {
+                  const btn = { padding: "9px 16px", borderRadius: 20, fontSize: 14, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", flexShrink: 0 } as const;
+                  const name = stickerSource === "own" && setup ? setup.name
+                    : stickerSource === "aviela" ? `Aviela, ${FLOWER_NAMES[look.flowers as AvielaFlowers] ?? ""}` : null;
+                  return (
+                    <div style={{ margin: "12px 12px 0", padding: "12px 14px", border: `1px solid ${T.border}`, borderRadius: 18, display: "flex", alignItems: "center", gap: 10 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ ...sh.lbl, margin: 0 }}>{t("On your screen")}</div>
+                        <div style={{ fontSize: 15, fontWeight: 700, color: name ? T.text : T.muted, marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {name ?? t("No stickers yet")}
+                        </div>
+                      </div>
+                      {stickerSource === "own" && (
+                        <button onClick={() => setup && setEditing({ env: "custom", id: setup.id, items: setup.items, name: setup.name })} style={{ ...btn, border: "none", background: T.accent, color: T.playBtnFg }}
+>{t("Change")}</button>
+                      )}
+                      {stickerSource !== "none" && (
+                        <button onClick={() => pick({ flowers: "none", stickers: null })} style={{ ...btn, border: `1px solid ${T.border}`, background: "transparent", color: T.text }}>{t("Remove")}</button>
+                      )}
+                    </div>
+                  );
+                })()}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "16px 16px 2px", overflowX: "auto", scrollbarWidth: "none" }}>
                   {([["all", t("All {n}", { n: stickerKinds.length })], ["aviela", "Aviela"], ...(stickerKinds.includes("hat") ? [["xmas", t("Christmas")]] : [])] as [typeof stickerFilter, string][]).map(([id, label]) => (
                     <button key={id} onClick={() => setStickerFilter(id)} aria-pressed={stickerFilter === id}
                       style={{ flexShrink: 0, padding: "8px 14px", borderRadius: 18, fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
@@ -1389,12 +1419,14 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     </button>
                   ))}
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", gap: "12px 6px", justifyItems: "center", padding: "10px 12px 0" }}>
+                <div style={{ ...note, padding: "8px 20px 0" }}>{t("Tap a sticker to put it on your screen. Then drag it where you want it.")}</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(76px, 1fr))", gap: "12px 6px", justifyItems: "center", padding: "12px 12px 0" }}>
                   {stickerKinds.filter(k => stickerFilter === "all" || stickerFamily(k) === stickerFilter).map(k => {
                     const a = stickerArt(k, pageTone);
                     const wide = a.w / a.h > 1.6;
+                    const used = stickerSource === "own" && !!setup?.items.some(x => x.k === k);
                     return (
-                      <Tile key={k} T={T} label={nameOfSticker(k)} selected={false} locked={!pro} onClick={() => addSticker(k)}>
+                      <Tile key={k} T={T} label={nameOfSticker(k)} selected={used} locked={!pro} onClick={() => addSticker(k)}>
                         <span style={{ width: 64, height: 64, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}`, display: "grid", placeItems: "center" }}>
                           <img src={a.src} alt="" draggable={false} loading="lazy" decoding="async" style={{ width: wide ? 52 : undefined, height: wide ? undefined : 46, maxWidth: 54, maxHeight: 50 }} />
                         </span>
@@ -1402,19 +1434,8 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     );
                   })}
                 </div>
-                <Group T={T} title={t("Stickers")}>
-                  <Tile T={T} label={t("None")} selected={stickerSource === "none" && !avielaRow} onClick={() => { setAvielaRow(false); pick({ flowers: "none", stickers: null }); }}>
-                    <FlowerScreen kind="none" app={T} card={cardPalette(card, T)} tone={cardTone} />
-                  </Tile>
-                  <Tile T={T} label="Aviela" selected={stickerSource !== "none" || avielaRow} locked={!pro} onClick={() => setAvielaRow(true)}>
-                    <FlowerScreen kind="sprig" app={T} card={cardPalette(card, T)} tone={cardTone} />
-                  </Tile>
-                </Group>
-                {(stickerSource !== "none" || avielaRow) && (
-                  <Group T={T} title={t("Flowers in the app")}>
-                    <Tile T={T} label={t("Custom")} selected={stickerSource === "own"} locked={!pro} onClick={() => chooseOwn("custom")}>
-                      {ownArt(T, pageTone)}
-                    </Tile>
+                {stickerFilter !== "xmas" && (
+                  <Group T={T} title={t("Ready-made")}>
                     {FLOWER_KINDS.map(id => (
                       <Tile key={id} T={T} label={FLOWER_NAMES[id]} selected={stickerSource === "aviela" && look.flowers === id} locked={!pro}
                         onClick={() => pick({ flowers: id, stickers: null })}>
@@ -1423,8 +1444,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     ))}
                   </Group>
                 )}
-                {stickerSource === "own" && ownStickers("custom")}
-                <div style={note}>{t("Aviela's flowers on your own colours, or your own stickers put down by hand. They sit behind your songs and buttons, so they never cover anything you tap.")}</div>
+                <div style={note}>{t("Stickers sit behind your songs and buttons, so they never cover anything you tap.")}</div>
               </>
             ) : page === "background" ? (
               // Design 16B (Caelan, 21 Nov): everything as tiles. Their own
