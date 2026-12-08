@@ -13,6 +13,9 @@
 
 <!-- Canonical domain: mp-tree.net, attached to the Cloudflare Pages project. -->
 <link rel="canonical" href="https://mp-tree.net/">
+<link rel="alternate" hreflang="en" href="https://mp-tree.net/">
+<link rel="alternate" hreflang="ru" href="https://mp-tree.net/ru">
+<link rel="alternate" hreflang="x-default" href="https://mp-tree.net/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MPTree">
 <meta property="og:title" content="MPTree: free offline music player for Android and Windows">
@@ -50,7 +53,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=56">
+<link rel="stylesheet" href="assets/site.css?v=57">
 </head>
 <body>
 
@@ -94,13 +97,16 @@
       <p class="kicker">Free music player for Android and Windows</p>
       <h1>Your music.<br>On your device.</h1>
       <p class="lede">
-        MPTree plays the music files already on your phone or computer. No subscription, no
-        internet needed. <span class="wide-only">It is free, and nothing you listen to ever leaves your device.</span>
+        MPTree plays the music on your phone or computer, and finds free songs to download
+        when you have none yet. No subscription, no internet needed.
+        <span class="wide-only">Nothing you listen to ever leaves your device.</span>
       </p>
       <!-- Android is Google Play only since October 2026; Windows comes from
-           the Microsoft Store. Keep the cid on the Store link. -->
+           the Microsoft Store. Keep the cid on the Store link, and the
+           referrer on the Play links: Play Console counts installs per
+           utm_medium (hero, get, download, ru) under Acquisition. -->
       <div class="cta">
-        <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree"
+        <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dhero"
            target="_blank" rel="noopener">
           <img src="assets/img/google-play-badge.png?v=47" alt="Get it on Google Play" width="564" height="168">
         </a>
@@ -108,13 +114,17 @@
           <img src="assets/img/microsoft-store-badge.svg?v=48" alt="Download from the Microsoft Store" width="161" height="44">
         </a>
       </div>
+      <!-- Real numbers from Play Console (rating 4.29, 2,611 downloads on
+           7 December 2026). Update them by hand; never round up. -->
+      <p class="proof"><span class="star" aria-hidden="true">★</span> 4.3 on Google Play <span class="dot" aria-hidden="true">·</span> 2,500+ downloads</p>
     </div>
 
   </section>
 
   <!-- ── Interface. Real screenshots of the app, so they cannot drift from
-       the real thing. The phones are MPTree 1.7.0, captured with
-       Branding/store/app-screens/capture/flows-site-1.7.0.mjs; run it again
+       the real thing. The phones are MPTree 1.7.22, captured with
+       Branding/store/app-screens/capture/flows-site-1.7.22.mjs (Discover gets
+       invented songs there, never real artists); run it again
        when the interface changes, then Branding/build-site-images.mjs. ─────────────────────────────────────── -->
   <section id="look" class="section wrap">
     <h2>How it looks</h2>
@@ -135,24 +145,24 @@
       <div class="phone-row">
         <div class="phone">
           <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=49"
-                 srcset="assets/img/screens/songs-720.webp?v=49 720w, assets/img/screens/songs-1080.webp?v=49 1080w" sizes="360px"
+            <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=50"
+                 srcset="assets/img/screens/songs-720.webp?v=50 720w, assets/img/screens/songs-1080.webp?v=50 1080w" sizes="360px"
                  alt="The MPTree song list, with a track playing in the bar at the bottom"
                  width="1080" height="2160" loading="lazy">
           </div>
         </div>
         <div class="phone">
           <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=49"
-                 srcset="assets/img/screens/playlists-720.webp?v=49 720w, assets/img/screens/playlists-1080.webp?v=49 1080w" sizes="360px"
+            <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=50"
+                 srcset="assets/img/screens/playlists-720.webp?v=50 720w, assets/img/screens/playlists-1080.webp?v=50 1080w" sizes="360px"
                  alt="The MPTree playlists page, with the automatic playlists above your own"
                  width="1080" height="2160" loading="lazy">
           </div>
         </div>
         <div class="phone">
           <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=49"
-                 srcset="assets/img/screens/discover-720.webp?v=49 720w, assets/img/screens/discover-1080.webp?v=49 1080w" sizes="360px"
+            <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=50"
+                 srcset="assets/img/screens/discover-720.webp?v=50 720w, assets/img/screens/discover-1080.webp?v=50 1080w" sizes="360px"
                  alt="Discover in MPTree: search free music, and the songs popular this week, each with a download button"
                  width="1080" height="2160" loading="lazy">
           </div>
@@ -217,13 +227,35 @@
     </ul>
   </section>
 
+  <!-- ── Pro. What the €2.99 buys, shown with the app's own player styles
+       (MPTree-App/public/pro-shots, made small by Branding/build-site-images.mjs). -->
+  <section id="pro" class="section wrap">
+    <div class="pro">
+      <div class="pro-copy">
+        <h2>MPTree Pro</h2>
+        <p class="section-lede">One payment of €2.99, no subscription. Everything above stays free, Pro adds the extras.</p>
+        <ul class="pro-list">
+          <li>Player styles, like the marble record</li>
+          <li>More records and app icons</li>
+          <li>Your songs and playlists on all your devices</li>
+        </ul>
+        <p class="pro-note">Get it inside the app. On Android you can try it first: one short ad gives you a day of Pro.</p>
+      </div>
+      <div class="pro-shots">
+        <img src="assets/img/pro/lantern.webp?v=1" alt="The Lantern player style: a glowing green record" width="440" height="609" loading="lazy">
+        <img src="assets/img/pro/marble.webp?v=1" alt="The marble record player style" width="440" height="609" loading="lazy">
+        <img src="assets/img/pro/aviela.webp?v=1" alt="A flower record player style on pink" width="440" height="609" loading="lazy">
+      </div>
+    </div>
+  </section>
+
   <!-- ── Download and install ─────────────────────────────────────────── -->
   <section id="get" class="section wrap">
     <div class="get">
       <h2>Get MPTree</h2>
       <p>Free, for Android 7.0 or newer and Windows 10 or 11. No account needed.</p>
       <div class="cta cta-center">
-        <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree"
+        <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dget"
            target="_blank" rel="noopener">
           <img src="assets/img/google-play-badge.png?v=47" alt="Get it on Google Play" width="564" height="168">
         </a>
@@ -298,10 +330,10 @@
       </div>
     </div>
     <p>An offline music player. Built by Verkuijl.</p>
-    <p class="fine"><a href="/privacy">Privacy Policy</a></p>
+    <p class="fine"><a href="/privacy">Privacy Policy</a> · <a href="/ru" hreflang="ru" lang="ru">Русский</a></p>
   </div>
 </footer>
 
-<script src="assets/site.js?v=51" defer></script>
+<script src="assets/site.js?v=52" defer></script>
 </body>
 </html>

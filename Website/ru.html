@@ -1,0 +1,297 @@
+<!doctype html>
+<!-- The Russian homepage, /ru. Most of MPTree's active phones are in Russia
+     (566 of 921 in December 2026). Google Play payments and PayPal do not work
+     there, so this page leaves out Pro and the support button. Keep its text
+     in step with index.html when that changes.
+     Pinned to the dark ground on purpose. Dark is MPTree's home, and the vinyl
+     hero only reads there. See the note at the top of assets/site.css. -->
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPTree: бесплатный музыкальный плеер без интернета для Android и Windows</title>
+<meta name="description" content="Бесплатный музыкальный плеер без интернета для Android и Windows. MPTree играет MP3 и другие музыкальные файлы с вашего устройства. Без подписки и без интернета.">
+<meta name="theme-color" content="#000000">
+
+<!-- Canonical domain: mp-tree.net, attached to the Cloudflare Pages project. -->
+<link rel="canonical" href="https://mp-tree.net/ru">
+<link rel="alternate" hreflang="en" href="https://mp-tree.net/">
+<link rel="alternate" hreflang="ru" href="https://mp-tree.net/ru">
+<link rel="alternate" hreflang="x-default" href="https://mp-tree.net/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MPTree">
+<meta property="og:title" content="MPTree: бесплатный музыкальный плеер без интернета">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:description" content="Бесплатный музыкальный плеер без интернета для Android и Windows. MPTree играет MP3 и другие музыкальные файлы с вашего устройства. Без подписки и без интернета.">
+<meta property="og:url" content="https://mp-tree.net/ru">
+<meta property="og:image" content="https://mp-tree.net/assets/img/og-image.png?v=45">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="MPTree. Your music. On your device.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://mp-tree.net/assets/img/og-image.png?v=45">
+
+<!-- Structured data, so search engines know MPTree is an app. No rating on
+     purpose: add aggregateRating only with real Google Play numbers. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "MPTree",
+  "description": "Бесплатный музыкальный плеер без интернета для Android и Windows.",
+  "inLanguage": "ru",
+  "url": "https://mp-tree.net/ru",
+  "image": "https://mp-tree.net/assets/img/og-image.png",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Android, Windows",
+  "downloadUrl": "https://mp-tree.net/download",
+  "offers": [
+    { "@type": "Offer", "name": "MPTree", "price": "0", "priceCurrency": "EUR" }
+  ]
+}
+</script>
+
+<link rel="icon" type="image/svg+xml" href="assets/icon/favicon.svg?v=2">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icon/favicon-32.png?v=2">
+<link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
+
+<link rel="stylesheet" href="assets/tokens.css?v=45">
+<link rel="stylesheet" href="assets/site.css?v=57">
+</head>
+<body>
+
+<a class="skip" href="#main">Перейти к содержанию</a>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="brand" href="/ru" aria-label="MPTree, главная">
+      <img src="assets/img/mptree-mark-white.svg" alt="" width="26" height="26" class="mark">
+      <span>MPTree</span>
+    </a>
+    <nav class="bar-nav">
+      <a href="#look">Как выглядит</a>
+      <a href="#features">Возможности</a>
+      <a class="btn btn-sm btn-violet" href="#get"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Скачать</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ── Hero. The record is the background, the text sits over it, and it
+       spins on its spindle as you scroll. Driven by assets/site.js. ────── -->
+  <section class="hero">
+
+    <div class="hero-disc" aria-hidden="true">
+      <div class="disc">
+        <!-- A phone gets the smaller record; it is dimmed there anyway. -->
+        <picture>
+          <source media="(max-width: 560px)" srcset="assets/img/vinyl-800.webp?v=1">
+          <img src="assets/img/vinyl.webp?v=45" alt="" width="1000" height="1000" fetchpriority="high">
+        </picture>
+      </div>
+      <div class="disc-label">
+        <img src="assets/img/mptree-mark-black.svg" alt="" width="26" height="26">
+      </div>
+    </div>
+
+    <div class="wrap hero-copy">
+      <p class="kicker">Бесплатный плеер для Android и Windows</p>
+      <h1>Ваша музыка.<br>Без интернета.</h1>
+      <p class="lede">
+        MPTree играет музыку с вашего телефона или компьютера, а если её пока нет,
+        находит бесплатные песни для скачивания. Без подписки и без интернета.
+        <span class="wide-only">То, что вы слушаете, никогда не покидает устройство.</span>
+      </p>
+      <!-- Android is Google Play only since October 2026; Windows comes from
+           the Microsoft Store. Keep the cid on the Store link, and the
+           referrer on the Play links: Play Console counts installs per
+           utm_medium (hero, get, download, ru) under Acquisition. -->
+      <div class="cta">
+        <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;hl=ru&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dru"
+           target="_blank" rel="noopener">
+          <img src="assets/img/google-play-badge.png?v=47" alt="Доступно в Google Play" width="564" height="168">
+        </a>
+        <a class="store-badge wide-only" href="https://get.microsoft.com/installer/download/9PN3L88V4H58?cid=website_cta_psi">
+          <img src="assets/img/microsoft-store-badge.svg?v=48" alt="Скачать из Microsoft Store" width="161" height="44">
+        </a>
+      </div>
+      <!-- Real numbers from Play Console (rating 4.29, 2,611 downloads on
+           7 December 2026). Update them by hand; never round up. -->
+      <p class="proof"><span class="star" aria-hidden="true">★</span> 4,3 в Google Play <span class="dot" aria-hidden="true">·</span> более 2 500 загрузок</p>
+    </div>
+
+  </section>
+
+  <!-- ── Interface. Real screenshots of the app, so they cannot drift from
+       the real thing. The phones are MPTree 1.7.22, captured with
+       Branding/store/app-screens/capture/flows-site-1.7.22.mjs (Discover gets
+       invented songs there, never real artists); run it again
+       when the interface changes, then Branding/build-site-images.mjs. ─────────────────────────────────────── -->
+  <section id="look" class="section wrap">
+    <h2>Как это выглядит</h2>
+    <p class="section-lede">
+      Прямо из приложения: ваши песни, плейлисты и Discover с бесплатной музыкой.
+    </p>
+
+    <!-- Android or Windows. Both are pictures of the real interface; the
+         buttons only swap which one shows (assets/site.js). Without script
+         the Android one stays, which is the default anyway. -->
+    <div class="look-switch" role="tablist" aria-label="Какой MPTree">
+      <button type="button" role="tab" aria-selected="true" aria-controls="look-android" data-look="android">Android</button>
+      <button type="button" role="tab" aria-selected="false" aria-controls="look-windows" data-look="windows">Windows</button>
+    </div>
+
+    <div id="look-android" role="tabpanel">
+    <div class="phone-strip">
+      <div class="phone-row">
+        <div class="phone">
+          <div class="phone-screen">
+            <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=50"
+                 srcset="assets/img/screens/songs-720.webp?v=50 720w, assets/img/screens/songs-1080.webp?v=50 1080w" sizes="360px"
+                 alt="Список песен в MPTree, внизу играет трек"
+                 width="1080" height="2160" loading="lazy">
+          </div>
+        </div>
+        <div class="phone">
+          <div class="phone-screen">
+            <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=50"
+                 srcset="assets/img/screens/playlists-720.webp?v=50 720w, assets/img/screens/playlists-1080.webp?v=50 1080w" sizes="360px"
+                 alt="Плейлисты в MPTree: автоматические над вашими собственными"
+                 width="1080" height="2160" loading="lazy">
+          </div>
+        </div>
+        <div class="phone">
+          <div class="phone-screen">
+            <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=50"
+                 srcset="assets/img/screens/discover-720.webp?v=50 720w, assets/img/screens/discover-1080.webp?v=50 1080w" sizes="360px"
+                 alt="Discover в MPTree: поиск бесплатной музыки и популярные песни недели с кнопкой загрузки"
+                 width="1080" height="2160" loading="lazy">
+          </div>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <div id="look-windows" role="tabpanel" hidden>
+      <div class="desk">
+        <div class="desk-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+        <img class="desk-shot" src="assets/img/screens/windows-1920.webp?v=45"
+             srcset="assets/img/screens/windows-960.webp?v=45 960w, assets/img/screens/windows-1920.webp?v=45 1920w" sizes="(max-width: 1008px) 92vw, 960px"
+             alt="MPTree на Windows: боковая панель, список песен и пластинка справа"
+             width="1920" height="1140" loading="lazy">
+      </div>
+      <p class="look-note"><a href="https://get.microsoft.com/installer/download/9PN3L88V4H58?cid=website_cta_psi">Скачать для Windows</a></p>
+    </div>
+  </section>
+
+  <!-- ── Features ─────────────────────────────────────────────────────── -->
+  <section id="features" class="section wrap">
+    <h2>Что умеет MPTree</h2>
+
+    <ul class="grid">
+      <li>
+        <h3>Работает без интернета</h3>
+        <p>Всё играет прямо с телефона, поэтому музыка работает в самолёте, в метро и везде, где нет сети.</p>
+      </li>
+      <li>
+        <h3>Бесплатная музыка</h3>
+        <p>Discover находит бесплатные песни на Audius и в Internet Archive. Скачайте песню, и она будет играть без интернета, как и вся ваша библиотека.</p>
+      </li>
+      <li>
+        <h3>Плейлисты, которые собираются сами</h3>
+        <p>Избранное, недавно прослушанные, самые популярные и новые добавленные обновляются, пока вы слушаете. Можно создавать и свои.</p>
+      </li>
+      <li>
+        <h3>Эквалайзер и кроссфейд</h3>
+        <p>Настройте звук под себя, плавно переходите от трека к треку, ускоряйте или замедляйте песни.</p>
+      </li>
+      <li>
+        <h3>Обрезка трека</h3>
+        <p>Оставьте только нужную часть песни и сохраните её как новый файл. Оригинал не меняется.</p>
+      </li>
+      <li>
+        <h3>Управление отовсюду</h3>
+        <p>Переключайте треки и ставьте паузу с экрана блокировки, из шторки уведомлений или с виджета на рабочем столе.</p>
+      </li>
+      <li>
+        <h3>Резервные копии</h3>
+        <p>Сохраните плейлисты, обложки и музыку в один файл, храните его на Google Диске, OneDrive или Dropbox и восстановите всё на новом телефоне.</p>
+      </li>
+    </ul>
+  </section>
+
+  <!-- ── Download and install ─────────────────────────────────────────── -->
+  <section id="get" class="section wrap">
+    <div class="get">
+      <h2>Скачать MPTree</h2>
+      <p>Бесплатно, для Android 7.0 и новее и Windows 10 или 11. Аккаунт не нужен.</p>
+      <div class="cta cta-center">
+        <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;hl=ru&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dru"
+           target="_blank" rel="noopener">
+          <img src="assets/img/google-play-badge.png?v=47" alt="Доступно в Google Play" width="564" height="168">
+        </a>
+        <a class="store-badge wide-only" href="https://get.microsoft.com/installer/download/9PN3L88V4H58?cid=website_cta_psi">
+          <img src="assets/img/microsoft-store-badge.svg?v=48" alt="Скачать из Microsoft Store" width="161" height="44">
+        </a>
+      </div>
+
+      <!-- Two steps. Google Play is the only way in for Android since
+           October 2026; the website no longer hands out its own copy. -->
+      <ol class="steps">
+        <li>
+          <span class="step-n">1</span>
+          <!-- strong, not b: .steps b is display:block so that the step title
+               sits on its own line, which turns an inline b into a line break. -->
+          <div><b>Установите</b><p>Нажмите кнопку, затем <strong>Установить</strong> на странице Google Play. Регистрироваться не нужно.</p></div>
+        </li>
+        <li>
+          <span class="step-n">2</span>
+          <div><b>Разрешите найти музыку</b><p>Откройте MPTree и разрешите доступ к аудиофайлам. Появится ваша библиотека, и можно слушать.</p></div>
+        </li>
+      </ol>
+
+    </div>
+  </section>
+
+  <!-- There was a comment section here, run by Cusdis. Their service went
+       down and stayed down, and their repository is archived, so it was
+       taken out rather than left showing an empty white box. -->
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="foot-top">
+      <div class="brand">
+        <img src="assets/img/mptree-mark-white.svg" alt="" width="20" height="20" class="mark">
+        <span>MPTree</span>
+      </div>
+      <div class="socials">
+        <a href="https://www.tiktok.com/@mp_tree3" target="_blank" rel="noopener" aria-label="MPTree в TikTok">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M16.6 5.82a4.28 4.28 0 0 1-1.06-2.6h-3.15v13.66a2.7 2.7 0 1 1-2.7-2.7c.24 0 .48.03.7.09V11.1a5.83 5.83 0 0 0-.7-.04A5.85 5.85 0 1 0 15.5 16.9V9.4a7.4 7.4 0 0 0 4.5 1.51V7.76a4.28 4.28 0 0 1-3.4-1.94z"/>
+          </svg>
+        </a>
+        <a href="https://www.instagram.com/mptree33" target="_blank" rel="noopener" aria-label="MPTree в Instagram">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/>
+          </svg>
+        </a>
+        <a href="https://x.com/mp_tree3" target="_blank" rel="noopener" aria-label="MPTree в X">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+          </svg>
+        </a>
+      </div>
+    </div>
+    <p>Музыкальный плеер без интернета. Автор: Verkuijl.</p>
+    <p class="fine"><a href="/privacy" hreflang="en">Политика конфиденциальности (англ.)</a> · <a href="/" hreflang="en" lang="en">English</a></p>
+  </div>
+</footer>
+
+<script src="assets/site.js?v=52" defer></script>
+</body>
+</html>
