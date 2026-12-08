@@ -108,10 +108,11 @@ a { color: inherit; text-decoration: none; }
 /* Download, and the store button it turns into (site.js picks which and
    sets the width). The word keeps the box its size without script; the
    badges sit on it, held to the right edge. The box clips them while its
-   width moves, so the badge wipes in from the right. */
+   width moves, so the badge wipes in from the right. No rounding
+   of its own: that cut the badge's corners on a phone. */
 .bar-dl {
   position: relative; display: inline-flex; align-items: center; justify-content: flex-end;
-  height: 36px; overflow: hidden; border-radius: 8px;
+  height: 36px; overflow: hidden;
 }
 .bar-dl.can-move { transition: width 0.5s var(--mp-ease); }
 .bar-dl > * { transition: opacity 0.35s var(--mp-ease), transform 0.5s var(--mp-ease); }
