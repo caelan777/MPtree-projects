@@ -90,17 +90,16 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ── Top bar ──────────────────────────────────────────────────────────── */
-.bar {
-  position: sticky; top: 0; z-index: 50;
-  background: color-mix(in srgb, var(--mp-bg) 86%, transparent);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--mp-border);
-}
-.bar-in { display: flex; align-items: center; justify-content: space-between; height: 62px; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: var(--mp-weight-heavy); letter-spacing: -0.03em; font-size: 17px; }
-.bar-nav { display: flex; align-items: center; gap: 20px; }
-.bar-nav a { color: var(--mp-muted); font-size: var(--mp-text-small); font-weight: var(--mp-weight-medium); }
-.bar-nav a:hover { color: var(--mp-text); }
+/* Plain and quiet: the page's own black behind it, no blur, no button.
+   The wordmark on the left, three words on the right, all on one line
+   with the content's edges. Download is the one link in full white. */
+.bar { position: sticky; top: 0; z-index: 50; background: var(--mp-bg); }
+.bar-in { display: flex; align-items: center; justify-content: space-between; height: 76px; }
+.brand { display: flex; align-items: center; gap: 11px; font-weight: var(--mp-weight-heavy); letter-spacing: -0.035em; font-size: 21px; }
+.brand .mark { width: 28px; height: 28px; }
+.bar-nav { display: flex; align-items: center; gap: 36px; }
+.bar-nav a { color: var(--mp-text-sub); font-size: 15px; font-weight: var(--mp-weight-bold); letter-spacing: -0.01em; transition: color var(--mp-motion-fast) var(--mp-ease); }
+.bar-nav a:hover, .bar-nav .bar-dl { color: var(--mp-text); }
 .bar-nav .btn, .bar-nav .btn:hover { color: var(--mp-on-accent); }
 /* White on the violet: black on it is only 3.7:1. */
 .bar-nav .btn-violet, .bar-nav .btn-violet:hover { color: #fff; }
@@ -208,7 +207,7 @@ a { color: inherit; text-decoration: none; }
 .disc-label img { width: 42%; height: auto; }
 
 /* ── Sections ─────────────────────────────────────────────────────────── */
-.section { padding: 78px 24px; border-top: 1px solid var(--mp-border); }
+.section { padding: 78px 24px; }
 .section h2 {
   margin: 0;
   font-size: clamp(26px, 3.6vw, 38px);
@@ -396,7 +395,7 @@ a { color: inherit; text-decoration: none; }
 .ad-body { color: var(--mp-text); font-size: var(--mp-text-body); text-align: center; }
 
 /* Flush section (download page uses .wrap on <main>, so sections don't re-wrap) */
-.section-flush { padding: 64px 0 0; border-top: 1px solid var(--mp-border); margin-top: 56px; }
+.section-flush { padding: 64px 0 0; margin-top: 56px; }
 .section-flush h2 {
   margin: 0;
   font-size: clamp(24px, 3.4vw, 34px);
@@ -470,7 +469,7 @@ a { color: inherit; text-decoration: none; }
 .prose a:hover { opacity: 0.75; }
 
 /* ── Footer ───────────────────────────────────────────────────────────── */
-.foot { border-top: 1px solid var(--mp-border); padding: 38px 0 60px; }
+.foot { padding: 38px 0 60px; }
 .foot-in { display: flex; flex-direction: column; gap: 10px; }
 .foot-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .foot p { margin: 0; font-size: var(--mp-text-small); color: var(--mp-muted); max-width: 62ch; }
@@ -494,8 +493,10 @@ a { color: inherit; text-decoration: none; }
 }
 @media (max-width: 780px) {
   .section { padding: 56px 24px; }
-  .bar-nav { gap: 14px; }
-  .bar-nav a:not(.btn) { display: none; }
+  .bar-in { height: 64px; }
+  .brand { font-size: 19px; }
+  .bar-nav { gap: 22px; }
+  .bar-nav a:not(.btn):not(.bar-dl) { display: none; }
   /* download.html's nav has no Download button to fall back on (the whole
      page IS the download), so its links must not disappear on mobile like
      the homepage's do. Without this the top-right nav was dead on a phone. */
@@ -708,57 +709,59 @@ html.has-intro { --enter: 2.9s; }
 }
 
 /* ── The record ───────────────────────────────────────────────────────
-   Never behind the copy. A wide screen puts it beside the copy, starting
-   just past the longest line ("On your device.", which ends near 50% + 70px
-   from 1080px up), as large as it can be while its label stays on screen.
-   Up to 900px the hero turns into one centred column, like a record
-   sleeve: the whole record on top, the words under it, and all of it, the
-   Play button included, on the first screen (svh is the screen with the
-   browser's bars showing). These rules come last and replace the record
-   positions above. */
+   Landscape (a computer, a tablet or phone on its side): the record sits
+   beside the copy, starting just past the longest line ("On your device.",
+   which ends near 50% + 70px from 1080px up), as large as it can be while
+   its label stays on screen.
+   Portrait up to 900px: one centred column, like a record sleeve: the
+   whole record on top, the words under it, and all of it, the Play button
+   included, on the first screen (svh is the screen with the browser's bars
+   showing). These rules come last and replace the record positions above. */
 .hero-disc { z-index: 1; left: calc(50% + 110px); right: auto; width: min(1000px, 64vw); }
 .hero-copy { z-index: 2; }
 @media (max-width: 1080px) {
   .hero-disc { left: calc(50% + 90px); width: 62vw; }
 }
-@media (max-width: 900px) {
+/* A phone on its side: little height, so less air around the copy. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .hero { min-height: calc(100svh - 76px); padding: 20px 0 28px; }
+  .hero h1 { font-size: min(46px, 11svh); }
+  .lede { margin-top: 12px; }
+  .cta { margin-top: 18px; }
+}
+@media (max-width: 900px) and (orientation: portrait) {
   .hero {
-    flex-direction: column; justify-content: center;
-    min-height: calc(100vh - 62px); min-height: calc(100svh - 62px);
-    padding: 18px 0 40px; text-align: center;
+    flex-direction: column; justify-content: center; text-align: center;
+    min-height: calc(100vh - 64px); min-height: calc(100svh - 64px);
+    padding: 14px 0 36px;
   }
   .hero-disc {
     position: relative; top: auto; right: auto; left: auto; transform: none; flex: none;
-    width: min(78vw, 400px); width: min(78vw, 36svh, 400px);
-    margin: 0 auto 28px;
+    /* The record as large as the first screen allows, the Play button still on it. */
+    width: min(94vw, 46vh, 480px); width: min(94vw, 46svh, 480px);
+    margin: 0 auto 26px;
   }
   .lede { margin-left: auto; margin-right: auto; text-wrap: balance; }
-  .cta { justify-content: center; margin-top: 28px; }
+  .cta { justify-content: center; margin-top: 26px; }
 }
-/* A short phone: a smaller record and tighter gaps keep the Play button on
-   the first screen. */
-@media (max-width: 900px) and (max-height: 700px) {
-  .hero { padding: 10px 0 28px; }
-  .hero-disc { width: min(78vw, 30svh, 400px); margin-bottom: 20px; }
-  .cta { margin-top: 20px; }
+/* A short phone: a little less record and tighter gaps keep the Play button
+   on the first screen. */
+@media (max-width: 900px) and (orientation: portrait) and (max-height: 700px) {
+  .hero { padding: 8px 0 24px; }
+  .hero-disc { width: min(84vw, 38svh, 460px); margin-bottom: 18px; }
+  .cta { margin-top: 18px; }
 }
 @media (max-width: 560px) {
   /* Two lines at any phone width: "On your device." never breaks. */
   .hero h1 { font-size: min(40px, 10.2vw); }
-  .lede { font-size: 16px; margin-top: 16px; }
+  .lede { font-size: 16px; margin-top: 14px; }
 }
 
 /* ── The intro's calm, carried into the page ─────────────────────────
-   Little text, so what is left is set carefully: a mono number over each
-   heading, headings and pictures that rise into place as they scroll in
-   (site.js adds .in), and a thin line under the top bar that fills as the
-   page is read. */
+   Little text, so what is left is set carefully: headings and pictures
+   rise into place as they scroll in (site.js adds .in). No numbers and no
+   rules between the parts: the space does the dividing. */
 
-.sec-n {
-  margin: 0 0 14px; font-family: var(--mp-font-mono); font-size: 11px;
-  letter-spacing: 0.2em; color: var(--mp-muted);
-}
-.sec-n::after { content: ""; display: inline-block; width: 28px; height: 1px; margin-left: 12px; vertical-align: middle; background: var(--mp-border); }
 .kicker { letter-spacing: 0.22em; }
 .lede { max-width: 34ch; }
 @media (max-width: 900px) { .lede { max-width: 36ch; } }
@@ -779,7 +782,7 @@ html.has-intro { --enter: 2.9s; }
   letter-spacing: 0.2em; text-transform: uppercase; color: var(--mp-muted);
 }
 
-/* Features: nine short rows, numbered like a tracklist. Three columns on a
+/* Features: nine short rows. Three columns on a
    wide screen, two on a tablet, one on a phone. */
 .feats {
   list-style: none; margin: 38px 0 0; padding: 0;
@@ -787,10 +790,8 @@ html.has-intro { --enter: 2.9s; }
   border-top: 1px solid var(--mp-border);
 }
 .feats li {
-  display: grid; grid-template-columns: 34px 1fr; column-gap: 8px; align-items: baseline;
   padding: 20px 0 22px; border-bottom: 1px solid var(--mp-border);
 }
-.feats .n { grid-row: span 2; font-family: var(--mp-font-mono); font-size: 11px; color: var(--mp-muted); letter-spacing: 0.08em; }
 .feats h3 { margin: 0; font-size: 17px; font-weight: var(--mp-weight-bold); letter-spacing: -0.02em; }
 .feats p { margin: 4px 0 0; font-size: var(--mp-text-small); color: var(--mp-text-sub); }
 @media (max-width: 900px) { .feats { grid-template-columns: repeat(2, 1fr); } }
@@ -808,7 +809,6 @@ html.has-intro { --enter: 2.9s; }
   font-family: var(--mp-font-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mp-muted);
 }
 .get-meta li { white-space: nowrap; }
-.get .sec-n::after { display: none; }
 
 /* Rise into place, the way the intro's quote does. Only with script, so
    nothing is hidden when site.js does not run. */
@@ -820,13 +820,7 @@ html.reveal [data-reveal]:not(.in) { opacity: 0; transform: translateY(14px); }
 /* One column comes in row by row as it scrolls, so no extra wait. */
 @media (max-width: 560px) { html.reveal .feats [data-reveal] { transition-delay: 0ms; } }
 
-/* The thin line under the top bar, filling as the page scrolls. */
-.bar-line {
-  position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
-  background: var(--mp-text); transform-origin: left; transform: scaleX(var(--read, 0));
-}
 
 @media (prefers-reduced-motion: reduce) {
   html.reveal [data-reveal]:not(.in) { opacity: 1; transform: none; }
-  .bar-line { display: none; }
 }

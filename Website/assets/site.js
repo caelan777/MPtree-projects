@@ -63,29 +63,6 @@
     for (var r = 0; r < reveal.length; r++) seen.observe(reveal[r]);
   }
 
-  /* ── The thin line under the top bar ─────────────────────────────────
-   * It fills as the page is read, the way the intro's line fills.
-   */
-  var bar = document.querySelector(".bar");
-  if (bar && !reduceMotion) {
-    var lineEl = document.createElement("span");
-    lineEl.className = "bar-line";
-    lineEl.setAttribute("aria-hidden", "true");
-    bar.appendChild(lineEl);
-    var lineTick = false;
-    function read() {
-      lineTick = false;
-      var max = document.documentElement.scrollHeight - window.innerHeight;
-      lineEl.style.setProperty("--read", max > 0 ? Math.min(1, window.scrollY / max).toFixed(4) : "0");
-    }
-    window.addEventListener("scroll", function () {
-      if (lineTick) return;
-      lineTick = true;
-      window.requestAnimationFrame(read);
-    }, { passive: true });
-    read();
-  }
-
   /* The comment section used to be loaded here, lazily, from Cusdis. Their
    * service returns 521 and their repository is archived, so the whole thing
    * is gone. Nothing on the site loads from a third party any more. */
