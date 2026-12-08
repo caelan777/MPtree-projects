@@ -63,6 +63,52 @@
     for (var r = 0; r < reveal.length; r++) seen.observe(reveal[r]);
   }
 
+  /* ── The Download link becomes a store button ───────────────────────
+   * Once the hero's store buttons have scrolled away under the top bar, the
+   * bar's Download link turns into one: Google Play when the screen stands
+   * upright (a phone), the Microsoft Store when it lies down (a computer).
+   * Its width moves from the word to the badge so nothing beside it jumps.
+   */
+  var bar = document.querySelector(".bar");
+  var dl = document.querySelector(".bar-dl");
+  var heroCta = document.querySelector(".hero .cta");
+  if (bar && dl && heroCta && "IntersectionObserver" in window) {
+    var dlText = dl.querySelector(".bar-dl-text");
+    var landscape = window.matchMedia("(orientation: landscape)");
+    var playLink = heroCta.querySelector('a[href*="play.google.com"]');
+    var msLink = heroCta.querySelector('a[href*="microsoft.com"]');
+    var dlHome = { href: dl.getAttribute("href"), target: dl.getAttribute("target") };
+    var past = false;
+    function badgeWidth(img) { return img.offsetHeight * (img.getAttribute("width") / img.getAttribute("height")); }
+    function setDl() {
+      var to = !past ? "" : (landscape.matches && msLink ? "ms" : (playLink ? "play" : ""));
+      bar.classList.toggle("to-play", to === "play");
+      bar.classList.toggle("to-ms", to === "ms");
+      var img = to ? dl.querySelector(".bar-badge-" + to) : null;
+      dl.style.width = (img ? badgeWidth(img) : dlText.offsetWidth) + "px";
+      var src = to === "play" ? playLink : to === "ms" ? msLink : null;
+      dl.setAttribute("href", src ? src.getAttribute("href") : dlHome.href);
+      if (src) {
+        dl.setAttribute("target", "_blank"); dl.setAttribute("rel", "noopener");
+        dl.setAttribute("aria-label", src.querySelector("img").getAttribute("alt"));
+      } else {
+        if (dlHome.target) dl.setAttribute("target", dlHome.target); else dl.removeAttribute("target");
+        dl.removeAttribute("rel"); dl.removeAttribute("aria-label");
+      }
+    }
+    new IntersectionObserver(function (entries) {
+      var en = entries[entries.length - 1];
+      past = !en.isIntersecting && en.boundingClientRect.top < 0;
+      setDl();
+    }, { rootMargin: "-" + bar.offsetHeight + "px 0px 0px 0px" }).observe(heroCta);
+    if (landscape.addEventListener) landscape.addEventListener("change", setDl);
+    window.addEventListener("resize", setDl);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(setDl);
+    setDl();
+    /* Only now may the width move, so the first paint does not slide. */
+    window.requestAnimationFrame(function () { dl.classList.add("can-move"); });
+  }
+
   /* The comment section used to be loaded here, lazily, from Cusdis. Their
    * service returns 521 and their repository is archived, so the whole thing
    * is gone. Nothing on the site loads from a third party any more. */

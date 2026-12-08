@@ -29,6 +29,10 @@ body {
   overflow-x: hidden;
 }
 
+/* No scrollbar on the right: the page still scrolls, by wheel, touch and keys. */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+
 img { max-width: 100%; display: block; }
 a { color: inherit; text-decoration: none; }
 
@@ -100,6 +104,28 @@ a { color: inherit; text-decoration: none; }
 .bar-nav { display: flex; align-items: center; gap: 36px; }
 .bar-nav a { color: var(--mp-text-sub); font-size: 15px; font-weight: var(--mp-weight-bold); letter-spacing: -0.01em; transition: color var(--mp-motion-fast) var(--mp-ease); }
 .bar-nav a:hover, .bar-nav .bar-dl { color: var(--mp-text); }
+
+/* Download, and the store button it turns into (site.js picks which and
+   sets the width). The word keeps the box its size without script; the
+   badges sit on it, held to the right edge. The box clips them while its
+   width moves, so the badge wipes in from the right. */
+.bar-dl {
+  position: relative; display: inline-flex; align-items: center; justify-content: flex-end;
+  height: 36px; overflow: hidden; border-radius: 8px;
+}
+.bar-dl.can-move { transition: width 0.5s var(--mp-ease); }
+.bar-dl > * { transition: opacity 0.35s var(--mp-ease), transform 0.5s var(--mp-ease); }
+.bar-dl-text { white-space: nowrap; }
+.bar-badge { position: absolute; top: 0; right: 0; height: 36px; width: auto; max-width: none; opacity: 0; transform: translateY(12px); pointer-events: none; }
+.bar.to-play .bar-dl-text, .bar.to-ms .bar-dl-text { opacity: 0; transform: translateY(-12px); }
+.bar.to-play .bar-badge-play, .bar.to-ms .bar-badge-ms { opacity: 1; transform: none; }
+@media (max-width: 780px) {
+  .bar-dl, .bar-badge { height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-dl.can-move, .bar-dl > * { transition: none; }
+}
+
 .bar-nav .btn, .bar-nav .btn:hover { color: var(--mp-on-accent); }
 /* White on the violet: black on it is only 3.7:1. */
 .bar-nav .btn-violet, .bar-nav .btn-violet:hover { color: #fff; }
@@ -500,7 +526,12 @@ a { color: inherit; text-decoration: none; }
   /* download.html's nav has no Download button to fall back on (the whole
      page IS the download), so its links must not disappear on mobile like
      the homepage's do. Without this the top-right nav was dead on a phone. */
-  .bar-nav-dl a:not(.btn) { display: inline-block; padding: 12px 0; font-size: 13px; }
+  .bar-nav-dl a:not(.btn):not(.bar-dl) { display: inline-block; padding: 12px 0; font-size: 13px; }
+}
+@media (max-width: 400px) {
+  .bar-nav { gap: 14px; }
+  .brand { gap: 9px; font-size: 17px; }
+  .brand .mark { width: 24px; height: 24px; }
 }
 @media (max-width: 560px) {
   .grid { grid-template-columns: 1fr; }
@@ -738,7 +769,7 @@ html.has-intro { --enter: 2.9s; }
   .hero-disc {
     position: relative; top: auto; right: auto; left: auto; transform: none; flex: none;
     /* The record as large as the first screen allows, the Play button still on it. */
-    width: min(94vw, 46vh, 480px); width: min(94vw, 46svh, 480px);
+    width: min(90vw, 44vh, 460px); width: min(90vw, 44svh, 460px);
     margin: 0 auto 26px;
   }
   .lede { margin-left: auto; margin-right: auto; text-wrap: balance; }
