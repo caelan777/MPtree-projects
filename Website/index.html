@@ -53,7 +53,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=64">
+<link rel="stylesheet" href="assets/site.css?v=65">
 <!-- The intro (see "The intro" in site.css): on every load, never with
      reduced motion. Decided here, before the first paint, so the page never
      flashes before it. -->
@@ -75,7 +75,7 @@
 (function () {
   var root = document.documentElement;
   if (!root.classList.contains("has-intro")) return;
-  var quotes = [["Where words fail, music speaks.", "Hans Christian Andersen"], ["Where words leave off, music begins.", "Heinrich Heine"], ["The pause is as important as the note.", "Truman Fisher"], ["Music is the language of the spirit. It opens the secret of life bringing peace, abolishing strife.", "Kahlil Gibran"], ["Music, when soft voices die, vibrates in the memory.", "Percy Bysshe Shelley"], ["Music is your own experience, your thoughts, your wisdom.", "Charlie Parker"], ["Without music, life would be a mistake.", "Friedrich Nietzsche"], ["in this cruel world, words cant describe how i feel", "Caelan Verkuijl"], ["i shall not be limited by words", "Caelan Verkuijl"]];
+  var quotes = [["Where words fail, music speaks.", "Hans Christian Andersen"], ["Where words leave off, music begins.", "Heinrich Heine"], ["The pause is as important as the note.", "Truman Fisher"], ["Music is the language of the spirit. It opens the secret of life bringing peace, abolishing strife.", "Kahlil Gibran"], ["Music, when soft voices die, vibrates in the memory.", "Percy Bysshe Shelley"], ["Music is your own experience, your thoughts, your wisdom.", "Charlie Parker"], ["Without music, life would be a mistake.", "Friedrich Nietzsche"], ["in this cruel world words cant describe how u feel", "Caelan Verkuijl"], ["i shall not be limited by words", "Caelan Verkuijl"]];
   // A different quote from the one shown last time.
   var last = -1;
   try { var seen = sessionStorage.getItem("mp-quote"); if (seen !== null) last = +seen; } catch (e) {}
@@ -338,6 +338,6 @@
   </div>
 </footer>
 
-<script src="assets/site.js?v=56" defer></script>
+<script src="assets/site.js?v=57" defer></script>
 </body>
 </html>

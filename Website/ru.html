@@ -56,7 +56,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=64">
+<link rel="stylesheet" href="assets/site.css?v=65">
 <!-- The intro (see "The intro" in site.css): on every load, never with
      reduced motion. Decided here, before the first paint, so the page never
      flashes before it. -->
@@ -78,7 +78,7 @@
 (function () {
   var root = document.documentElement;
   if (!root.classList.contains("has-intro")) return;
-  var quotes = [["Там, где бессильны слова, говорит музыка.", "Ганс Христиан Андерсен"], ["Где кончаются слова, начинается музыка.", "Генрих Гейне"], ["Пауза так же важна, как нота.", "Трумэн Фишер"], ["Музыка это язык духа. Она открывает тайну жизни, неся мир и прекращая раздоры.", "Халиль Джебран"], ["Музыка, когда смолкнут нежные голоса, звучит в памяти.", "Перси Биши Шелли"], ["Музыка это твой собственный опыт, твои мысли, твоя мудрость.", "Чарли Паркер"], ["Без музыки жизнь была бы ошибкой.", "Фридрих Ницше"], ["в этом жестоком мире слова не могут описать, что я чувствую", "Caelan Verkuijl"], ["я не буду ограничен словами", "Caelan Verkuijl"]];
+  var quotes = [["Там, где бессильны слова, говорит музыка.", "Ганс Христиан Андерсен"], ["Где кончаются слова, начинается музыка.", "Генрих Гейне"], ["Пауза так же важна, как нота.", "Трумэн Фишер"], ["Музыка это язык духа. Она открывает тайну жизни, неся мир и прекращая раздоры.", "Халиль Джебран"], ["Музыка, когда смолкнут нежные голоса, звучит в памяти.", "Перси Биши Шелли"], ["Музыка это твой собственный опыт, твои мысли, твоя мудрость.", "Чарли Паркер"], ["Без музыки жизнь была бы ошибкой.", "Фридрих Ницше"], ["в этом жестоком мире слова не могут описать, что ты чувствуешь", "Caelan Verkuijl"], ["я не буду ограничен словами", "Caelan Verkuijl"]];
   // A different quote from the one shown last time.
   var last = -1;
   try { var seen = sessionStorage.getItem("mp-quote"); if (seen !== null) last = +seen; } catch (e) {}
@@ -314,6 +314,6 @@
   </div>
 </footer>
 
-<script src="assets/site.js?v=56" defer></script>
+<script src="assets/site.js?v=57" defer></script>
 </body>
 </html>
