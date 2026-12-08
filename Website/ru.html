@@ -3,8 +3,8 @@
      (566 of 921 in December 2026). Google Play payments and PayPal do not work
      there, so this page leaves out Pro and the support button. Keep its text
      in step with index.html when that changes.
-     Pinned to the dark ground on purpose. Dark is MPTree's home, and the vinyl
-     hero only reads there. See the note at the top of assets/site.css. -->
+     Pinned to the dark ground on purpose. Dark is MPTree's home. Only the
+     intro is light. See the note at the top of assets/site.css. -->
 <html lang="ru" data-theme="dark">
 <head>
 <meta charset="UTF-8">
@@ -56,9 +56,55 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=57">
+<link rel="stylesheet" href="assets/site.css?v=58">
+<!-- The intro (see "The intro" in site.css): once per visit, never with
+     reduced motion. Decided here, before the first paint, so the page never
+     flashes before it. -->
+<script>try{if(!sessionStorage.getItem("mp-intro")&&!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.classList.add("intro-on");sessionStorage.setItem("mp-intro","1")}}catch(e){}</script>
 </head>
 <body>
+
+<div class="intro" id="intro" aria-hidden="true">
+  <div class="intro-tiles"></div>
+  <figure class="intro-copy">
+    <img src="assets/img/mptree-mark-black.svg" alt="" width="34" height="34">
+    <blockquote class="intro-line">“Там, где бессильны слова, говорит музыка.”</blockquote>
+    <figcaption class="intro-by">Ганс Христиан Андерсен</figcaption>
+  </figure>
+  <div class="intro-bar"></div>
+</div>
+<script>
+/* The intro: one quote, picked at random each visit, and the tiles, each
+   with its own moment to flicker in and out. A tap or a key skips it; it
+   ends by itself after three seconds either way. Caelan's own two lines
+   keep his lower case on purpose. */
+(function () {
+  var root = document.documentElement;
+  if (!root.classList.contains("intro-on")) return;
+  var quotes = [["Там, где бессильны слова, говорит музыка.", "Ганс Христиан Андерсен"], ["Где кончаются слова, начинается музыка.", "Генрих Гейне"], ["Пауза так же важна, как нота.", "Трумэн Фишер"], ["Музыка это язык духа. Она открывает тайну жизни, неся мир и прекращая раздоры.", "Халиль Джебран"], ["Музыка, когда смолкнут нежные голоса, звучит в памяти.", "Перси Биши Шелли"], ["Музыка это твой собственный опыт, твои мысли, твоя мудрость.", "Чарли Паркер"], ["Без музыки жизнь была бы ошибкой.", "Фридрих Ницше"], ["в этом жестоком мире слова не могут описать, что я чувствую", "Caelan Verkuijl"], ["я не буду ограничен словами", "Caelan Verkuijl"]];
+  var q = quotes[Math.floor(Math.random() * quotes.length)];
+  var line = document.querySelector("#intro .intro-line");
+  line.textContent = "\u201c" + q[0] + "\u201d";
+  if (q[0].length > 70) line.classList.add("intro-long");
+  document.querySelector("#intro .intro-by").textContent = q[1];
+  // A wave from the middle of the screen outwards, with a little spread so
+  // it does not look mechanical. Close greys, so nothing flashes.
+  var tones = ["#e7e7e7", "#ebebeb", "#eeeeee", "#f2f2f2"], html = "";
+  var cols = window.matchMedia("(max-width: 560px)").matches ? 5 : 12;
+  var tileH = window.innerWidth / cols / 1.6, rows = Math.ceil(window.innerHeight / tileH);
+  for (var n = 0; n < 300; n++) {
+    var dx = (n % cols + 0.5) / cols - 0.5, dy = (Math.floor(n / cols) + 0.5) / rows - 0.5;
+    var d = Math.min(1, Math.sqrt(dx * dx + dy * dy) / 0.71), jitter = Math.random() * 0.1;
+    html += '<i style="--a:' + (d * 0.4 + jitter).toFixed(2) + 's;--b:' + (1.55 + d * 0.4 + jitter).toFixed(2) +
+      's;--t:' + tones[Math.floor(Math.random() * tones.length)] + '"></i>';
+  }
+  document.querySelector("#intro .intro-tiles").innerHTML = html;
+  function end() { root.classList.remove("intro-on"); }
+  document.getElementById("intro").addEventListener("click", end);
+  window.addEventListener("keydown", end, { once: true });
+  setTimeout(end, 3000);
+})();
+</script>
 
 <a class="skip" href="#main">Перейти к содержанию</a>
 
@@ -78,8 +124,8 @@
 
 <main id="main">
 
-  <!-- ── Hero. The record is the background, the text sits over it, and it
-       spins on its spindle as you scroll. Driven by assets/site.js. ────── -->
+  <!-- ── Hero. The record sits beside the copy (below it on a phone) and
+       spins on its spindle as you scroll. Driven by assets/site.js. -->
   <section class="hero">
 
     <div class="hero-disc" aria-hidden="true">
@@ -96,13 +142,9 @@
     </div>
 
     <div class="wrap hero-copy">
-      <p class="kicker">Бесплатный плеер для Android и Windows</p>
+      <p class="kicker">Плеер без интернета</p>
       <h1>Ваша музыка.<br>Без интернета.</h1>
-      <p class="lede">
-        MPTree играет музыку с вашего телефона или компьютера, а если её пока нет,
-        находит бесплатные песни для скачивания. Без подписки и без интернета.
-        <span class="wide-only">То, что вы слушаете, никогда не покидает устройство.</span>
-      </p>
+      <p class="lede">Ваши файлы или бесплатные песни из приложения. Без подписки, без интернета.</p>
       <!-- Android is Google Play only since October 2026; Windows comes from
            the Microsoft Store. Keep the cid on the Store link, and the
            referrer on the Play links: Play Console counts installs per
@@ -123,52 +165,55 @@
 
   </section>
 
-  <!-- ── Interface. Real screenshots of the app, so they cannot drift from
+  <!-- ── 01 Interface. Real screenshots of the app, so they cannot drift from
        the real thing. The phones are MPTree 1.7.22, captured with
        Branding/store/app-screens/capture/flows-site-1.7.22.mjs (Discover gets
-       invented songs there, never real artists); run it again
-       when the interface changes, then Branding/build-site-images.mjs. ─────────────────────────────────────── -->
+       invented songs there, never real artists); run it again when the
+       interface changes, then Branding/build-site-images.mjs. -->
   <section id="look" class="section wrap">
-    <h2>Как это выглядит</h2>
-    <p class="section-lede">
-      Прямо из приложения: ваши песни, плейлисты и Discover с бесплатной музыкой.
-    </p>
+    <p class="sec-n" data-reveal>01</p>
+    <h2 data-reveal>Как это выглядит</h2>
 
-    <!-- Android or Windows. Both are pictures of the real interface; the
-         buttons only swap which one shows (assets/site.js). Without script
-         the Android one stays, which is the default anyway. -->
-    <div class="look-switch" role="tablist" aria-label="Какой MPTree">
+    <!-- Android or Windows: the buttons only swap which picture shows
+         (assets/site.js). Without script the Android one stays. -->
+    <div class="look-switch" role="tablist" aria-label="Какой MPTree" data-reveal>
       <button type="button" role="tab" aria-selected="true" aria-controls="look-android" data-look="android">Android</button>
       <button type="button" role="tab" aria-selected="false" aria-controls="look-windows" data-look="windows">Windows</button>
     </div>
 
     <div id="look-android" role="tabpanel">
-    <div class="phone-strip">
+    <div class="phone-strip" data-reveal>
       <div class="phone-row">
-        <div class="phone">
-          <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=50"
-                 srcset="assets/img/screens/songs-720.webp?v=50 720w, assets/img/screens/songs-1080.webp?v=50 1080w" sizes="360px"
-                 alt="Список песен в MPTree, внизу играет трек"
-                 width="1080" height="2160" loading="lazy">
+        <figure class="phone-fig">
+          <div class="phone">
+            <div class="phone-screen">
+              <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=50"
+                   srcset="assets/img/screens/songs-720.webp?v=50 720w, assets/img/screens/songs-1080.webp?v=50 1080w" sizes="360px"
+                   alt="Список песен в MPTree, внизу играет трек" width="1080" height="2160" loading="lazy">
+            </div>
           </div>
-        </div>
-        <div class="phone">
-          <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=50"
-                 srcset="assets/img/screens/playlists-720.webp?v=50 720w, assets/img/screens/playlists-1080.webp?v=50 1080w" sizes="360px"
-                 alt="Плейлисты в MPTree: автоматические над вашими собственными"
-                 width="1080" height="2160" loading="lazy">
+          <figcaption class="cap">Песни</figcaption>
+        </figure>
+        <figure class="phone-fig">
+          <div class="phone">
+            <div class="phone-screen">
+              <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=50"
+                   srcset="assets/img/screens/playlists-720.webp?v=50 720w, assets/img/screens/playlists-1080.webp?v=50 1080w" sizes="360px"
+                   alt="Плейлисты в MPTree: автоматические над вашими собственными" width="1080" height="2160" loading="lazy">
+            </div>
           </div>
-        </div>
-        <div class="phone">
-          <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=50"
-                 srcset="assets/img/screens/discover-720.webp?v=50 720w, assets/img/screens/discover-1080.webp?v=50 1080w" sizes="360px"
-                 alt="Discover в MPTree: поиск бесплатной музыки и популярные песни недели с кнопкой загрузки"
-                 width="1080" height="2160" loading="lazy">
+          <figcaption class="cap">Плейлисты</figcaption>
+        </figure>
+        <figure class="phone-fig">
+          <div class="phone">
+            <div class="phone-screen">
+              <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=50"
+                   srcset="assets/img/screens/discover-720.webp?v=50 720w, assets/img/screens/discover-1080.webp?v=50 1080w" sizes="360px"
+                   alt="Discover в MPTree: поиск бесплатной музыки и популярные песни недели с кнопкой загрузки" width="1080" height="2160" loading="lazy">
+            </div>
           </div>
-        </div>
+          <figcaption class="cap">Discover</figcaption>
+        </figure>
       </div>
     </div>
     </div>
@@ -178,54 +223,31 @@
         <div class="desk-bar" aria-hidden="true"><span></span><span></span><span></span></div>
         <img class="desk-shot" src="assets/img/screens/windows-1920.webp?v=45"
              srcset="assets/img/screens/windows-960.webp?v=45 960w, assets/img/screens/windows-1920.webp?v=45 1920w" sizes="(max-width: 1008px) 92vw, 960px"
-             alt="MPTree на Windows: боковая панель, список песен и пластинка справа"
-             width="1920" height="1140" loading="lazy">
+             alt="MPTree на Windows: боковая панель, список песен и пластинка справа" width="1920" height="1140" loading="lazy">
       </div>
       <p class="look-note"><a href="https://get.microsoft.com/installer/download/9PN3L88V4H58?cid=website_cta_psi">Скачать для Windows</a></p>
     </div>
   </section>
 
-  <!-- ── Features ─────────────────────────────────────────────────────── -->
+  <!-- ── 02 Features: a name and one short line each. -->
   <section id="features" class="section wrap">
-    <h2>Что умеет MPTree</h2>
-
-    <ul class="grid">
-      <li>
-        <h3>Работает без интернета</h3>
-        <p>Всё играет прямо с телефона, поэтому музыка работает в самолёте, в метро и везде, где нет сети.</p>
-      </li>
-      <li>
-        <h3>Бесплатная музыка</h3>
-        <p>Discover находит бесплатные песни на Audius и в Internet Archive. Скачайте песню, и она будет играть без интернета, как и вся ваша библиотека.</p>
-      </li>
-      <li>
-        <h3>Плейлисты, которые собираются сами</h3>
-        <p>Избранное, недавно прослушанные, самые популярные и новые добавленные обновляются, пока вы слушаете. Можно создавать и свои.</p>
-      </li>
-      <li>
-        <h3>Эквалайзер и кроссфейд</h3>
-        <p>Настройте звук под себя, плавно переходите от трека к треку, ускоряйте или замедляйте песни.</p>
-      </li>
-      <li>
-        <h3>Обрезка трека</h3>
-        <p>Оставьте только нужную часть песни и сохраните её как новый файл. Оригинал не меняется.</p>
-      </li>
-      <li>
-        <h3>Управление отовсюду</h3>
-        <p>Переключайте треки и ставьте паузу с экрана блокировки, из шторки уведомлений или с виджета на рабочем столе.</p>
-      </li>
-      <li>
-        <h3>Резервные копии</h3>
-        <p>Сохраните плейлисты, обложки и музыку в один файл, храните его на Google Диске, OneDrive или Dropbox и восстановите всё на новом телефоне.</p>
-      </li>
+    <p class="sec-n" data-reveal>02</p>
+    <h2 data-reveal>Что умеет MPTree</h2>
+    <ul class="feats">
+      <li data-reveal style="--i:0"><span class="n">01</span><h3>Без интернета</h3><p>Играет без сети.</p></li>
+      <li data-reveal style="--i:1"><span class="n">02</span><h3>Бесплатная музыка</h3><p>Скачивайте песни в приложении.</p></li>
+      <li data-reveal style="--i:2"><span class="n">03</span><h3>Умные плейлисты</h3><p>Собираются сами.</p></li>
+      <li data-reveal style="--i:3"><span class="n">04</span><h3>Звук</h3><p>Эквалайзер, кроссфейд, скорость.</p></li>
+      <li data-reveal style="--i:4"><span class="n">05</span><h3>Обрезка</h3><p>Оставьте любимую часть.</p></li>
+      <li data-reveal style="--i:5"><span class="n">06</span><h3>Управление</h3><p>Экран блокировки и виджеты.</p></li>
     </ul>
   </section>
 
-  <!-- ── Download and install ─────────────────────────────────────────── -->
+  <!-- ── 03 Download. -->
   <section id="get" class="section wrap">
-    <div class="get">
+    <div class="get" data-reveal>
+      <p class="sec-n">03</p>
       <h2>Скачать MPTree</h2>
-      <p>Бесплатно, для Android 7.0 и новее и Windows 10 или 11. Аккаунт не нужен.</p>
       <div class="cta cta-center">
         <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;hl=ru&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dru"
            target="_blank" rel="noopener">
@@ -235,29 +257,11 @@
           <img src="assets/img/microsoft-store-badge.svg?v=48" alt="Скачать из Microsoft Store" width="161" height="44">
         </a>
       </div>
-
-      <!-- Two steps. Google Play is the only way in for Android since
-           October 2026; the website no longer hands out its own copy. -->
-      <ol class="steps">
-        <li>
-          <span class="step-n">1</span>
-          <!-- strong, not b: .steps b is display:block so that the step title
-               sits on its own line, which turns an inline b into a line break. -->
-          <div><b>Установите</b><p>Нажмите кнопку, затем <strong>Установить</strong> на странице Google Play. Регистрироваться не нужно.</p></div>
-        </li>
-        <li>
-          <span class="step-n">2</span>
-          <div><b>Разрешите найти музыку</b><p>Откройте MPTree и разрешите доступ к аудиофайлам. Появится ваша библиотека, и можно слушать.</p></div>
-        </li>
-      </ol>
-
+      <p class="get-meta">Android 7+ <span aria-hidden="true">·</span> Windows 10 и 11 <span aria-hidden="true">·</span> Без аккаунта</p>
     </div>
   </section>
 
-  <!-- There was a comment section here, run by Cusdis. Their service went
-       down and stayed down, and their repository is archived, so it was
-       taken out rather than left showing an empty white box. -->
-
+  
 </main>
 
 <footer class="foot">
@@ -292,6 +296,6 @@
   </div>
 </footer>
 
-<script src="assets/site.js?v=52" defer></script>
+<script src="assets/site.js?v=53" defer></script>
 </body>
 </html>

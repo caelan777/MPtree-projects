@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- Pinned to the dark ground on purpose. Dark is MPTree's home, and the vinyl
-     hero only reads there. See the note at the top of assets/site.css. -->
+<!-- Pinned to the dark ground on purpose. Dark is MPTree's home. Only the
+     intro is light. See the note at the top of assets/site.css. -->
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
@@ -53,9 +53,55 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=57">
+<link rel="stylesheet" href="assets/site.css?v=58">
+<!-- The intro (see "The intro" in site.css): once per visit, never with
+     reduced motion. Decided here, before the first paint, so the page never
+     flashes before it. -->
+<script>try{if(!sessionStorage.getItem("mp-intro")&&!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documentElement.classList.add("intro-on");sessionStorage.setItem("mp-intro","1")}}catch(e){}</script>
 </head>
 <body>
+
+<div class="intro" id="intro" aria-hidden="true">
+  <div class="intro-tiles"></div>
+  <figure class="intro-copy">
+    <img src="assets/img/mptree-mark-black.svg" alt="" width="34" height="34">
+    <blockquote class="intro-line">“Where words fail, music speaks.”</blockquote>
+    <figcaption class="intro-by">Hans Christian Andersen</figcaption>
+  </figure>
+  <div class="intro-bar"></div>
+</div>
+<script>
+/* The intro: one quote, picked at random each visit, and the tiles, each
+   with its own moment to flicker in and out. A tap or a key skips it; it
+   ends by itself after three seconds either way. Caelan's own two lines
+   keep his lower case on purpose. */
+(function () {
+  var root = document.documentElement;
+  if (!root.classList.contains("intro-on")) return;
+  var quotes = [["Where words fail, music speaks.", "Hans Christian Andersen"], ["Where words leave off, music begins.", "Heinrich Heine"], ["The pause is as important as the note.", "Truman Fisher"], ["Music is the language of the spirit. It opens the secret of life bringing peace, abolishing strife.", "Kahlil Gibran"], ["Music, when soft voices die, vibrates in the memory.", "Percy Bysshe Shelley"], ["Music is your own experience, your thoughts, your wisdom.", "Charlie Parker"], ["Without music, life would be a mistake.", "Friedrich Nietzsche"], ["in this cruel world, words cant describe how i feel", "Caelan Verkuijl"], ["i shall not be limited by words", "Caelan Verkuijl"]];
+  var q = quotes[Math.floor(Math.random() * quotes.length)];
+  var line = document.querySelector("#intro .intro-line");
+  line.textContent = "\u201c" + q[0] + "\u201d";
+  if (q[0].length > 70) line.classList.add("intro-long");
+  document.querySelector("#intro .intro-by").textContent = q[1];
+  // A wave from the middle of the screen outwards, with a little spread so
+  // it does not look mechanical. Close greys, so nothing flashes.
+  var tones = ["#e7e7e7", "#ebebeb", "#eeeeee", "#f2f2f2"], html = "";
+  var cols = window.matchMedia("(max-width: 560px)").matches ? 5 : 12;
+  var tileH = window.innerWidth / cols / 1.6, rows = Math.ceil(window.innerHeight / tileH);
+  for (var n = 0; n < 300; n++) {
+    var dx = (n % cols + 0.5) / cols - 0.5, dy = (Math.floor(n / cols) + 0.5) / rows - 0.5;
+    var d = Math.min(1, Math.sqrt(dx * dx + dy * dy) / 0.71), jitter = Math.random() * 0.1;
+    html += '<i style="--a:' + (d * 0.4 + jitter).toFixed(2) + 's;--b:' + (1.55 + d * 0.4 + jitter).toFixed(2) +
+      's;--t:' + tones[Math.floor(Math.random() * tones.length)] + '"></i>';
+  }
+  document.querySelector("#intro .intro-tiles").innerHTML = html;
+  function end() { root.classList.remove("intro-on"); }
+  document.getElementById("intro").addEventListener("click", end);
+  window.addEventListener("keydown", end, { once: true });
+  setTimeout(end, 3000);
+})();
+</script>
 
 <a class="skip" href="#main">Skip to content</a>
 
@@ -68,7 +114,6 @@
     <nav class="bar-nav">
       <a href="#look">How it looks</a>
       <a href="#features">Features</a>
-      <a href="#support">Support</a>
       <a class="btn btn-sm btn-violet" href="/download"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download</a>
     </nav>
   </div>
@@ -76,8 +121,8 @@
 
 <main id="main">
 
-  <!-- ── Hero. The record is the background, the text sits over it, and it
-       spins on its spindle as you scroll. Driven by assets/site.js. ────── -->
+  <!-- ── Hero. The record sits beside the copy (below it on a phone) and
+       spins on its spindle as you scroll. Driven by assets/site.js. -->
   <section class="hero">
 
     <div class="hero-disc" aria-hidden="true">
@@ -94,13 +139,9 @@
     </div>
 
     <div class="wrap hero-copy">
-      <p class="kicker">Free music player for Android and Windows</p>
+      <p class="kicker">Offline music player</p>
       <h1>Your music.<br>On your device.</h1>
-      <p class="lede">
-        MPTree plays the music on your phone or computer, and finds free songs to download
-        when you have none yet. No subscription, no internet needed.
-        <span class="wide-only">Nothing you listen to ever leaves your device.</span>
-      </p>
+      <p class="lede">Your own files, or free songs from the app. No subscription, no internet.</p>
       <!-- Android is Google Play only since October 2026; Windows comes from
            the Microsoft Store. Keep the cid on the Store link, and the
            referrer on the Play links: Play Console counts installs per
@@ -121,52 +162,55 @@
 
   </section>
 
-  <!-- ── Interface. Real screenshots of the app, so they cannot drift from
+  <!-- ── 01 Interface. Real screenshots of the app, so they cannot drift from
        the real thing. The phones are MPTree 1.7.22, captured with
        Branding/store/app-screens/capture/flows-site-1.7.22.mjs (Discover gets
-       invented songs there, never real artists); run it again
-       when the interface changes, then Branding/build-site-images.mjs. ─────────────────────────────────────── -->
+       invented songs there, never real artists); run it again when the
+       interface changes, then Branding/build-site-images.mjs. -->
   <section id="look" class="section wrap">
-    <h2>How it looks</h2>
-    <p class="section-lede">
-      Straight from the app: your songs, your playlists, and Discover for free music.
-    </p>
+    <p class="sec-n" data-reveal>01</p>
+    <h2 data-reveal>How it looks</h2>
 
-    <!-- Android or Windows. Both are pictures of the real interface; the
-         buttons only swap which one shows (assets/site.js). Without script
-         the Android one stays, which is the default anyway. -->
-    <div class="look-switch" role="tablist" aria-label="Which MPTree">
+    <!-- Android or Windows: the buttons only swap which picture shows
+         (assets/site.js). Without script the Android one stays. -->
+    <div class="look-switch" role="tablist" aria-label="Which MPTree" data-reveal>
       <button type="button" role="tab" aria-selected="true" aria-controls="look-android" data-look="android">Android</button>
       <button type="button" role="tab" aria-selected="false" aria-controls="look-windows" data-look="windows">Windows</button>
     </div>
 
     <div id="look-android" role="tabpanel">
-    <div class="phone-strip">
+    <div class="phone-strip" data-reveal>
       <div class="phone-row">
-        <div class="phone">
-          <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=50"
-                 srcset="assets/img/screens/songs-720.webp?v=50 720w, assets/img/screens/songs-1080.webp?v=50 1080w" sizes="360px"
-                 alt="The MPTree song list, with a track playing in the bar at the bottom"
-                 width="1080" height="2160" loading="lazy">
+        <figure class="phone-fig">
+          <div class="phone">
+            <div class="phone-screen">
+              <img class="phone-shot" src="assets/img/screens/songs-1080.webp?v=50"
+                   srcset="assets/img/screens/songs-720.webp?v=50 720w, assets/img/screens/songs-1080.webp?v=50 1080w" sizes="360px"
+                   alt="The MPTree song list, with a track playing in the bar at the bottom" width="1080" height="2160" loading="lazy">
+            </div>
           </div>
-        </div>
-        <div class="phone">
-          <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=50"
-                 srcset="assets/img/screens/playlists-720.webp?v=50 720w, assets/img/screens/playlists-1080.webp?v=50 1080w" sizes="360px"
-                 alt="The MPTree playlists page, with the automatic playlists above your own"
-                 width="1080" height="2160" loading="lazy">
+          <figcaption class="cap">Songs</figcaption>
+        </figure>
+        <figure class="phone-fig">
+          <div class="phone">
+            <div class="phone-screen">
+              <img class="phone-shot" src="assets/img/screens/playlists-1080.webp?v=50"
+                   srcset="assets/img/screens/playlists-720.webp?v=50 720w, assets/img/screens/playlists-1080.webp?v=50 1080w" sizes="360px"
+                   alt="The MPTree playlists page, with the automatic playlists above your own" width="1080" height="2160" loading="lazy">
+            </div>
           </div>
-        </div>
-        <div class="phone">
-          <div class="phone-screen">
-            <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=50"
-                 srcset="assets/img/screens/discover-720.webp?v=50 720w, assets/img/screens/discover-1080.webp?v=50 1080w" sizes="360px"
-                 alt="Discover in MPTree: search free music, and the songs popular this week, each with a download button"
-                 width="1080" height="2160" loading="lazy">
+          <figcaption class="cap">Playlists</figcaption>
+        </figure>
+        <figure class="phone-fig">
+          <div class="phone">
+            <div class="phone-screen">
+              <img class="phone-shot" src="assets/img/screens/discover-1080.webp?v=50"
+                   srcset="assets/img/screens/discover-720.webp?v=50 720w, assets/img/screens/discover-1080.webp?v=50 1080w" sizes="360px"
+                   alt="Discover in MPTree: search free music, and the songs popular this week, each with a download button" width="1080" height="2160" loading="lazy">
+            </div>
           </div>
-        </div>
+          <figcaption class="cap">Discover</figcaption>
+        </figure>
       </div>
     </div>
     </div>
@@ -176,72 +220,44 @@
         <div class="desk-bar" aria-hidden="true"><span></span><span></span><span></span></div>
         <img class="desk-shot" src="assets/img/screens/windows-1920.webp?v=45"
              srcset="assets/img/screens/windows-960.webp?v=45 960w, assets/img/screens/windows-1920.webp?v=45 1920w" sizes="(max-width: 1008px) 92vw, 960px"
-             alt="MPTree on Windows: a sidebar, the song list as a table, and the record with what plays next on the right"
-             width="1920" height="1140" loading="lazy">
+             alt="MPTree on Windows: a sidebar, the song list as a table, and the record with what plays next on the right" width="1920" height="1140" loading="lazy">
       </div>
       <p class="look-note"><a href="https://get.microsoft.com/installer/download/9PN3L88V4H58?cid=website_cta_psi">Download for Windows</a></p>
     </div>
   </section>
 
-  <!-- ── Features ─────────────────────────────────────────────────────── -->
+  <!-- ── 02 Features: a name and one short line each. -->
   <section id="features" class="section wrap">
-    <h2>What it does</h2>
-
-    <ul class="grid">
-      <li>
-        <h3>Works offline</h3>
-        <p>Everything plays straight off your phone, so it keeps working in flight mode, underground, or anywhere with no signal.</p>
-      </li>
-      <li>
-        <h3>Free music to download</h3>
-        <p>Discover finds free songs on Audius and the Internet Archive. Download one and it plays offline like the rest of your library.</p>
-      </li>
-      <li>
-        <h3>Playlists that fill themselves</h3>
-        <p>Favourites, Recently Played, Most Played and Last Added update as you listen. You can build your own too.</p>
-      </li>
-      <li>
-        <h3>Equaliser and crossfade</h3>
-        <p>Shape the sound to your taste, fade one track into the next, and speed songs up or slow them down.</p>
-      </li>
-      <li>
-        <h3>Cut a track</h3>
-        <p>Trim a song down to the part you actually want and save it as a new file. The original stays untouched.</p>
-      </li>
-      <li>
-        <h3>Controls everywhere</h3>
-        <p>Skip and pause from your lock screen, the notification shade, or one of the widgets on your home screen.</p>
-      </li>
-      <li>
-        <h3>Backups</h3>
-        <p>Pack your playlists, artwork and music into one file, keep it on Google Drive, OneDrive or Dropbox, and restore the lot on a new phone.</p>
-      </li>
-      <li>
-        <h3>Make it yours</h3>
-        <p>Extra player styles, records and app icons come with MPTree Pro, a one-time €2.99. Everything above stays free.</p>
-      </li>
-      <li>
-        <h3>On all your devices</h3>
-        <p>With Pro, sign in and your songs and playlists follow you from one device to the next.</p>
-      </li>
+    <p class="sec-n" data-reveal>02</p>
+    <h2 data-reveal>What it does</h2>
+    <ul class="feats">
+      <li data-reveal style="--i:0"><span class="n">01</span><h3>Offline</h3><p>Plays with no signal.</p></li>
+      <li data-reveal style="--i:1"><span class="n">02</span><h3>Free music</h3><p>Download free songs in the app.</p></li>
+      <li data-reveal style="--i:2"><span class="n">03</span><h3>Smart playlists</h3><p>They fill themselves.</p></li>
+      <li data-reveal style="--i:3"><span class="n">04</span><h3>Sound</h3><p>Equaliser, crossfade, speed.</p></li>
+      <li data-reveal style="--i:4"><span class="n">05</span><h3>Cut</h3><p>Keep the part you love.</p></li>
+      <li data-reveal style="--i:5"><span class="n">06</span><h3>Controls</h3><p>Lock screen and widgets.</p></li>
+      <li data-reveal style="--i:6"><span class="n">07</span><h3>Backups</h3><p>Take it all to a new phone.</p></li>
+      <li data-reveal style="--i:7"><span class="n">08</span><h3>Make it yours</h3><p>Styles, records, icons. Pro.</p></li>
+      <li data-reveal style="--i:8"><span class="n">09</span><h3>Everywhere</h3><p>Sync your devices. Pro.</p></li>
     </ul>
   </section>
 
-  <!-- ── Pro. What the €2.99 buys, shown with the app's own player styles
-       (MPTree-App/public/pro-shots, made small by Branding/build-site-images.mjs). -->
+  <!-- ── 03 Pro, shown with the app's own player styles. -->
   <section id="pro" class="section wrap">
     <div class="pro">
       <div class="pro-copy">
-        <h2>MPTree Pro</h2>
-        <p class="section-lede">One payment of €2.99, no subscription. Everything above stays free, Pro adds the extras.</p>
-        <ul class="pro-list">
-          <li>Player styles, like the marble record</li>
-          <li>More records and app icons</li>
-          <li>Your songs and playlists on all your devices</li>
+        <p class="sec-n" data-reveal>03</p>
+        <h2 data-reveal>MPTree Pro</h2>
+        <p class="pro-price" data-reveal>€2.99 once. No subscription.</p>
+        <ul class="pro-list" data-reveal>
+          <li>Player styles</li>
+          <li>Records and app icons</li>
+          <li>Sync across devices</li>
         </ul>
-        <p class="pro-note">Get it inside the app. On Android you can try it first: one short ad gives you a day of Pro.</p>
+        <p class="pro-note" data-reveal>Or watch one ad for a day of Pro.</p>
       </div>
-      <div class="pro-shots">
+      <div class="pro-shots" data-reveal>
         <img src="assets/img/pro/lantern.webp?v=1" alt="The Lantern player style: a glowing green record" width="440" height="609" loading="lazy">
         <img src="assets/img/pro/marble.webp?v=1" alt="The marble record player style" width="440" height="609" loading="lazy">
         <img src="assets/img/pro/aviela.webp?v=1" alt="A flower record player style on pink" width="440" height="609" loading="lazy">
@@ -249,11 +265,11 @@
     </div>
   </section>
 
-  <!-- ── Download and install ─────────────────────────────────────────── -->
+  <!-- ── 04 Download. -->
   <section id="get" class="section wrap">
-    <div class="get">
+    <div class="get" data-reveal>
+      <p class="sec-n">04</p>
       <h2>Get MPTree</h2>
-      <p>Free, for Android 7.0 or newer and Windows 10 or 11. No account needed.</p>
       <div class="cta cta-center">
         <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dget"
            target="_blank" rel="noopener">
@@ -263,40 +279,11 @@
           <img src="assets/img/microsoft-store-badge.svg?v=48" alt="Download from the Microsoft Store" width="161" height="44">
         </a>
       </div>
-
-      <!-- Two steps. Google Play is the only way in for Android since
-           October 2026; the website no longer hands out its own copy. -->
-      <ol class="steps">
-        <li>
-          <span class="step-n">1</span>
-          <!-- strong, not b: .steps b is display:block so that the step title
-               sits on its own line, which turns an inline b into a line break. -->
-          <div><b>Install it</b><p>Tap the button, then <strong>Install</strong> on the Play Store page. Nothing to sign up for.</p></div>
-        </li>
-        <li>
-          <span class="step-n">2</span>
-          <div><b>Let it find your music</b><p>Open MPTree and allow access to your audio files. Your library appears, and you are ready to play.</p></div>
-        </li>
-      </ol>
-
+      <p class="get-meta">Android 7+ <span aria-hidden="true">·</span> Windows 10 and 11 <span aria-hidden="true">·</span> No account</p>
     </div>
   </section>
 
-  <!-- ── Support ──────────────────────────────────────────────────────── -->
-  <section id="support" class="section wrap">
-    <div class="support">
-      <h2>Support MPTree</h2>
-      <p>
-        The app is free and has no tracking, and it stays that way. An ad only plays
-        when you choose one, for a day of Pro. If it is useful to you, you can chip in. Entirely optional, always appreciated.
-      </p>
-      <a class="btn btn-lg btn-ghost" href="https://paypal.me/MPTreeApp" target="_blank" rel="noopener">
-        <svg class="heart" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.2 10.6 20C5.4 15.3 2 12.2 2 8.4 2 5.3 4.4 3 7.4 3c1.7 0 3.4.8 4.6 2.1C13.2 3.8 14.9 3 16.6 3 19.6 3 22 5.3 22 8.4c0 3.8-3.4 6.9-8.6 11.6L12 21.2z"/></svg>Support MPTree
-      </a>
-    </div>
-  </section>
-
-  <!-- There was a comment section here, run by Cusdis. Their service went
+    <!-- There was a comment section here, run by Cusdis. Their service went
        down and stayed down, and their repository is archived, so it was
        taken out rather than left showing an empty white box. -->
 
@@ -334,6 +321,6 @@
   </div>
 </footer>
 
-<script src="assets/site.js?v=52" defer></script>
+<script src="assets/site.js?v=53" defer></script>
 </body>
 </html>
