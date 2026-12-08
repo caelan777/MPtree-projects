@@ -5,9 +5,9 @@
  *
  * The site commits to the dark ground: dark is MPTree's home, which is why
  * <html> carries data-theme="dark" instead of following the operating system.
- * Only the intro is light. Since December 2026 the pages keep text to a
- * minimum and borrow the intro's look: scanlines, mono labels, text that
- * sharpens into place, a thin line that fills.
+ * The intro is black too. Since December 2026 the pages keep text to a
+ * minimum and borrow the intro's calm: mono labels, things that rise into
+ * place, a thin line that fills.
  */
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -136,7 +136,7 @@ a { color: inherit; text-decoration: none; }
 }
 .hero h1 {
   margin: 0;
-  font-size: clamp(40px, 7vw, 76px);
+  font-size: clamp(40px, 6.4vw, 76px);
   font-weight: var(--mp-weight-heavy);
   letter-spacing: -0.045em;
   line-height: 1.02;
@@ -306,7 +306,6 @@ a { color: inherit; text-decoration: none; }
   border-radius: var(--mp-radius-md);
   padding: 46px 36px;
   text-align: center;
-  background: var(--mp-surface);
 }
 .get h2 { margin: 0 0 10px; }
 .get p { margin: 0 auto; max-width: 46ch; color: var(--mp-text-sub); font-size: var(--mp-text-small); }
@@ -490,26 +489,10 @@ a { color: inherit; text-decoration: none; }
 .socials a:hover { color: var(--mp-text); }
 
 /* ── Responsive ───────────────────────────────────────────────────────── */
-/* On big screens the disc's -10% bleed (a percentage of the hero width) hides
-   a visible chunk of the record against the hero's clipped right edge. From
-   here up, pull it fully inside so the whole disc shows with a small margin. */
-@media (min-width: 1400px) {
-  .hero-disc { right: 2%; width: min(880px, 60vw); }
-}
 @media (max-width: 900px) {
   .grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 780px) {
-  .hero { min-height: 0; padding: 64px 0 72px; }
-  /* On a narrow screen the record sits behind the copy and dims so the
-     headline keeps its contrast. It is lifted and pushed right so the white
-     label never lands behind the download button. */
-  .hero-disc {
-    top: 34%;
-    right: -46%;
-    width: 124vw;
-    opacity: 0.38;
-  }
   .section { padding: 56px 24px; }
   .bar-nav { gap: 14px; }
   .bar-nav a:not(.btn) { display: none; }
@@ -530,13 +513,6 @@ a { color: inherit; text-decoration: none; }
      cannot use (the Windows build) or does not need said twice. They are
      hidden here, not removed: a wide screen still shows all of it. */
   .wide-only, .cta .store-badge.wide-only { display: none; }
-  .hero { padding: 44px 0 52px; }
-  /* On a phone there is no room beside the headline for the label: anywhere
-     it fits, it touches "On your device." So the record's centre goes past
-     the right edge and only its grooves come in from the side, behind the
-     copy. The label is off screen, never cut in half. */
-  .hero-disc { opacity: 0.3; right: -80%; }
-  .proof { text-align: center; }
   .section { padding: 44px 20px; }
   /* Windows cannot be installed from a phone, so its buttons and its
      picture go. The line under "Get MPTree" still says it exists. */
@@ -650,144 +626,161 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ── The intro ─────────────────────────────────────────────────────────
-   index.html and ru.html, once per visit (sessionStorage), never with reduced
-   motion. A mosaic of grey tiles washes in from the middle (a calm
-   wave, not random flicker: Caelan found that too busy) over scanlines, one line of text
-   sharpens in the middle while a thin line fills, then the tiles come back and
-   dissolve into the page. The whole timeline is CSS: the small script in the
-   page only decides whether to show it, adds the tiles and lets a tap skip
-   it. If that script never runs, there is no intro; if site.js never loads,
-   the intro still ends on its own. */
+   index.html and ru.html, on every load, never with reduced motion. One
+   quote on the same black as the page, so nothing on screen ever changes
+   colour: the quote rises into place, a thin line fills while it stays,
+   then it lifts away and the page comes in under it. Only opacity and
+   transform move. Nothing blinks, steps or blurs: the grey versions before
+   this one did, and that was the flicker.
+   The small script in the page picks the quote and sets two times: --out,
+   when the quote leaves (later for a longer quote), and --enter, when the
+   hero comes in. A tap, a key or a scroll skips it. If that script never
+   runs, the defaults here still end it. */
 .intro { display: none; }
-html.intro-on .intro {
+html.has-intro .intro {
+  --out: 2.5s;
   display: grid; place-items: center;
   position: fixed; inset: 0; z-index: 200;
-  background: #f2f2f2; color: #111;
+  background: #000; color: #f2f2f2;
   cursor: pointer;
-  animation: intro-ground 2.9s linear forwards;
+  animation: intro-fade 0.5s ease calc(var(--out) + 0.25s) forwards;
 }
-/* Scanlines over everything, fading with the ground. */
-html.intro-on .intro::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.045) 0 1px, transparent 1px 3px);
+html.intro-done .intro { display: none; }
+.intro-copy {
+  margin: 0; padding: 0 clamp(28px, 8vw, 120px);
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  animation: intro-leave 0.5s cubic-bezier(0.4, 0, 1, 1) var(--out) forwards;
 }
-.intro-tiles {
-  position: absolute; inset: 0; overflow: hidden;
-  display: grid; grid-template-columns: repeat(12, 1fr); align-content: start;
-}
-.intro-tiles i {
-  aspect-ratio: 1.6; opacity: 0; background: var(--t, #e7e7e7);
-  animation: tile-in 0.9s var(--a, 0s) ease-in-out both, tile-out 0.95s var(--b, 1.6s) ease-in-out forwards;
-}
-.intro-copy { position: relative; z-index: 1; text-align: center; padding: 0 28px; animation: intro-copy 2.9s linear forwards; }
-.intro-copy img { width: 34px; height: 34px; margin: 0 auto 26px; }
 .intro-line {
-  margin: 0; max-width: 22ch; font-size: clamp(22px, 3.2vw, 34px); font-weight: var(--mp-weight-medium);
-  letter-spacing: -0.03em; line-height: 1.25; text-wrap: balance;
+  margin: 0; max-width: 760px; quotes: none;
+  font-family: Georgia, "Noto Serif", "Times New Roman", serif; font-weight: 400;
+  font-size: clamp(1.5rem, 3.3vw, 2.25rem); line-height: 1.42; letter-spacing: -0.008em;
+  text-wrap: balance;
+  animation: intro-rise 1s cubic-bezier(0.2, 0.65, 0.3, 1) 0.25s both;
 }
 .intro-by {
-  margin: 18px 0 0; font-family: var(--mp-font-mono); font-size: 10px;
-  letter-spacing: 0.22em; text-transform: uppercase; color: #8a8a8a;
+  margin: clamp(16px, 3vh, 28px) 0 0;
+  font-family: var(--mp-font-sans); font-size: clamp(0.7rem, 1.4vw, 0.82rem);
+  letter-spacing: 0.2em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5);
+  animation: intro-rise 1s cubic-bezier(0.2, 0.65, 0.3, 1) 0.55s both;
 }
-.intro-bar { position: absolute; left: 50%; bottom: 11vh; width: 56px; height: 1px; margin-left: -28px; background: #cfcfcf; overflow: hidden; z-index: 1; }
-.intro-bar::before { content: ""; position: absolute; inset: 0; background: #111; transform-origin: left; animation: intro-bar 1.8s 0.2s cubic-bezier(0.5, 0, 0.3, 1) both; }
-
-@keyframes intro-ground {
-  0%, 74% { background-color: #f2f2f2; visibility: visible; }
-  75%, 99% { background-color: transparent; visibility: visible; }
-  100% { background-color: transparent; visibility: hidden; }
+.intro-bar {
+  position: absolute; left: 50%; bottom: clamp(48px, 11vh, 112px);
+  width: 64px; height: 2px; margin-left: -32px; border-radius: 2px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+  animation: intro-show 0.8s ease 0.3s both, intro-gone 0.5s ease var(--out) forwards;
 }
-@keyframes tile-in { 0% { opacity: 0; } 45% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes tile-out { 0% { opacity: 0; } 40% { opacity: 1; } 62% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes intro-copy {
-  0%, 10% { opacity: 0; filter: blur(8px); transform: translateY(6px); }
-  30%, 60% { opacity: 1; filter: blur(0); transform: none; }
-  72%, 100% { opacity: 0; filter: blur(4px); transform: none; }
+.intro-bar::before {
+  content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, 0.62);
+  transform-origin: left;
+  animation: intro-fill calc(var(--out) - 0.3s) 0.3s cubic-bezier(0.4, 0, 0.2, 1) both;
 }
-@keyframes intro-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-html.intro-on .intro-bar { animation: intro-copy 2.9s linear forwards; }
+@keyframes intro-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes intro-show { from { opacity: 0; } }
+@keyframes intro-leave { to { opacity: 0; transform: translateY(-10px); } }
+@keyframes intro-gone { to { opacity: 0; } }
+@keyframes intro-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes intro-fade { to { opacity: 0; visibility: hidden; } }
 
 /* ── The hero comes in ────────────────────────────────────────────────
-   On every first view of the page: the copy rises line by line and the
-   record turns in. After the intro it waits for the tiles (--enter). The
-   label never turns: only the record image does. */
+   On every load: the copy rises line by line and the record turns in.
+   After the intro it waits until the quote has left. Only the intro's
+   script changes --enter, and only before the hero exists, so the timing
+   never jumps halfway (it used to, which made the hero snap). The label
+   never turns: only the record image does. */
 :root { --enter: 0.15s; }
-html.intro-on { --enter: 2.05s; }
-.hero-copy > * { animation: rise 0.9s calc(var(--enter) + var(--i, 0) * 0.09s) var(--mp-ease) both; }
+html.has-intro { --enter: 2.9s; }
+.hero-copy > * { animation: rise 0.9s calc(var(--enter) + var(--i, 0) * 0.08s) var(--mp-ease) both; }
 .hero-copy > :nth-child(1) { --i: 0; }
 .hero-copy > :nth-child(2) { --i: 1; }
 .hero-copy > :nth-child(3) { --i: 2; }
 .hero-copy > :nth-child(4) { --i: 3; }
 .hero-copy > :nth-child(5) { --i: 4; }
-.hero-disc { animation: disc-in 1.6s var(--enter) cubic-bezier(0.16, 1, 0.3, 1) both; }
+.hero-disc { animation: disc-in 1.4s var(--enter) cubic-bezier(0.16, 1, 0.3, 1) both; }
 .disc img { animation: disc-turn 1.8s var(--enter) cubic-bezier(0.16, 1, 0.3, 1) both; }
-@keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 @keyframes disc-in { from { opacity: 0; scale: 0.94; } }
 @keyframes disc-turn { from { transform: rotate(-120deg); } to { transform: rotate(0deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  html.intro-on .intro { display: none; }
+  html.has-intro .intro { display: none; }
   .hero-copy > *, .hero-disc, .disc img { animation: none; }
 }
-@media (max-width: 560px) {
-  .intro-tiles { grid-template-columns: repeat(5, 1fr); }
-}
 
-/* ── The record beside the copy ───────────────────────────────────────
-   Until December 2026 the record lay behind the copy. Now it never does: a
-   wide screen puts it beside the copy, starting just past the
-   longest line ("On your device.", which ends near 50% + 70px). A tablet or
-   phone stacks it under the buttons, whole and centred, still turning on its
-   spindle as the page scrolls. These rules come last and replace the record
+/* ── The record ───────────────────────────────────────────────────────
+   Never behind the copy. A wide screen puts it beside the copy, starting
+   just past the longest line ("On your device.", which ends near 50% + 70px
+   from 1080px up), as large as it can be while its label stays on screen.
+   Up to 900px the hero turns into one centred column, like a record
+   sleeve: the whole record on top, the words under it, and all of it, the
+   Play button included, on the first screen (svh is the screen with the
+   browser's bars showing). These rules come last and replace the record
    positions above. */
-.hero-disc { left: calc(50% + 110px); right: auto; width: min(860px, 60vw); opacity: 1; }
+.hero-disc { z-index: 1; left: calc(50% + 110px); right: auto; width: min(1000px, 64vw); }
+.hero-copy { z-index: 2; }
 @media (max-width: 1080px) {
-  .hero-disc { left: 640px; }
+  .hero-disc { left: calc(50% + 90px); width: 62vw; }
 }
-@media (max-width: 1024px) {
-  .hero { flex-direction: column; align-items: stretch; min-height: 0; padding: 64px 0 0; }
-  .hero-disc {
-    position: relative; top: auto; left: auto; right: auto; transform: none;
-    width: min(620px, 86vw); margin: 52px auto -18%; opacity: 1;
-    order: 2; /* the record comes first in the HTML, so it sits behind on a wide screen */
+@media (max-width: 900px) {
+  .hero {
+    flex-direction: column; justify-content: center;
+    min-height: calc(100vh - 62px); min-height: calc(100svh - 62px);
+    padding: 18px 0 40px; text-align: center;
   }
+  .hero-disc {
+    position: relative; top: auto; right: auto; left: auto; transform: none; flex: none;
+    width: min(78vw, 400px); width: min(78vw, 36svh, 400px);
+    margin: 0 auto 28px;
+  }
+  .lede { margin-left: auto; margin-right: auto; text-wrap: balance; }
+  .cta { justify-content: center; margin-top: 28px; }
+}
+/* A short phone: a smaller record and tighter gaps keep the Play button on
+   the first screen. */
+@media (max-width: 900px) and (max-height: 700px) {
+  .hero { padding: 10px 0 28px; }
+  .hero-disc { width: min(78vw, 30svh, 400px); margin-bottom: 20px; }
+  .cta { margin-top: 20px; }
 }
 @media (max-width: 560px) {
-  .hero { padding: 40px 0 0; }
-  .hero-disc { width: 92vw; margin: 40px auto -24%; opacity: 1; right: auto; }
+  /* Two lines at any phone width: "On your device." never breaks. */
+  .hero h1 { font-size: min(40px, 10.2vw); }
+  .lede { font-size: 16px; margin-top: 16px; }
 }
 
-/* ── The intro's look, carried into the page ──────────────────────────
+/* ── The intro's calm, carried into the page ─────────────────────────
    Little text, so what is left is set carefully: a mono number over each
-   heading (like the intro's mono line), scanlines over the hero, headings
-   and pictures that sharpen into place as they scroll in (site.js adds .in),
-   and a thin line under the top bar that fills as the page is read. */
-.intro-copy { margin: 0; }
-.intro-line { quotes: none; }
-.intro-line.intro-long { font-size: clamp(19px, 2.4vw, 26px); max-width: 30ch; }
-.intro-by { letter-spacing: 0.2em; }
+   heading, headings and pictures that rise into place as they scroll in
+   (site.js adds .in), and a thin line under the top bar that fills as the
+   page is read. */
 
 .sec-n {
   margin: 0 0 14px; font-family: var(--mp-font-mono); font-size: 11px;
   letter-spacing: 0.2em; color: var(--mp-muted);
 }
 .sec-n::after { content: ""; display: inline-block; width: 28px; height: 1px; margin-left: 12px; vertical-align: middle; background: var(--mp-border); }
-
-.hero::after {
-  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
-  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 3px);
-}
 .kicker { letter-spacing: 0.22em; }
 .lede { max-width: 34ch; }
+@media (max-width: 900px) { .lede { max-width: 36ch; } }
 
 /* The phones get a mono caption each. */
 .phone-fig { margin: 0; flex-shrink: 0; }
+/* On a phone the three are a row to swipe, full width: the first in the
+   middle, the next one peeking in at the edge so the swipe is obvious. The
+   frames shrink to 76% of the screen; the picture keeps its crop. */
+@media (max-width: 560px) {
+  .phone-strip { margin-left: -20px; margin-right: -20px; }
+  .phone-row { gap: 14px; padding: 0 12vw 6px; scroll-padding: 0 12vw; }
+  .phone { width: 76vw; border-radius: 30px; padding: 8px; }
+  .phone-screen { height: auto; aspect-ratio: 360 / 520; border-radius: 23px; }
+}
 .cap {
   margin-top: 14px; text-align: center; font-family: var(--mp-font-mono); font-size: 11px;
   letter-spacing: 0.2em; text-transform: uppercase; color: var(--mp-muted);
 }
 
-/* Features: nine short rows in three columns, numbers in mono. */
+/* Features: nine short rows, numbered like a tracklist. Three columns on a
+   wide screen, two on a tablet, one on a phone. */
 .feats {
   list-style: none; margin: 38px 0 0; padding: 0;
   display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 32px;
@@ -801,30 +794,39 @@ html.intro-on { --enter: 2.05s; }
 .feats h3 { margin: 0; font-size: 17px; font-weight: var(--mp-weight-bold); letter-spacing: -0.02em; }
 .feats p { margin: 4px 0 0; font-size: var(--mp-text-small); color: var(--mp-text-sub); }
 @media (max-width: 900px) { .feats { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 560px) { .feats { column-gap: 18px; } .feats li { grid-template-columns: 1fr; padding: 16px 0 17px; } .feats .n { grid-row: auto; margin-bottom: 6px; } }
+@media (max-width: 560px) {
+  .feats { grid-template-columns: 1fr; margin-top: 30px; }
+  .feats li { padding: 15px 0 16px; }
+  .feats h3 { font-size: 16px; }
+}
 
 .pro-price { margin: 18px 0 0; font-size: 19px; letter-spacing: -0.02em; }
 .pro-note { margin-top: 20px; }
-.get-meta { max-width: none !important; margin: 22px auto 0 !important; font-family: var(--mp-font-mono); font-size: 11px !important; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mp-muted) !important; }
-.get .sec-n::after, .support .sec-n::after { display: none; }
-.support h2 { margin-bottom: 8px; }
+.get-meta {
+  list-style: none; margin: 22px 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px;
+  font-family: var(--mp-font-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mp-muted);
+}
+.get-meta li { white-space: nowrap; }
+.get .sec-n::after { display: none; }
 
-/* Sharpen into place, the way the intro's line does. Only with script, so
+/* Rise into place, the way the intro's quote does. Only with script, so
    nothing is hidden when site.js does not run. */
 html.reveal [data-reveal] {
-  transition: opacity 0.9s var(--mp-ease), filter 0.9s var(--mp-ease), transform 0.9s var(--mp-ease);
+  transition: opacity 0.8s var(--mp-ease), transform 0.8s var(--mp-ease);
   transition-delay: calc(var(--i, 0) * 60ms);
 }
-html.reveal [data-reveal]:not(.in) { opacity: 0; filter: blur(8px); transform: translateY(16px); }
+html.reveal [data-reveal]:not(.in) { opacity: 0; transform: translateY(14px); }
+/* One column comes in row by row as it scrolls, so no extra wait. */
+@media (max-width: 560px) { html.reveal .feats [data-reveal] { transition-delay: 0ms; } }
 
 /* The thin line under the top bar, filling as the page scrolls. */
-.bar { position: sticky; }
 .bar-line {
   position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
   background: var(--mp-text); transform-origin: left; transform: scaleX(var(--read, 0));
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.reveal [data-reveal]:not(.in) { opacity: 1; filter: none; transform: none; }
+  html.reveal [data-reveal]:not(.in) { opacity: 1; transform: none; }
   .bar-line { display: none; }
 }

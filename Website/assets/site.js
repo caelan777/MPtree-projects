@@ -46,10 +46,11 @@
     });
   }
 
-  /* ── Sharpen into place ──────────────────────────────────────────────
-   * Headings, pictures and rows marked data-reveal start soft and come into
-   * focus as they scroll in, like the intro's line. The class on <html> is
-   * set here, so without script nothing is ever hidden.
+  /* ── Rise into place ─────────────────────────────────────────────────
+   * Headings, pictures and rows marked data-reveal start a little lower and
+   * transparent, and rise in as they scroll into view, the way the intro's
+   * quote does. The class on <html> is set here, so without script nothing
+   * is ever hidden.
    */
   var reveal = document.querySelectorAll("[data-reveal]");
   if (reveal.length && "IntersectionObserver" in window && !reduceMotion) {
