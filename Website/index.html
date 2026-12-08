@@ -53,7 +53,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=60">
+<link rel="stylesheet" href="assets/site.css?v=63">
 <!-- The intro (see "The intro" in site.css): on every load, never with
      reduced motion. Decided here, before the first paint, so the page never
      flashes before it. -->
@@ -135,7 +135,7 @@
     <nav class="bar-nav">
       <a href="#look">How it looks</a>
       <a href="#features">Features</a>
-      <a class="btn btn-sm btn-violet" href="/download"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download</a>
+      <a class="bar-dl" href="/download">Download</a>
     </nav>
   </div>
 </header>
@@ -189,7 +189,6 @@
        invented songs there, never real artists); run it again when the
        interface changes, then Branding/build-site-images.mjs. -->
   <section id="look" class="section wrap">
-    <p class="sec-n" data-reveal>01</p>
     <h2 data-reveal>How it looks</h2>
 
     <!-- Android or Windows: the buttons only swap which picture shows
@@ -249,18 +248,17 @@
 
   <!-- ── 02 Features: a name and one short line each. -->
   <section id="features" class="section wrap">
-    <p class="sec-n" data-reveal>02</p>
     <h2 data-reveal>What it does</h2>
     <ul class="feats">
-      <li data-reveal style="--i:0"><span class="n">01</span><h3>Offline</h3><p>Plays with no signal.</p></li>
-      <li data-reveal style="--i:1"><span class="n">02</span><h3>Free music</h3><p>Download free songs in the app.</p></li>
-      <li data-reveal style="--i:2"><span class="n">03</span><h3>Smart playlists</h3><p>They fill themselves.</p></li>
-      <li data-reveal style="--i:3"><span class="n">04</span><h3>Sound</h3><p>Equaliser, crossfade, speed.</p></li>
-      <li data-reveal style="--i:4"><span class="n">05</span><h3>Cut</h3><p>Keep the part you love.</p></li>
-      <li data-reveal style="--i:5"><span class="n">06</span><h3>Controls</h3><p>Lock screen and widgets.</p></li>
-      <li data-reveal style="--i:6"><span class="n">07</span><h3>Backups</h3><p>Take it all to a new phone.</p></li>
-      <li data-reveal style="--i:7"><span class="n">08</span><h3>Make it yours</h3><p>Styles, records, icons. Pro.</p></li>
-      <li data-reveal style="--i:8"><span class="n">09</span><h3>Everywhere</h3><p>Sync your devices. Pro.</p></li>
+      <li data-reveal style="--i:0"><h3>Offline</h3><p>Plays with no signal.</p></li>
+      <li data-reveal style="--i:1"><h3>Free music</h3><p>Download free songs in the app.</p></li>
+      <li data-reveal style="--i:2"><h3>Smart playlists</h3><p>They fill themselves.</p></li>
+      <li data-reveal style="--i:3"><h3>Sound</h3><p>Equaliser, crossfade, speed.</p></li>
+      <li data-reveal style="--i:4"><h3>Cut</h3><p>Keep the part you love.</p></li>
+      <li data-reveal style="--i:5"><h3>Controls</h3><p>Lock screen and widgets.</p></li>
+      <li data-reveal style="--i:6"><h3>Backups</h3><p>Take it all to a new phone.</p></li>
+      <li data-reveal style="--i:7"><h3>Make it yours</h3><p>Styles, records, icons. Pro.</p></li>
+      <li data-reveal style="--i:8"><h3>Everywhere</h3><p>Sync your devices. Pro.</p></li>
     </ul>
   </section>
 
@@ -268,7 +266,6 @@
   <section id="pro" class="section wrap">
     <div class="pro">
       <div class="pro-copy">
-        <p class="sec-n" data-reveal>03</p>
         <h2 data-reveal>MPTree Pro</h2>
         <p class="pro-price" data-reveal>€2.99 once. No subscription.</p>
         <ul class="pro-list" data-reveal>
@@ -289,7 +286,6 @@
   <!-- ── 04 Download. -->
   <section id="get" class="section wrap">
     <div class="get" data-reveal>
-      <p class="sec-n">04</p>
       <h2>Get MPTree</h2>
       <div class="cta cta-center">
         <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dget"
@@ -342,6 +338,6 @@
   </div>
 </footer>
 
-<script src="assets/site.js?v=54" defer></script>
+<script src="assets/site.js?v=55" defer></script>
 </body>
 </html>

@@ -56,7 +56,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=60">
+<link rel="stylesheet" href="assets/site.css?v=63">
 <!-- The intro (see "The intro" in site.css): on every load, never with
      reduced motion. Decided here, before the first paint, so the page never
      flashes before it. -->
@@ -138,7 +138,7 @@
     <nav class="bar-nav">
       <a href="#look">Как выглядит</a>
       <a href="#features">Возможности</a>
-      <a class="btn btn-sm btn-violet" href="#get"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Скачать</a>
+      <a class="bar-dl" href="#get">Скачать</a>
     </nav>
   </div>
 </header>
@@ -192,7 +192,6 @@
        invented songs there, never real artists); run it again when the
        interface changes, then Branding/build-site-images.mjs. -->
   <section id="look" class="section wrap">
-    <p class="sec-n" data-reveal>01</p>
     <h2 data-reveal>Как это выглядит</h2>
 
     <!-- Android or Windows: the buttons only swap which picture shows
@@ -252,22 +251,20 @@
 
   <!-- ── 02 Features: a name and one short line each. -->
   <section id="features" class="section wrap">
-    <p class="sec-n" data-reveal>02</p>
     <h2 data-reveal>Что умеет MPTree</h2>
     <ul class="feats">
-      <li data-reveal style="--i:0"><span class="n">01</span><h3>Без интернета</h3><p>Играет без сети.</p></li>
-      <li data-reveal style="--i:1"><span class="n">02</span><h3>Бесплатная музыка</h3><p>Скачивайте песни в приложении.</p></li>
-      <li data-reveal style="--i:2"><span class="n">03</span><h3>Умные плейлисты</h3><p>Собираются сами.</p></li>
-      <li data-reveal style="--i:3"><span class="n">04</span><h3>Звук</h3><p>Эквалайзер, кроссфейд, скорость.</p></li>
-      <li data-reveal style="--i:4"><span class="n">05</span><h3>Обрезка</h3><p>Оставьте любимую часть.</p></li>
-      <li data-reveal style="--i:5"><span class="n">06</span><h3>Управление</h3><p>Экран блокировки и виджеты.</p></li>
+      <li data-reveal style="--i:0"><h3>Без интернета</h3><p>Играет без сети.</p></li>
+      <li data-reveal style="--i:1"><h3>Бесплатная музыка</h3><p>Скачивайте песни в приложении.</p></li>
+      <li data-reveal style="--i:2"><h3>Умные плейлисты</h3><p>Собираются сами.</p></li>
+      <li data-reveal style="--i:3"><h3>Звук</h3><p>Эквалайзер, кроссфейд, скорость.</p></li>
+      <li data-reveal style="--i:4"><h3>Обрезка</h3><p>Оставьте любимую часть.</p></li>
+      <li data-reveal style="--i:5"><h3>Управление</h3><p>Экран блокировки и виджеты.</p></li>
     </ul>
   </section>
 
   <!-- ── 03 Download. -->
   <section id="get" class="section wrap">
     <div class="get" data-reveal>
-      <p class="sec-n">03</p>
       <h2>Скачать MPTree</h2>
       <div class="cta cta-center">
         <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;hl=ru&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dru"
@@ -317,6 +314,6 @@
   </div>
 </footer>
 
-<script src="assets/site.js?v=54" defer></script>
+<script src="assets/site.js?v=55" defer></script>
 </body>
 </html>
