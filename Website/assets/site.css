@@ -142,9 +142,12 @@ a { color: inherit; text-decoration: none; }
 }
 .lede {
   margin: 20px 0 0;
-  max-width: 42ch;
+  /* 36ch keeps the line clear of the record's left edge on a laptop; the
+     shadow is for the few pixels that still meet the grooves on a wide one. */
+  max-width: 36ch;
   font-size: 17px;
   color: var(--mp-text-sub);
+  text-shadow: 0 0 14px #000, 0 0 4px #000;
 }
 .cta { margin-top: 32px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cta-center { justify-content: center; }
@@ -154,6 +157,10 @@ a { color: inherit; text-decoration: none; }
 .store-badge:hover { opacity: 0.86; }
 .store-badge img { height: 54px; width: auto; }
 .cta-sub { margin: 14px 0 0; font-size: var(--mp-text-small); color: var(--mp-muted); }
+/* The Play rating under the hero buttons. White star, no colour: the brand. */
+.proof { margin: 16px 0 0; font-size: var(--mp-text-small); color: var(--mp-text-sub); text-shadow: 0 0 10px #000; }
+.proof .star { color: var(--mp-text); }
+.proof .dot { margin: 0 6px; color: var(--mp-muted); }
 
 /* The record. Sits behind the copy, bleeding off the right edge, turning on
    its spindle. The source image is a true top-down record whose centre is the
@@ -222,6 +229,27 @@ a { color: inherit; text-decoration: none; }
 .grid li { background: var(--mp-bg); padding: 24px 22px 26px; }
 .grid h3 { margin: 0 0 7px; font-size: 16px; font-weight: var(--mp-weight-bold); letter-spacing: -0.02em; }
 .grid p { margin: 0; font-size: var(--mp-text-small); color: var(--mp-text-sub); line-height: 1.6; }
+
+/* ── Pro: copy on the left, three player styles on the right ─────────── */
+.pro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px; align-items: center; }
+.pro-list { list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: 12px; }
+.pro-list li { position: relative; padding-left: 26px; color: var(--mp-text); }
+.pro-list li::before {
+  content: ""; position: absolute; left: 0; top: 0.45em; width: 12px; height: 7px;
+  border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg);
+}
+.pro-note { margin: 24px 0 0; font-size: var(--mp-text-small); color: var(--mp-muted); max-width: 46ch; }
+.pro-shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: center; }
+.pro-shots img {
+  width: 100%; height: auto; display: block;
+  border-radius: var(--mp-radius-md); border: 1px solid var(--mp-border);
+}
+/* The middle one, the marble record, stands forward. */
+.pro-shots img:nth-child(2) { transform: scale(1.08); position: relative; z-index: 1; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6); }
+@media (max-width: 900px) {
+  .pro { grid-template-columns: 1fr; gap: 34px; }
+  .pro-shots { max-width: 520px; }
+}
 
 /* ── Phone mockup, matched to the real app ────────────────────────────── */
 /* Three phones at full size are 1192px, wider than .wrap's 1032. On a wide
@@ -501,7 +529,12 @@ a { color: inherit; text-decoration: none; }
      hidden here, not removed: a wide screen still shows all of it. */
   .wide-only, .cta .store-badge.wide-only { display: none; }
   .hero { padding: 44px 0 52px; }
-  .hero-disc { opacity: 0.24; }
+  /* On a phone there is no room beside the headline for the label: anywhere
+     it fits, it touches "On your device." So the record's centre goes past
+     the right edge and only its grooves come in from the side, behind the
+     copy. The label is off screen, never cut in half. */
+  .hero-disc { opacity: 0.3; right: -80%; }
+  .proof { text-align: center; }
   .section { padding: 44px 20px; }
   /* Windows cannot be installed from a phone, so its buttons and its
      picture go. The line under "Get MPTree" still says it exists. */

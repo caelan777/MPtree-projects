@@ -9,7 +9,10 @@
  *
  *   node Branding/build-site-images.mjs
  *
- * sharp comes from MPTree-App (npm install there first). The record is only
+ *   pro/*.jpg                   ->  .webp, the player styles in the Pro part
+ *
+ * sharp comes from MPTree-App (npm install there first). In a worktree
+ * without node_modules, point SHARP_FROM at another MPTree-App/package.json. The record is only
  * made smaller, never cropped: its centre has to stay the centre of the image.
  */
 import { createRequire } from "node:module";
@@ -20,7 +23,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = join(ROOT, "Website");
 const IMG = join(SITE, "assets", "img");
-const sharp = createRequire(join(ROOT, "MPTree-App", "package.json"))("sharp");
+const sharp = createRequire(process.env.SHARP_FROM || join(ROOT, "MPTree-App", "package.json"))("sharp");
 
 const kb = file => (statSync(file).size / 1024).toFixed(0) + " KB";
 
@@ -37,6 +40,7 @@ for (const name of ["songs", "playlists", "discover"]) {
 await webp("screens/windows.jpg", "screens/windows-960.webp", 960, 82);
 await webp("screens/windows.jpg", "screens/windows-1920.webp", 1920, 82);
 await webp("vinyl.webp", "vinyl-800.webp", 800, 70);
+for (const name of ["marble", "lantern", "aviela"]) await webp(`pro/${name}.jpg`, `pro/${name}.webp`, 440, 84);
 
 /* An .ico is a small table of contents followed by PNGs. */
 const sizes = [16, 32, 48];

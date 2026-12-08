@@ -61,7 +61,11 @@
         var b = document.createElement("button");
         b.type = "button";
         b.textContent = h.textContent;
-        b.setAttribute("aria-expanded", "false");
+        // The first three stay open, so a phone shows what MPTree does
+        // without a tap; the rest fold.
+        var startOpen = f < 3;
+        if (startOpen) li.classList.add("open");
+        b.setAttribute("aria-expanded", startOpen ? "true" : "false");
         h.textContent = "";
         h.appendChild(b);
         b.addEventListener("click", function () {
