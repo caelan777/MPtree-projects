@@ -3,9 +3,11 @@
  * Plain CSS, no build step, no dependencies. Colour, type, radius and motion
  * come from assets/tokens.css, copied from Branding/tokens.
  *
- * The site commits to the dark ground on purpose: dark is MPTree's home and the
- * vinyl hero only reads there, which is why <html> carries data-theme="dark"
- * instead of following the operating system.
+ * The site commits to the dark ground: dark is MPTree's home, which is why
+ * <html> carries data-theme="dark" instead of following the operating system.
+ * Only the intro is light. Since December 2026 the pages keep text to a
+ * minimum and borrow the intro's look: scanlines, mono labels, text that
+ * sharpens into place, a thin line that fills.
  */
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -147,7 +149,7 @@ a { color: inherit; text-decoration: none; }
   max-width: 36ch;
   font-size: 17px;
   color: var(--mp-text-sub);
-  text-shadow: 0 0 14px #000, 0 0 4px #000;
+  text-shadow: 0 0 14px var(--mp-bg), 0 0 4px var(--mp-bg);
 }
 .cta { margin-top: 32px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cta-center { justify-content: center; }
@@ -158,7 +160,7 @@ a { color: inherit; text-decoration: none; }
 .store-badge img { height: 54px; width: auto; }
 .cta-sub { margin: 14px 0 0; font-size: var(--mp-text-small); color: var(--mp-muted); }
 /* The Play rating under the hero buttons. White star, no colour: the brand. */
-.proof { margin: 16px 0 0; font-size: var(--mp-text-small); color: var(--mp-text-sub); text-shadow: 0 0 10px #000; }
+.proof { margin: 16px 0 0; font-size: var(--mp-text-small); color: var(--mp-text-sub); text-shadow: 0 0 10px var(--mp-bg); }
 .proof .star { color: var(--mp-text); }
 .proof .dot { margin: 0 6px; color: var(--mp-muted); }
 
@@ -645,4 +647,184 @@ a { color: inherit; text-decoration: none; }
   .dlp-desk { left: 96px; top: 24px; width: 560px; }
   .dlp-phone { width: 196px; top: 0; border-radius: 26px; }
   .dlp-phone img { border-radius: 19px; }
+}
+
+/* ── The intro ─────────────────────────────────────────────────────────
+   index.html and ru.html, once per visit (sessionStorage), never with reduced
+   motion. A mosaic of grey tiles washes in from the middle (a calm
+   wave, not random flicker: Caelan found that too busy) over scanlines, one line of text
+   sharpens in the middle while a thin line fills, then the tiles come back and
+   dissolve into the page. The whole timeline is CSS: the small script in the
+   page only decides whether to show it, adds the tiles and lets a tap skip
+   it. If that script never runs, there is no intro; if site.js never loads,
+   the intro still ends on its own. */
+.intro { display: none; }
+html.intro-on .intro {
+  display: grid; place-items: center;
+  position: fixed; inset: 0; z-index: 200;
+  background: #f2f2f2; color: #111;
+  cursor: pointer;
+  animation: intro-ground 2.9s linear forwards;
+}
+/* Scanlines over everything, fading with the ground. */
+html.intro-on .intro::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.045) 0 1px, transparent 1px 3px);
+}
+.intro-tiles {
+  position: absolute; inset: 0; overflow: hidden;
+  display: grid; grid-template-columns: repeat(12, 1fr); align-content: start;
+}
+.intro-tiles i {
+  aspect-ratio: 1.6; opacity: 0; background: var(--t, #e7e7e7);
+  animation: tile-in 0.9s var(--a, 0s) ease-in-out both, tile-out 0.95s var(--b, 1.6s) ease-in-out forwards;
+}
+.intro-copy { position: relative; z-index: 1; text-align: center; padding: 0 28px; animation: intro-copy 2.9s linear forwards; }
+.intro-copy img { width: 34px; height: 34px; margin: 0 auto 26px; }
+.intro-line {
+  margin: 0; max-width: 22ch; font-size: clamp(22px, 3.2vw, 34px); font-weight: var(--mp-weight-medium);
+  letter-spacing: -0.03em; line-height: 1.25; text-wrap: balance;
+}
+.intro-by {
+  margin: 18px 0 0; font-family: var(--mp-font-mono); font-size: 10px;
+  letter-spacing: 0.22em; text-transform: uppercase; color: #8a8a8a;
+}
+.intro-bar { position: absolute; left: 50%; bottom: 11vh; width: 56px; height: 1px; margin-left: -28px; background: #cfcfcf; overflow: hidden; z-index: 1; }
+.intro-bar::before { content: ""; position: absolute; inset: 0; background: #111; transform-origin: left; animation: intro-bar 1.8s 0.2s cubic-bezier(0.5, 0, 0.3, 1) both; }
+
+@keyframes intro-ground {
+  0%, 74% { background-color: #f2f2f2; visibility: visible; }
+  75%, 99% { background-color: transparent; visibility: visible; }
+  100% { background-color: transparent; visibility: hidden; }
+}
+@keyframes tile-in { 0% { opacity: 0; } 45% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes tile-out { 0% { opacity: 0; } 40% { opacity: 1; } 62% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes intro-copy {
+  0%, 10% { opacity: 0; filter: blur(8px); transform: translateY(6px); }
+  30%, 60% { opacity: 1; filter: blur(0); transform: none; }
+  72%, 100% { opacity: 0; filter: blur(4px); transform: none; }
+}
+@keyframes intro-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+html.intro-on .intro-bar { animation: intro-copy 2.9s linear forwards; }
+
+/* ── The hero comes in ────────────────────────────────────────────────
+   On every first view of the page: the copy rises line by line and the
+   record turns in. After the intro it waits for the tiles (--enter). The
+   label never turns: only the record image does. */
+:root { --enter: 0.15s; }
+html.intro-on { --enter: 2.05s; }
+.hero-copy > * { animation: rise 0.9s calc(var(--enter) + var(--i, 0) * 0.09s) var(--mp-ease) both; }
+.hero-copy > :nth-child(1) { --i: 0; }
+.hero-copy > :nth-child(2) { --i: 1; }
+.hero-copy > :nth-child(3) { --i: 2; }
+.hero-copy > :nth-child(4) { --i: 3; }
+.hero-copy > :nth-child(5) { --i: 4; }
+.hero-disc { animation: disc-in 1.6s var(--enter) cubic-bezier(0.16, 1, 0.3, 1) both; }
+.disc img { animation: disc-turn 1.8s var(--enter) cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes disc-in { from { opacity: 0; scale: 0.94; } }
+@keyframes disc-turn { from { transform: rotate(-120deg); } to { transform: rotate(0deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  html.intro-on .intro { display: none; }
+  .hero-copy > *, .hero-disc, .disc img { animation: none; }
+}
+@media (max-width: 560px) {
+  .intro-tiles { grid-template-columns: repeat(5, 1fr); }
+}
+
+/* ── The record beside the copy ───────────────────────────────────────
+   Until December 2026 the record lay behind the copy. Now it never does: a
+   wide screen puts it beside the copy, starting just past the
+   longest line ("On your device.", which ends near 50% + 70px). A tablet or
+   phone stacks it under the buttons, whole and centred, still turning on its
+   spindle as the page scrolls. These rules come last and replace the record
+   positions above. */
+.hero-disc { left: calc(50% + 110px); right: auto; width: min(860px, 60vw); opacity: 1; }
+@media (max-width: 1080px) {
+  .hero-disc { left: 640px; }
+}
+@media (max-width: 1024px) {
+  .hero { flex-direction: column; align-items: stretch; min-height: 0; padding: 64px 0 0; }
+  .hero-disc {
+    position: relative; top: auto; left: auto; right: auto; transform: none;
+    width: min(620px, 86vw); margin: 52px auto -18%; opacity: 1;
+    order: 2; /* the record comes first in the HTML, so it sits behind on a wide screen */
+  }
+}
+@media (max-width: 560px) {
+  .hero { padding: 40px 0 0; }
+  .hero-disc { width: 92vw; margin: 40px auto -24%; opacity: 1; right: auto; }
+}
+
+/* ── The intro's look, carried into the page ──────────────────────────
+   Little text, so what is left is set carefully: a mono number over each
+   heading (like the intro's mono line), scanlines over the hero, headings
+   and pictures that sharpen into place as they scroll in (site.js adds .in),
+   and a thin line under the top bar that fills as the page is read. */
+.intro-copy { margin: 0; }
+.intro-line { quotes: none; }
+.intro-line.intro-long { font-size: clamp(19px, 2.4vw, 26px); max-width: 30ch; }
+.intro-by { letter-spacing: 0.2em; }
+
+.sec-n {
+  margin: 0 0 14px; font-family: var(--mp-font-mono); font-size: 11px;
+  letter-spacing: 0.2em; color: var(--mp-muted);
+}
+.sec-n::after { content: ""; display: inline-block; width: 28px; height: 1px; margin-left: 12px; vertical-align: middle; background: var(--mp-border); }
+
+.hero::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 3px);
+}
+.kicker { letter-spacing: 0.22em; }
+.lede { max-width: 34ch; }
+
+/* The phones get a mono caption each. */
+.phone-fig { margin: 0; flex-shrink: 0; }
+.cap {
+  margin-top: 14px; text-align: center; font-family: var(--mp-font-mono); font-size: 11px;
+  letter-spacing: 0.2em; text-transform: uppercase; color: var(--mp-muted);
+}
+
+/* Features: nine short rows in three columns, numbers in mono. */
+.feats {
+  list-style: none; margin: 38px 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 32px;
+  border-top: 1px solid var(--mp-border);
+}
+.feats li {
+  display: grid; grid-template-columns: 34px 1fr; column-gap: 8px; align-items: baseline;
+  padding: 20px 0 22px; border-bottom: 1px solid var(--mp-border);
+}
+.feats .n { grid-row: span 2; font-family: var(--mp-font-mono); font-size: 11px; color: var(--mp-muted); letter-spacing: 0.08em; }
+.feats h3 { margin: 0; font-size: 17px; font-weight: var(--mp-weight-bold); letter-spacing: -0.02em; }
+.feats p { margin: 4px 0 0; font-size: var(--mp-text-small); color: var(--mp-text-sub); }
+@media (max-width: 900px) { .feats { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .feats { column-gap: 18px; } .feats li { grid-template-columns: 1fr; padding: 16px 0 17px; } .feats .n { grid-row: auto; margin-bottom: 6px; } }
+
+.pro-price { margin: 18px 0 0; font-size: 19px; letter-spacing: -0.02em; }
+.pro-note { margin-top: 20px; }
+.get-meta { max-width: none !important; margin: 22px auto 0 !important; font-family: var(--mp-font-mono); font-size: 11px !important; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mp-muted) !important; }
+.get .sec-n::after, .support .sec-n::after { display: none; }
+.support h2 { margin-bottom: 8px; }
+
+/* Sharpen into place, the way the intro's line does. Only with script, so
+   nothing is hidden when site.js does not run. */
+html.reveal [data-reveal] {
+  transition: opacity 0.9s var(--mp-ease), filter 0.9s var(--mp-ease), transform 0.9s var(--mp-ease);
+  transition-delay: calc(var(--i, 0) * 60ms);
+}
+html.reveal [data-reveal]:not(.in) { opacity: 0; filter: blur(8px); transform: translateY(16px); }
+
+/* The thin line under the top bar, filling as the page scrolls. */
+.bar { position: sticky; }
+.bar-line {
+  position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
+  background: var(--mp-text); transform-origin: left; transform: scaleX(var(--read, 0));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.reveal [data-reveal]:not(.in) { opacity: 1; filter: none; transform: none; }
+  .bar-line { display: none; }
 }

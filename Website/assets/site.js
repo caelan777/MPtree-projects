@@ -46,35 +46,43 @@
     });
   }
 
-  /* ── What it does: folded on a phone ─────────────────────────────────
-   * Each feature name becomes a button that opens its line. The folding
-   * itself is CSS and only applies on a narrow screen (see site.css), so on
-   * a wide one the buttons change nothing.
+  /* ── Sharpen into place ──────────────────────────────────────────────
+   * Headings, pictures and rows marked data-reveal start soft and come into
+   * focus as they scroll in, like the intro's line. The class on <html> is
+   * set here, so without script nothing is ever hidden.
    */
-  var grid = document.querySelector("#features .grid");
-  if (grid) {
-    var items = grid.querySelectorAll("li");
-    for (var f = 0; f < items.length; f++) {
-      (function (li) {
-        var h = li.querySelector("h3");
-        if (!h) return;
-        var b = document.createElement("button");
-        b.type = "button";
-        b.textContent = h.textContent;
-        // The first three stay open, so a phone shows what MPTree does
-        // without a tap; the rest fold.
-        var startOpen = f < 3;
-        if (startOpen) li.classList.add("open");
-        b.setAttribute("aria-expanded", startOpen ? "true" : "false");
-        h.textContent = "";
-        h.appendChild(b);
-        b.addEventListener("click", function () {
-          var open = li.classList.toggle("open");
-          b.setAttribute("aria-expanded", open ? "true" : "false");
-        });
-      })(items[f]);
+  var reveal = document.querySelectorAll("[data-reveal]");
+  if (reveal.length && "IntersectionObserver" in window && !reduceMotion) {
+    document.documentElement.classList.add("reveal");
+    var seen = new IntersectionObserver(function (entries) {
+      for (var e = 0; e < entries.length; e++) {
+        if (entries[e].isIntersecting) { entries[e].target.classList.add("in"); seen.unobserve(entries[e].target); }
+      }
+    }, { rootMargin: "0px 0px -8% 0px" });
+    for (var r = 0; r < reveal.length; r++) seen.observe(reveal[r]);
+  }
+
+  /* ── The thin line under the top bar ─────────────────────────────────
+   * It fills as the page is read, the way the intro's line fills.
+   */
+  var bar = document.querySelector(".bar");
+  if (bar && !reduceMotion) {
+    var lineEl = document.createElement("span");
+    lineEl.className = "bar-line";
+    lineEl.setAttribute("aria-hidden", "true");
+    bar.appendChild(lineEl);
+    var lineTick = false;
+    function read() {
+      lineTick = false;
+      var max = document.documentElement.scrollHeight - window.innerHeight;
+      lineEl.style.setProperty("--read", max > 0 ? Math.min(1, window.scrollY / max).toFixed(4) : "0");
     }
-    grid.classList.add("fold");
+    window.addEventListener("scroll", function () {
+      if (lineTick) return;
+      lineTick = true;
+      window.requestAnimationFrame(read);
+    }, { passive: true });
+    read();
   }
 
   /* The comment section used to be loaded here, lazily, from Cusdis. Their
