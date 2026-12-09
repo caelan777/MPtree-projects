@@ -181,6 +181,9 @@ export function indexById<S extends { id: string }>(list: readonly S[]): Map<str
  *  screen has been left alone (no touch, tap, key or scroll) for `quiet` ms.
  *  For work done ahead, out of sight: it must never land on a finger that is
  *  scrolling. Gives back a stop.
+ *  Not while MPTree is in the background either, and coming back counts as a
+ *  touch: a timer that ran out while the app was away fired in the very first
+ *  frames back, which are Android's showing the app again (9 Dec).
  */
 export function whenQuiet(after: number, quiet: number, go: () => void): () => void {
   const EVENTS = ["pointerdown", "touchstart", "click", "keydown", "scroll", "wheel"];
@@ -188,17 +191,27 @@ export function whenQuiet(after: number, quiet: number, go: () => void): () => v
   let last = 0;
   let id = 0;
   const touched = () => { last = Date.now(); };
+  const away = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+  const seen = () => {
+    last = Date.now();
+    window.clearTimeout(id);
+    if (!away()) id = window.setTimeout(check, quiet);
+  };
   const stop = () => {
     window.clearTimeout(id);
     for (const e of EVENTS) window.removeEventListener(e, touched, true);
+    document.removeEventListener("visibilitychange", seen);
   };
   const check = () => {
+    // Away: `seen` starts it again on the way back.
+    if (away()) return;
     const at = Math.max(due, last + quiet);
     if (Date.now() < at) { id = window.setTimeout(check, at - Date.now()); return; }
     stop();
     go();
   };
   for (const e of EVENTS) window.addEventListener(e, touched, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", seen);
   id = window.setTimeout(check, after);
   return stop;
 }

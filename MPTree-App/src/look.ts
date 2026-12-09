@@ -97,8 +97,13 @@ export type Look = {
   /** How the player shows what plays (the Player page). */
   playerStyle: PlayerStyle;
   timeline: TimelineKind;
-  /** The sticker setup that is on (stickers.ts), or none. */
+  /** The sticker setup that is on (stickers.ts), or none. In Custom it can be
+   *  worn with one of Aviela's ready-made ways and the hat at once (Caelan,
+   *  9 Dec: a sticker added must not take the ready-made ones away). */
   stickers: string | null;
+  /** Custom's ready-made Christmas hat: the hat on the mark, as Christmas
+   *  wears it. Free, like Christmas's own. Only read while Custom is on. */
+  hat: boolean;
   /** The setups the person saved under a name, Custom's and Aviela's apart. */
   stickerSetups: StickerSetup[];
   /** Which world is on: Custom, Aviela, Lantern or Christmas. */
@@ -114,19 +119,24 @@ export type CustomLook = {
   cardDark: CardShade; cardLight: CardShade;
   vinylDark: VinylSkin; vinylLight: VinylSkin;
   icon: AppIcon; playerStyle: PlayerStyle; timeline: TimelineKind;
-  flowers: Flowers; stickers: string | null;
+  flowers: Flowers; stickers: string | null; hat: boolean;
 };
 export const DEFAULT_CUSTOM: CustomLook = {
   dark: "classic", light: "classic", mode: "dark", cardDark: "default", cardLight: "default",
   vinylDark: "classic", vinylLight: "classic", icon: "classic", playerStyle: "record", timeline: "line",
-  flowers: "none", stickers: null,
+  flowers: "none", stickers: null, hat: false,
 };
 /** Custom's picks as the look wears them now. */
 export const customOf = (l: Look, mode: "dark" | "light"): CustomLook => ({
   dark: l.dark, light: l.light, mode, cardDark: l.cardDark, cardLight: l.cardLight,
   vinylDark: l.vinylDark, vinylLight: l.vinylLight, icon: l.icon, playerStyle: l.playerStyle, timeline: l.timeline,
-  flowers: l.flowers, stickers: l.stickers,
+  flowers: l.flowers, stickers: l.stickers, hat: l.hat,
 });
+
+/** Whether the hat sits on the mark: Christmas's own, or Custom's ready-made
+ *  one. Aviela's one flower on the mark takes that place, so then it does not. */
+export const hatOnMark = (l: Look): boolean =>
+  l.flowers !== "mark" && ((l.env === "xmas" && l.xmas.hat === "logo") || (l.env === "custom" && l.hat));
 
 export const DEFAULT_LOOK: Look = {
   vinylDark: "classic", vinylLight: "classic", dark: "classic", light: "classic",
@@ -134,7 +144,7 @@ export const DEFAULT_LOOK: Look = {
   flowers: "none", aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null },
   lantern: { record: "lantern", card: "dark:lantern", colour: "light:paper" },
   xmas: { record: "xmas-red", snow: false, hat: "logo", stickers: null },
-  playerStyle: "record", timeline: "line", stickers: null, stickerSetups: [],
+  playerStyle: "record", timeline: "line", stickers: null, hat: false, stickerSetups: [],
   env: "custom", custom: DEFAULT_CUSTOM,
 };
 
@@ -244,6 +254,7 @@ export async function loadLook(): Promise<Look> {
       if (!(TIMELINES as readonly string[]).includes(look.timeline)) look = { ...look, timeline: "line" };
       look = { ...look, stickerSetups: cleanSetups(look.stickerSetups) };
       if (look.stickers !== null && (typeof look.stickers !== "string" || !setupById(look.stickers, look.stickerSetups))) look = { ...look, stickers: null };
+      if (look.hat !== true) look = { ...look, hat: false };
       // Christmas's hats by hand need their setup; without it the hat is on the mark.
       if (look.xmas.stickers !== null && !setupById(look.xmas.stickers, look.stickerSetups)) look = { ...look, xmas: { ...look.xmas, hat: "logo", stickers: null } };
       // Which world: kept, or for a look saved before test build 128 worked
@@ -295,6 +306,7 @@ function cleanCustom(v: unknown, fallback: CustomLook): CustomLook {
     timeline: pickOf("timeline", x => (TIMELINES as readonly unknown[]).includes(x)),
     flowers: pickOf("flowers", x => x === "none" || isAvielaFlowers(String(x))),
     stickers: pickOf("stickers", x => x === null || typeof x === "string"),
+    hat: pickOf("hat", x => typeof x === "boolean"),
   };
 }
 
@@ -417,10 +429,10 @@ export function resetLook(): void {
   // The white record is free, so it is not taken off either.
   const kept = (v: VinylSkin): VinylSkin => (isFreeVinyl(v) ? v : DEFAULT_LOOK.vinylDark);
   const keptXmas = (v: VinylSkin): VinylSkin => (isXmasRecord(v) && isFreeVinyl(v) ? v : "xmas-red");
-  // Saved sticker setups stay, only taken off.
+  // Saved sticker setups stay, only taken off. The hat is free, so it stays.
   saveLook({ ...DEFAULT_LOOK, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight), photoDisc: look.photoDisc,
-    stickerSetups: look.stickerSetups,
-    custom: { ...DEFAULT_CUSTOM, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight) },
+    stickerSetups: look.stickerSetups, hat: look.hat,
+    custom: { ...DEFAULT_CUSTOM, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight), hat: look.custom.hat },
     // Christmas is free as a style: it stays on, red, without snow, unless
     // the limited edition was kept (xmas.ts).
     ...(look.env === "xmas" ? {

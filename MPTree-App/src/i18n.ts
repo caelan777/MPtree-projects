@@ -1,6 +1,7 @@
 import { NL } from "./i18n-nl";
 import { ES } from "./i18n-es";
 import { RU } from "./i18n-ru";
+import { PT } from "./i18n-pt";
 
 // ─── LANGUAGE ────────────────────────────────────────────────────────────────
 // Every piece of text the app shows goes through t(), keyed on the English
@@ -13,24 +14,23 @@ import { RU } from "./i18n-ru";
 // English keys keep the component code readable, and a sentence nobody has
 // translated yet falls back to English instead of to a blank or to a key name.
 // Each other language lives in its own file (i18n-nl.ts, i18n-es.ts,
-// i18n-ru.ts), one
-// entry per English sentence. A new language is a file like those, a line in
+// i18n-pt.ts, i18n-ru.ts), one entry per English sentence. A new language is a file like those, a line in
 // LANGS, LANG_NAMES and TABLES here, and a flag in LanguageSheet.tsx.
 //
 // The language is a module variable rather than a context: App re-renders the
 // whole tree when it changes (see setLanguage in App.tsx), and the two memo()
 // components hold no text, so nothing can be left behind in the old language.
 
-export type Lang = "en" | "nl" | "es" | "ru";
+export type Lang = "en" | "nl" | "es" | "pt" | "ru";
 export type LangPref = "auto" | Lang;
 
 /** In the order the language picker shows them. */
-export const LANGS: Lang[] = ["en", "nl", "es", "ru"];
+export const LANGS: Lang[] = ["en", "nl", "es", "pt", "ru"];
 /** Each language named in itself. */
-export const LANG_NAMES: Record<Lang, string> = { en: "English", nl: "Nederlands", es: "Español", ru: "Русский" };
+export const LANG_NAMES: Record<Lang, string> = { en: "English", nl: "Nederlands", es: "Español", pt: "Português", ru: "Русский" };
 export const isLang = (v: unknown): v is Lang => LANGS.includes(v as Lang);
 
-const TABLES: Partial<Record<Lang, Record<string, string>>> = { nl: NL, es: ES, ru: RU };
+const TABLES: Partial<Record<Lang, Record<string, string>>> = { nl: NL, es: ES, pt: PT, ru: RU };
 
 /** The phone's own language, narrowed to one MPTree has. */
 export function phoneLang(): Lang {
@@ -86,7 +86,8 @@ function pluralForm(forms: string, n: number): string {
   return r === "one" ? f[0] : r === "few" ? f[1] : f[2];
 }
 
-/** One and other. English, Dutch and Spanish agree on where the line is;
+/** One and other. English, Dutch, Spanish and Portuguese agree on where the
+ *  line is (Brazil says "0 músicas", as English says "0 songs");
  *  Russian's "other" sentence carries its three forms, and t() picks one. */
 export function tn(n: number, one: string, other: string, vars?: Record<string, string | number>): string {
   return t(n === 1 ? one : other, { n, ...vars });

@@ -780,7 +780,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     pick({
       env: "custom", dark: c.dark, light: c.light, cardDark: c.cardDark, cardLight: c.cardLight,
       vinylDark: c.vinylDark, vinylLight: c.vinylLight, icon: c.icon, playerStyle: c.playerStyle, timeline: c.timeline,
-      flowers: c.flowers, stickers: c.stickers,
+      flowers: c.flowers, stickers: c.stickers, hat: c.hat,
     });
   };
   const setCard = (c: CardShade) => pick({ cardDark: c, cardLight: c });
@@ -952,9 +952,13 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const recordName = VINYLS.find(v => v.id === cVinyl)?.label
     ?? (isFlowerRecord(cVinyl) ? RECORD_NAMES[cVinyl] : isLanternRecord(cVinyl) ? LANTERN_RECORD_NAMES[cVinyl]
       : cVinyl === "xmas-red" || cVinyl === "xmas-green" ? XMAS_RECORD_NAMES[cVinyl] : "") ?? "";
-  // Stickers: what is on, and the paint for the card and for the page.
+  // Stickers: what is on, and the paint for the card and for the page. In
+  // Custom the own setup, one of Aviela's ready-made ways and the hat can all
+  // be on together (Caelan, 9 Dec: adding a sticker took the ready-made ones
+  // away).
   const setup = setupById(look.stickers, look.stickerSetups);
-  const stickerSource: "none" | "aviela" | "own" = setup ? "own" : look.flowers !== "none" ? "aviela" : "none";
+  const readyOn = look.flowers !== "none";
+  const hatOn = look.hat && look.flowers !== "mark";
   const cardTone = toneOf(card, dark, look.light);
   const pageTone: Tone = dark ? "black" : look.light === "pink" ? "pink" : "white";
   const setupsOf = (env: StickerEnv) => look.stickerSetups.filter(x => (x.env ?? "custom") === env);
@@ -962,7 +966,8 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const wearSetup = (env: StickerEnv, id: string) => {
     if (env === "aviela") wearAviela({ ...look.aviela, flowers: "custom", stickers: id });
     else if (env === "xmas") wearXmas({ ...look.xmas, hat: "custom", stickers: id });
-    else pick({ flowers: "none", stickers: id });
+    // Custom: the ready-made ways and the hat stay as they are.
+    else pick({ stickers: id });
   };
   const saveSetup = (items: Sticker[], name: string, asNew: boolean) => {
     if (!editing) return;
@@ -1019,11 +1024,16 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const addSticker = (k: StickerKind) => {
     const mine = setupsOf("custom");
     // Custom's stickers are one setup: what is on grows by this one; with
-    // nothing on, it starts again empty, in that same setup.
-    const on = stickerSource === "own" ? setup : null;
-    const one = on ?? mine[mine.length - 1] ?? null;
-    setEditing({ env: "custom", id: one?.id ?? null, items: on?.items ?? [], name: one?.name ?? setupName("custom", mine), adding: k });
+    // nothing on, it starts again empty, in that same setup. A ready-made way
+    // and the hat that are on stay on.
+    const one = setup ?? mine[mine.length - 1] ?? null;
+    setEditing({ env: "custom", id: one?.id ?? null, items: setup?.items ?? [], name: one?.name ?? setupName("custom", mine), adding: k });
   };
+  /** One of Aviela's ready-made ways: on, or off again when it was. The one
+   *  flower on the mark and the hat take the same place, so one goes. */
+  const pickReady = (id: AvielaFlowers) => pick(look.flowers === id ? { flowers: "none" } : { flowers: id, ...(id === "mark" ? { hat: false } : {}) });
+  /** The ready-made Christmas hat on the mark: on, or off again. */
+  const pickHat = () => pick(hatOn ? { hat: false } : { hat: true, ...(look.flowers === "mark" ? { flowers: "none" } : {}) });
   /** The tile that stands for stickers put down by hand. */
   const ownArt = (app: T, tone: Tone) => (
     <div style={{ width: 92, height: 64, borderRadius: 12, background: app.bg, border: `1px dashed ${app.muted}`, boxSizing: "border-box", display: "grid", placeItems: "center", position: "relative", overflow: "hidden" }}>
@@ -1038,7 +1048,9 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   };
   const iconName = ICONS.find(i => i.id === cv.icon)?.label ?? "";
   const cSetup = setupById(cv.stickers, look.stickerSetups);
-  const stickerName = cSetup ? cSetup.name : cv.flowers !== "none" ? `Aviela, ${FLOWER_NAMES[cv.flowers]}` : t("None");
+  const stickerName = [
+    cSetup?.name, cv.flowers !== "none" ? `Aviela, ${FLOWER_NAMES[cv.flowers]}` : null, cv.hat && cv.flowers !== "mark" ? t("Christmas hat") : null,
+  ].filter(Boolean).join(" + ") || t("None");
   const dot = (s: React.CSSProperties) => <span style={{ width: 34, height: 34, borderRadius: "50%", display: "block", ...s }} />;
   // A tile on the Background page: the shape of a screen.
   const bgTile: React.CSSProperties = { width: 64, height: 112, borderRadius: 12, overflow: "hidden", boxSizing: "border-box" };
@@ -1389,8 +1401,9 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
               <>
                 {(() => {
                   const btn = { padding: "9px 16px", borderRadius: 20, fontSize: 14, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", flexShrink: 0 } as const;
-                  const name = stickerSource === "own" && setup ? setup.name
-                    : stickerSource === "aviela" ? `Aviela, ${FLOWER_NAMES[look.flowers as AvielaFlowers] ?? ""}` : null;
+                  const name = [
+                    setup?.name, readyOn ? `Aviela, ${FLOWER_NAMES[look.flowers as AvielaFlowers] ?? ""}` : null, hatOn ? t("Christmas hat") : null,
+                  ].filter(Boolean).join(" + ") || null;
                   return (
                     <div style={{ margin: "12px 12px 0", padding: "12px 14px", border: `1px solid ${T.border}`, borderRadius: 18, display: "flex", alignItems: "center", gap: 10 }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -1399,12 +1412,12 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                           {name ?? t("No stickers yet")}
                         </div>
                       </div>
-                      {stickerSource === "own" && (
-                        <button onClick={() => setup && setEditing({ env: "custom", id: setup.id, items: setup.items, name: setup.name })} style={{ ...btn, border: "none", background: T.accent, color: T.playBtnFg }}
+                      {setup && (
+                        <button onClick={() => setEditing({ env: "custom", id: setup.id, items: setup.items, name: setup.name })} style={{ ...btn, border: "none", background: T.accent, color: T.playBtnFg }}
 >{t("Change")}</button>
                       )}
-                      {stickerSource !== "none" && (
-                        <button onClick={() => pick({ flowers: "none", stickers: null })} style={{ ...btn, border: `1px solid ${T.border}`, background: "transparent", color: T.text }}>{t("Remove")}</button>
+                      {name && (
+                        <button onClick={() => pick({ flowers: "none", stickers: null, hat: false })} style={{ ...btn, border: `1px solid ${T.border}`, background: "transparent", color: T.text }}>{t("Remove")}</button>
                       )}
                     </div>
                   );
@@ -1424,7 +1437,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                   {stickerKinds.filter(k => stickerFilter === "all" || stickerFamily(k) === stickerFilter).map(k => {
                     const a = stickerArt(k, pageTone);
                     const wide = a.w / a.h > 1.6;
-                    const used = stickerSource === "own" && !!setup?.items.some(x => x.k === k);
+                    const used = !!setup?.items.some(x => x.k === k);
                     return (
                       <Tile key={k} T={T} label={nameOfSticker(k)} selected={used} locked={!pro} onClick={() => addSticker(k)}>
                         <span style={{ width: 64, height: 64, borderRadius: 14, background: T.surface, border: `1px solid ${T.border}`, display: "grid", placeItems: "center" }}>
@@ -1434,11 +1447,23 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                     );
                   })}
                 </div>
-                {stickerFilter !== "xmas" && (
+                {(stickerFilter !== "xmas" || stickerKinds.includes("hat")) && (
                   <Group T={T} title={t("Ready-made")}>
-                    {FLOWER_KINDS.map(id => (
-                      <Tile key={id} T={T} label={FLOWER_NAMES[id]} selected={stickerSource === "aviela" && look.flowers === id} locked={!pro}
-                        onClick={() => pick({ flowers: id, stickers: null })}>
+                    {/* Christmas's hat on the mark, as Christmas wears it: free,
+                        like there (Caelan, 9 Dec). */}
+                    {stickerFilter !== "aviela" && stickerKinds.includes("hat") && (
+                      <Tile T={T} label={t("Christmas hat")} selected={hatOn} onClick={pickHat}>
+                        <div style={{ width: 92, height: 64, borderRadius: 12, background: cardPalette(card, T).playerBg, border: `1px solid ${cardPalette(card, T).border}`, boxSizing: "border-box", display: "grid", placeItems: "center" }}>
+                          <span style={{ position: "relative", display: "block", marginTop: 7 }}>
+                            <Logo size={34} color={cardPalette(card, T).text} />
+                            <ChristmasHat size={0.72} />
+                          </span>
+                        </div>
+                      </Tile>
+                    )}
+                    {stickerFilter !== "xmas" && FLOWER_KINDS.map(id => (
+                      <Tile key={id} T={T} label={FLOWER_NAMES[id]} selected={look.flowers === id} locked={!pro}
+                        onClick={() => pickReady(id)}>
                         <FlowerScreen kind={id} app={T} card={cardPalette(card, T)} tone={cardTone} />
                       </Tile>
                     ))}

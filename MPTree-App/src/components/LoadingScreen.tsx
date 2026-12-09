@@ -73,7 +73,10 @@ export function LoadingScreen({
   ready = true,
   covered = false,
 }: LoadingScreenProps) {
-  const xmasOn = useLook().env === "xmas";
+  // Christmas wears the hat on the start mark, and so does Custom with its
+  // ready-made hat on.
+  const startLook = useLook();
+  const xmasOn = startLook.env === "xmas" || (startLook.env === "custom" && startLook.hat && startLook.flowers !== "mark");
   const markRef = useRef<HTMLDivElement>(null);
   const saidReady = useRef(false);
   useEffect(() => {

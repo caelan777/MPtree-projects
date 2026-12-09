@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect, memo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, memo } from "react";
 import { viewW, COLUMN_QUERY } from "../utils";
 import { TAB_MS, TAB_MOTION, type T } from "../themes";
 import { t, tn } from "../i18n";
@@ -528,10 +528,26 @@ export function PlayerExpandSheet({
   const discSize = land ? Math.max(140, Math.min(230, window.innerHeight - 150)) : Math.min(268, winW - 84);
   // Height of the record and title together, so the lyrics can take exactly
   // that room: opening them moves nothing else in the card.
+  // Watched, not read: reading offsetHeight in a ref that ran on every render
+  // made the browser lay out the whole page in the middle of each one, and
+  // that was the longest piece of Personalise's first opening (9 Dec). A
+  // ResizeObserver is told after the layout the frame does anyway.
   const [topH, setTopH] = useState(0);
-  const measureTop = (el: HTMLDivElement | null) => {
-    if (el && !land && el.offsetHeight && el.offsetHeight !== topH) setTopH(el.offsetHeight);
-  };
+  const topWatch = useRef<ResizeObserver | null>(null);
+  const measureTop = useCallback((el: HTMLDivElement | null) => {
+    topWatch.current?.disconnect();
+    topWatch.current = null;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(entries => {
+      const box = entries[0]?.borderBoxSize?.[0];
+      const h = Math.round(box ? box.blockSize : el.getBoundingClientRect().height);
+      // Sideways the box is "display: contents" and has no height of its own.
+      if (h > 0) setTopH(h);
+    });
+    ro.observe(el, { box: "border-box" });
+    topWatch.current = ro;
+  }, []);
+  useEffect(() => () => topWatch.current?.disconnect(), []);
 
   /** One part of the bar under the player. The bar is drawn like a segmented
    *  control: a rounded track, the parts inside it rounded on their outer

@@ -34,6 +34,15 @@ const FLAGS: Record<Lang, ReactNode> = {
       <rect y="6" width="24" height="12" fill="#F1BF00" />
     </>
   ),
+  // Brazil's: the green, the yellow diamond, the blue globe with its band.
+  pt: (
+    <>
+      <rect width="24" height="24" fill="#009C3B" />
+      <path d="M12 3.2L21.6 12L12 20.8L2.4 12Z" fill="#FFDF00" />
+      <circle cx="12" cy="12" r="5" fill="#002776" />
+      <path d="M7.08 11.13Q12 9.4 16.83 13.29" stroke="#fff" strokeWidth="1.1" fill="none" />
+    </>
+  ),
   ru: (
     <>
       <rect width="24" height="8" fill="#fff" />

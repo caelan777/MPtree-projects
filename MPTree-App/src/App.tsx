@@ -64,7 +64,7 @@ import { HeaderHat } from "./components/XmasArt";
 import { takeAppCopy } from "./appCopy";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
-import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack } from "./look";
+import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack, hatOnMark } from "./look";
 import { usePro, loadPro, useAdDay, notNowAdDay, watchAdForPro, adFailText, adOkText } from "./pro";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { isMissingArtist, extractDominantColor, indexById, whenQuiet }  from "./utils";
@@ -984,7 +984,7 @@ export default function App() {
   // Christmas: the hat on the card's mark sticks out above the card (Caelan,
   // 3 Dec), so the card moves down a little to give it room under the status
   // bar. The list's insets follow from dims.cardTop, measured again here.
-  const hatRoom = look.env === "xmas" && look.xmas.hat === "logo" && look.flowers !== "mark" ? 18 : 0;
+  const hatRoom = hatOnMark(look) ? 18 : 0;
   useLayoutEffect(() => {
     const card = headerCardRef.current;
     if (!card) return;
@@ -1041,6 +1041,8 @@ export default function App() {
 
   const [accountOpen, setAccountOpen] = useState(false);
   const [lookOpen,    setLookOpen]    = useState(false);
+  const lookOpenRef = useRef(false);
+  useEffect(() => { lookOpenRef.current = lookOpen; }, [lookOpen]);
   // The Christmas present being opened (components/Xmas.tsx).
   const [unwrapping, setUnwrapping] = useState(false);
   // Personalize shows the app behind it, changing as you choose. Discover is
@@ -1060,19 +1062,34 @@ export default function App() {
   // Both wait for a moment the screen is left alone (whenQuiet), and neither
   // happens once the real one has been opened: closing it in the middle of
   // the copy's time made Personalise vanish without its slide.
-  const [lookWarm, setLookWarm] = useState(false);
+  // Personalise's warm-up has two steps since 9 Dec: "build", made in the
+  // hidden Activity as before, then "lay", shown to the layout once, out of
+  // sight, for two frames. Built but never laid out, its first real opening
+  // still did the first layout of all its words and pictures, and that one
+  // took ten times as long as any later one: most of the lag of the first
+  // opening after start-up. Settings opening warms it too, if the quiet
+  // moment after start-up has not come yet: Personalise is one tap away.
+  const [lookWarm, setLookWarm] = useState<null | "build" | "lay">(null);
   const lookWarmed = useRef(false);
+  const lookWarmTimer = useRef(0);
+  const warmLook = (direct: boolean) => {
+    loadLookSheet().then(() => {
+      if (lookWarmed.current) return;
+      lookWarmed.current = true;
+      const lay = () => {
+        // Opened for real in the meantime: nothing more to warm.
+        if (lookOpenRef.current) return;
+        setLookWarm("lay");
+        // One frame lays it out; by the second it is gone again.
+        requestAnimationFrame(() => requestAnimationFrame(() => setLookWarm(w => (w === "lay" ? null : w))));
+      };
+      if (direct) lay();
+      else { setLookWarm("build"); lookWarmTimer.current = window.setTimeout(lay, 1500); }
+    }).catch(() => {});
+  };
   useEffect(() => {
-    let off = 0;
-    const stop = whenQuiet(6000, 1000, () => {
-      loadLookSheet().then(() => {
-        if (lookWarmed.current) return;
-        lookWarmed.current = true;
-        setLookWarm(true);
-        off = window.setTimeout(() => setLookWarm(false), 2500);
-      }).catch(() => {});
-    });
-    return () => { stop(); window.clearTimeout(off); };
+    const stop = whenQuiet(4000, 1000, () => warmLook(false));
+    return () => { stop(); window.clearTimeout(lookWarmTimer.current); };
   }, []);
   const [playerWarm, setPlayerWarm] = useState(false);
   const playerWarmed = useRef(false);
@@ -1091,7 +1108,7 @@ export default function App() {
   }, [hasSong]);
   // Opened for real: no copy any more (openLook, expandFromMini, the drag).
   const warmDone = (which: "look" | "player") => {
-    if (which === "look") { lookWarmed.current = true; setLookWarm(false); }
+    if (which === "look") { lookWarmed.current = true; window.clearTimeout(lookWarmTimer.current); setLookWarm(null); }
     else { playerWarmed.current = true; setPlayerWarm(false); }
   };
   const openLook = () => {
@@ -1475,7 +1492,7 @@ export default function App() {
     countDaily("open");
     const readRingtone = () => { MusicScanner.getRingtone().then(r => setRingtonePath(r.path ?? null)).catch(() => {}); };
     readRingtone();
-    let awayAt = 0;
+    let awayAt = 0, rescan = 0;
     const sub = CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) { countDaily("open"); readRingtone(); }
       // Back after a long time away, the per-song menu is gone, so returning
@@ -1487,12 +1504,21 @@ export default function App() {
       // Coming back to the app during the welcome page, before Allow was
       // tapped, must not scan: that would put up the permission prompt with
       // nobody having asked for it.
+      // The song that is on, and where in it, at once, from the list as it
+      // is. The scan waits a moment: run at once, it and the whole list it
+      // hands over took frames from Android showing the app again, the moment
+      // the app is looked at most (9 Dec).
+      window.clearTimeout(rescan);
       if (isActive && !holdScanRef.current) {
-        scanMusic().then(fs => resyncFromNative(fs).then(ok => {
+        const back = (fs: Song[]) => resyncFromNative(fs).then(ok => {
           if (!ok) Promise.all([AudioPlayer.getCurrentPosition(), AudioPlayer.getDuration()])
             .then(([{ position }, { duration: dur }]) => { setCurrentTime(position); currentTimeRef.current = position; if (dur > 0) setDuration(dur); })
             .catch(() => {});
-        }));
+        });
+        back(songsRef.current);
+        rescan = window.setTimeout(() => {
+          if (!holdScanRef.current) scanMusic().then(back);
+        }, 450);
       } else { flushSession(true); }
     });
     const leave = () => flushSession(true);
@@ -1501,6 +1527,7 @@ export default function App() {
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("pagehide", leave);
     return () => {
+      window.clearTimeout(rescan);
       sub.then(s => s.remove());
       pauseSub.then(s => s.remove()).catch(() => {});
       document.removeEventListener("visibilitychange", onVis);
@@ -2479,6 +2506,12 @@ export default function App() {
     preloadSheets();
     loadLookSheet().catch(() => {});
     if (!eqInfo) AudioPlayer.getEqualizerInfo().then(setEqInfo).catch(() => {});
+    // And Personalise laid out once, out of sight, once Settings has slid in
+    // and is left alone a moment, unless that was done already.
+    if (lookWarmed.current) return;
+    // Right after its slide: a tap on Personalise during it waits no longer
+    // than the cold opening would have taken, and then finds it warm.
+    return whenQuiet(380, 250, () => { if (!lookOpenRef.current) warmLook(true); });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsOpen]);
 
@@ -4361,8 +4394,8 @@ export default function App() {
         {/* On a TV, everything from here to the TV screen below is left out. */}
         {!isTv && <>
         {/* Christmas: the hat on the card's mark, over the card so it can
-            stick out above it (XmasArt.tsx). */}
-        {xmasOn && look.xmas.hat === "logo" && look.flowers !== "mark" && (
+            stick out above it (XmasArt.tsx). Custom's ready-made hat too. */}
+        {hatOnMark(look) && (
           <HeaderHat cardRef={headerCardRef} collapsed={chromeCollapsed} hidden={selecting} animate={chromeAnimate} />
         )}
         {/* ═══ FLOATING HEADER CARD ════════════════════════════════════════ */}
@@ -5497,7 +5530,7 @@ export default function App() {
             T={TH} />
         )}
 
-        <PageExit open={lookOpen || lookWarm} seen={lookOpen}>{(lookOpen || lookWarm) && (() => {
+        <PageExit open={lookOpen || !!lookWarm} seen={lookOpen}>{(lookOpen || !!lookWarm) && (() => {
           // What the small player shows: the song that is on, or the first.
           const lookSong = currentSong ?? displayList[0];
           const sheet = (
@@ -5558,8 +5591,13 @@ export default function App() {
             T={TH} />
           </div>
           );
-          // Made ahead, hidden (lookWarm); opened for real, a fresh one.
-          return lookOpen ? sheet : <Activity mode="hidden">{sheet}</Activity>;
+          // Made ahead, hidden (lookWarm), then laid out once out of sight;
+          // opened for real, a fresh one.
+          return lookOpen ? sheet : (
+            <div aria-hidden="true" inert style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none" }}>
+              <Activity mode={lookWarm === "lay" ? "visible" : "hidden"}>{sheet}</Activity>
+            </div>
+          );
         })()}</PageExit>
         <PageExit open={cleanupOpen}>{cleanupOpen && (
           <CleanupSheet

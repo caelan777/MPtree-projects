@@ -1231,4 +1231,5 @@ export const RU: Record<string, string> = {
   "Copy {n}": "Копия {n}",
   "{d}d {h}h {m}m {s}s": "{d} д {h} ч {m} мин {s} с",
   "Ends in {time}": "Закончится через {time}",
+  "Christmas hat": "Новогодняя шапка",
 };

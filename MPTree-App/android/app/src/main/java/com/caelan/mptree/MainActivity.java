@@ -319,6 +319,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AdsPlugin.class);
         registerPlugin(BackupPlugin.class);
         super.onCreate(savedInstanceState);
+        // The page keeps what it has drawn while MPTree is in the background.
+        // When the phone needs memory, the WebView could throw that away, and
+        // the first frames back were the bare ground and then the page: now
+        // and then a flicker on coming back (Caelan, 9 Dec). The WebView is
+        // the size of the screen, so this keeps one screen's worth, no more.
+        if (bridge != null && bridge.getWebView() != null) bridge.getWebView().getSettings().setOffscreenPreRaster(true);
         SystemPlugin.groundNow = null;
         showGround();
         watchKeyboard();

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { T } from "../themes";
 import { t } from "../i18n";
+import { copyApp } from "../appCopy";
 import { stickerArt, FLOWER_STICKERS, type StickerKind, type Tone } from "../flowers";
 import { START_WIDTH, MAX_STICKERS, type Sticker, type StickerPlace, type StickerSetup } from "../stickers";
 
@@ -130,14 +131,11 @@ export function StickerEditor({ T, initial, name, own, quick = false, cardTone, 
   const [card, setCard] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [view, setView] = useState({ w: window.innerWidth, h: window.innerHeight });
   useEffect(() => {
-    const app = document.querySelector<HTMLElement>("[data-app-shell]");
-    if (app && host.current) {
-      const copy = app.cloneNode(true) as HTMLElement;
-      copy.removeAttribute("data-app-shell");
+    // What is on the screen only, as Personalise's preview copies it
+    // (appCopy.ts): the whole library copied made the editor slow to open.
+    const copy = copyApp();
+    if (copy && host.current) {
       copy.querySelectorAll("[data-stickers], [data-xmas-hat]").forEach(n => n.remove());
-      copy.querySelectorAll<HTMLElement>("*").forEach(n => { if (n.style.position === "fixed" && Number(n.style.zIndex) >= 400) n.remove(); });
-      copy.style.minHeight = "0";
-      copy.style.height = "100%";
       host.current.replaceChildren(copy);
     }
     const measure = () => {

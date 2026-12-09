@@ -172,6 +172,17 @@ function DiscoverViewInner({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const rootScrollRef = useRef<HTMLDivElement | null>(null);
   const setRoot = useCallback((el: HTMLDivElement | null) => { rootRef.current = el; panelRef.current = el; }, [panelRef]);
+  // While the page covers the screen, what lies under it (Songs, Playlists)
+  // is not drawn. The page is black all over, yet the songs under it were
+  // still drawn, and gone through on every frame of anything that moved over
+  // Discover, such as the player growing (9 Dec). It changes in the same
+  // frame as the page itself, under the wall.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const under = root?.parentElement ? [...root.parentElement.children].filter(c => c !== root) : [];
+    for (const el of under) el.toggleAttribute("data-under-discover", shown && !warm);
+    return () => { for (const el of under) el.removeAttribute("data-under-discover"); };
+  }, [shown, warm]);
   const listUp = !!list;
 
   // ── Shelves ───────────────────────────────────────────────────────────────
@@ -580,12 +591,18 @@ function DiscoverViewInner({
     : <><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{track.artist}</span>{chip(track)}{extra && <span style={{ flexShrink: 0 }}>{extra}</span>}</>;
 
   const tileW = small ? 132 : 150;
+  // A row off screen is not drawn at all (content-visibility). The home is
+  // four screens of rows full of covers, and while the player grew over it
+  // the browser went through every one of them on every frame: the grow
+  // stuttered on Discover only (9 Dec). The size given is about a row's own,
+  // for the rows not drawn yet; once drawn, a row keeps its real size.
+  const offScreen = (h: number): React.CSSProperties => ({ contentVisibility: "auto", containIntrinsicSize: `auto ${h}px` });
   const shelf = (s: Shelf) => {
     const { key, label } = s;
     const tracks = shelves[key];
     if (tracks === "error" || (Array.isArray(tracks) && tracks.length === 0)) return null;
     return (
-      <div key={key} style={{ contain: "layout paint" }}>
+      <div key={key} style={{ contain: "layout paint", ...offScreen(tileW + 109) }}>
         {sectionTitle(t(label), tracks ? () => openList({ title: t(label), shelf: s }) : undefined)}
         <div data-hscroll="" style={{ display: "flex", gap: 12, padding: "0 12px", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch", overscrollBehaviorX: "contain" }}>
           {(tracks ?? Array.from({ length: 4 }, () => null)).map((track, i) => track ? (
@@ -642,11 +659,13 @@ function DiscoverViewInner({
     const items = popular ?? Array.from({ length: 8 }, () => null);
     for (let i = 0; i < items.length; i += 4) cols.push(items.slice(i, i + 4));
     return (
-      <div>
+      <div style={offScreen(65 + 4 * (small ? 68 : 74))}>
         {sectionTitle(popTitle, popular ? () => openList({ title: popTitle, shelf: popAll ? POPULAR_ALL : POPULAR }) : undefined)}
         <div data-hscroll="" style={{ display: "flex", gap: 16, padding: "0 16px", overflowX: "auto", scrollbarWidth: "none", overscrollBehaviorX: "contain", scrollSnapType: "x proximity", scrollPaddingInline: 16 }}>
+          {/* A column out of sight to the side is not drawn either: its rows
+              are a fixed height, so it takes the same room drawn or not. */}
           {cols.map((col, c) => (
-            <div key={c} style={{ flex: "0 0 calc(100% - 28px)", minWidth: 0, scrollSnapAlign: "end" }}>
+            <div key={c} style={{ flex: "0 0 calc(100% - 28px)", minWidth: 0, scrollSnapAlign: "end", ...offScreen(4 * (small ? 68 : 74)) }}>
               {col.map((track, i) => track ? row(track, c * 4 + i + 1) : (
                 <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, height: small ? 68 : 74 }}>
                   <span style={{ width: 22 }} />
@@ -673,7 +692,7 @@ function DiscoverViewInner({
   );
   const artistW = small ? 92 : 104;
   const artistsSection = () => artists.length < 3 ? null : (
-    <div>
+    <div style={offScreen(artistW + 90)}>
       {sectionTitle(t("Popular artists"))}
       <div data-hscroll="" style={{ display: "flex", gap: 14, padding: "0 14px", overflowX: "auto", scrollbarWidth: "none", overscrollBehaviorX: "contain" }}>
         {artists.map(a => (
@@ -1119,6 +1138,7 @@ const BANDCAMP_MARK = (
 );
 
 const KEYFRAMES = `
+[data-under-discover] { visibility: hidden; }
 @keyframes mptree-spin { to { transform: rotate(360deg) } }
 @keyframes mptree-wall-flow { from { transform: translateY(-100%) } to { transform: translateY(100%) } }
 .mp-press { transition: transform 0.12s ease, opacity 0.12s ease; -webkit-tap-highlight-color: transparent; }

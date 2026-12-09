@@ -616,6 +616,90 @@ MPTree играет аудиофайлы, которые у вас уже ест
 
 ---
 
+## Store listing in Brazilian Portuguese (pt-BR)
+
+Added December 2026, with the Portuguese app. Play Console → Store presence → Main store
+listing → Manage translations → Portuguese (Brazil), pt-BR. Written fresh like the Russian
+one: it names Discover (Descobrir) and says "contador anônimo" for the counter.
+
+### App name (max 30 characters)
+
+```
+MPTree: música offline
+```
+(22 characters)
+
+### Short description (max 80 characters)
+
+```
+Toca as músicas do seu celular. Sem internet, sem assinatura, sem rastreio.
+```
+(75 characters)
+
+### Full description (max 4000 characters)
+
+```
+O MPTree toca as músicas que já estão no seu celular. Sem streaming, sem assinatura e
+sem internet. É grátis, e o que você ouve não é enviado para ninguém.
+
+Abra o MPTree, deixe ele encontrar seus arquivos de áudio, e toda a sua biblioteca está
+pronta. É só isso.
+
+O QUE TEM DENTRO
+
+Funciona sem internet
+Suas músicas tocam sem conexão: no ônibus, no metrô, no avião, em qualquer lugar.
+
+Música grátis no Descobrir
+Ainda não tem músicas? No Descobrir tem música grátis do Audius e do Internet Archive:
+só o que os próprios artistas deixam baixar. Ouça, baixe com um toque, e a música fica
+no seu celular.
+
+Playlists automáticas
+Favoritas, Tocadas recentemente, Mais tocadas e Adicionadas por último se atualizam
+sozinhas.
+
+Equalizador e crossfade
+Ajuste o som com o equalizador, misture uma música com a próxima e mude a velocidade.
+
+Cortar músicas
+Corte qualquer música e salve o resultado como um arquivo novo. O original não muda.
+
+Widget e controles
+Controle a música pela tela de bloqueio, pelas notificações e pelo widget. A música
+continua tocando com a tela desligada.
+
+Backups
+Salve suas playlists, capas e músicas numa pasta só, e restaure depois ou num celular
+novo.
+
+MPTREE PRO
+
+Um pagamento só, sem assinatura. O Pro traz os estilos Aviela e Lantern, discos, cores e
+ícones, e nunca tira nada do que é grátis. Quer experimentar antes? Toque em Ver anúncio
+e o Pro fica ligado por 24 horas. Se não houver anúncio para você, o dia de Pro liga
+mesmo assim.
+
+Com o Pro, você pode entrar com o Google e usar o MPTree em até três aparelhos.
+Playlists, curtidas e configurações ficam iguais em todos, e as músicas passam sozinhas
+de um aparelho para o outro. Tudo fica no seu próprio Google Drive, não com a gente.
+
+PRIVACIDADE
+
+O MPTree não rastreia você. Só existe um contador anônimo: ele conta quantas pessoas
+abriram o app no dia, sem ID, sem cookie e sem nada sobre as suas músicas. Anúncio só
+aparece quando você mesmo pede. Entrar numa conta é opcional. Política de privacidade
+completa: mp-tree.net/privacy (em inglês).
+
+PARA A SUA MÚSICA
+
+O MPTree toca os arquivos de áudio que você já tem. Rápido, limpo e só seu.
+
+Grátis e sem pegadinha. Só a sua música, nos seus aparelhos.
+```
+
+---
+
 ## Data safety form (Play Console → App content → Data safety)
 
 Accurate from 1.2.0, the version with the MPTree account. (Up to 1.1.0 the answer was

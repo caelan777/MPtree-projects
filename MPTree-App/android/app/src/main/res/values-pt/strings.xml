@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="channel_playback">Reprodução de música</string>
+    <string name="channel_playback_desc">Controles do que está tocando no MPTree</string>
+    <string name="action_previous">Anterior</string>
+    <string name="action_play">Tocar</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_next">Próxima</string>
+    <string name="not_playing">Nada tocando</string>
+    <string name="widget_tap_to_open">Toque para abrir o MPTree</string>
+    <string name="widget_bar_desc">Barra: o que está tocando, com anterior, tocar e próxima</string>
+    <string name="widget_card_desc">Cartão: maior, com o tempo</string>
+    <string name="widget_record_desc">Disco: sua capa num disco</string>
+    <string name="widget_pill_desc">Pílula: tocar e pausar, pequena</string>
+    <string name="widget_pro_title">Faz parte do MPTree Pro</string>
+    <string name="widget_pro_sub">Toque para abrir o MPTree</string>
+    <string name="channel_new_music">Música nova</string>
+    <string name="new_songs_sub">Toque para ouvir no MPTree</string>
+    <plurals name="new_songs">
+        <item quantity="one">Uma música nova</item>
+        <item quantity="other">%d músicas novas</item>
+    </plurals>
+</resources>
