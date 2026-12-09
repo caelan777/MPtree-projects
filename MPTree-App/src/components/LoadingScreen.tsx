@@ -4,7 +4,7 @@ import { DARK, LIGHT, type T } from "../themes";
 import { t } from "../i18n";
 import { Logo } from "./Logo";
 import { ChristmasHat } from "./XmasArt";
-import { useLook } from "../look";
+import { useLook, wornFlowers } from "../look";
 
 // ─── LoadingScreen ───────────────────────────────────────────────────────────
 // Full-screen overlay shown while App.tsx's initialize() is still loading.
@@ -76,7 +76,7 @@ export function LoadingScreen({
   // Christmas wears the hat on the start mark, and so does Custom with its
   // ready-made hat on.
   const startLook = useLook();
-  const xmasOn = startLook.env === "xmas" || (startLook.env === "custom" && startLook.hat && startLook.flowers !== "mark");
+  const xmasOn = startLook.env === "xmas" || (startLook.env === "custom" && startLook.hat && !wornFlowers(startLook).includes("mark"));
   const markRef = useRef<HTMLDivElement>(null);
   const saidReady = useRef(false);
   useEffect(() => {

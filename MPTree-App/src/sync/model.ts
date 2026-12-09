@@ -298,12 +298,14 @@ function mergeSong(b: SongRec | undefined, l: SongRec | undefined, r: SongRec | 
   return clean(out);
 }
 
-/** The first time a phone joins an account there is no base, and again when
- *  it signs in after signing out. The account's side wins where both have
+/** The first time a phone joins an account there is no base, and again after
+ *  a reinstall. (Signing in again after signing out keeps the base: see
+ *  KEY_LEFT in engine.ts.) The account's side wins where both have
  *  something, likes are joined, counts kept. The bin too: a song the account
  *  knows goes where the account has it. This phone's own list may be from
- *  before it signed out, and taking it would bring back every song the other
- *  phones put in the bin or deleted in the meantime. */
+ *  long before, Android's backup of it after a reinstall, and taking it would
+ *  bring back every song the other phones put in the bin or deleted in the
+ *  meantime. */
 function joinSong(l: SongRec | undefined, r: SongRec | undefined): SongRec | undefined {
   const out: SongRec = {
     ...(l ?? {}), ...(r ?? {}),
@@ -413,8 +415,13 @@ export function merge(base: LibDoc | null, local: LocalDoc, remote: LibDoc | nul
 
   for (const id of keysOf(base?.playlists, L.playlists, remote?.playlists)) {
     const l = L.playlists[id], r = remote?.playlists[id];
-    const v = !base
-      ? (l && r ? { ...l, ...r, songs: mergeList([], r.songs, l.songs) } : (r ?? l))
+    // Joining, a playlist the account has under the same id is the account's,
+    // as it has it. This phone's copy came from the account once (or from a
+    // backup made of it), so the account's is the newer word. Joined with it,
+    // a cover taken off on another phone came back, and so did songs taken
+    // out of it, from the copy Android's backup put back after a reinstall
+    // (Caelan, 9 Dec).
+    const v = !base ? (r ?? l)
       : mergePlaylist(base.playlists[id], l, r, newer("p:" + id));
     if (v) { out.playlists[id] = v; stampIt("p:" + id, v, r); }
   }
@@ -426,7 +433,8 @@ export function merge(base: LibDoc | null, local: LocalDoc, remote: LibDoc | nul
       const twin = Object.entries(out.playlists).find(([oid, o]) => oid !== id && remote.playlists[oid] && normName(o.name) === normName(p.name));
       if (!twin) continue;
       const [tid, t] = twin;
-      out.playlists[tid] = { ...t, songs: mergeList([], t.songs, p.songs) };
+      const cover = t.cover ?? p.cover;
+      out.playlists[tid] = { ...t, songs: mergeList([], t.songs, p.songs), ...(cover ? { cover } : {}) };
       at["p:" + tid] = stamp;
       delete out.playlists[id];
       delete at["p:" + id];

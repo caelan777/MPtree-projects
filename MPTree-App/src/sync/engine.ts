@@ -87,6 +87,14 @@ const KEY_MOBILE = "mptree_sync_mobile";
 /** Devices this one took the place of because it most likely was them, before
  *  a reinstall. What they deleted for good is taken over on the next round. */
 const KEY_INHERIT = "mptree_sync_inherit";
+/** The account this phone signed out of. Its base stays, with what this phone
+ *  remembers of it, so signing in to that account again is an ordinary round:
+ *  what changed on this phone while it was signed out counts as a change made
+ *  then, and so does what the other phones changed meanwhile; changed on both,
+ *  the newer change wins. It used to start afresh, and the account won
+ *  everything: songs taken out of a playlist came back and names changed here
+ *  went back (Caelan, 9 Dec). */
+const KEY_LEFT = "mptree_sync_left";
 
 /** A phone counts as open when it said so this recently. */
 const ONLINE_MS = 60_000;
@@ -257,6 +265,8 @@ let dirtySince = 0;
 let skip = new Set<string>();
 let alias: Record<string, string> = {};
 let inherit: string[] = [];
+type Left = { email: string; deviceId: string; at: number };
+let left: Left | null = null;
 
 const saveReceived = () => writeJson(KEY_RECEIVED, Object.fromEntries(receivedPaths));
 const saveGone = () => writeJson(KEY_GONE, gone);
@@ -391,7 +401,7 @@ export async function prepareSync(): Promise<void> {
   // which phone) is from some time before. So it starts signed out, and
   // signing in joins the account the way a new device does.
   if (me.fresh) {
-    for (const key of [KEY_ACCOUNT, KEY_BASE, KEY_DIRTY, KEY_PENDING, KEY_RECEIVED, KEY_GONE, KEY_SKIP, KEY_ALIAS]) {
+    for (const key of [KEY_ACCOUNT, KEY_BASE, KEY_DIRTY, KEY_PENDING, KEY_RECEIVED, KEY_GONE, KEY_SKIP, KEY_ALIAS, KEY_LEFT]) {
       await Preferences.remove({ key }).catch(() => {});
     }
     await forgetAccountPro();
@@ -405,6 +415,7 @@ export async function prepareSync(): Promise<void> {
   skip = new Set(await readJson<string[]>(KEY_SKIP) ?? []);
   alias = await readJson<Record<string, string>>(KEY_ALIAS) ?? {};
   inherit = await readJson<string[]>(KEY_INHERIT) ?? [];
+  left = stored ? null : await readJson<Left>(KEY_LEFT);
   if (stored) {
     set({
       phase: "on", deviceId, ready: true,
@@ -444,7 +455,7 @@ export async function initSync(h: Host): Promise<void> {
     state: () => state, run: () => libraryCycle(), signIn: () => signIn(),
     signOut: (x: boolean) => signOut(x), rename: (id: string, n: string) => renameDevice(id, n),
     remove: (id: string) => removeDevice(id), test: (step: TestStep) => testPhone(step),
-    restore: (fps: string[]) => restoreDeleted(fps),
+    restore: (fps: string[]) => restoreDeleted(fps), changed: () => syncChanged(),
   };
   refreshPro();
 }
@@ -587,11 +598,20 @@ async function finishJoin(): Promise<"ok" | "failed"> {
     await saveDevices(devices);
   }
   if (stored?.email !== acc.email) {
-    // A first time on this account: this phone's library joins the account's.
-    // Nothing is asked; playlists of the same name become one.
-    await Preferences.remove({ key: KEY_BASE }).catch(() => {});
-    gone = {}; pending = { del: {}, restore: [] };
-    await Promise.all([saveGone(), savePending()]);
+    // Back on the account this phone signed out of, which is still there:
+    // the base kept then is the base now (KEY_LEFT).
+    const back = !stored && left?.email === acc.email && left.deviceId === deviceId && files.has(LIB);
+    if (!back) {
+      // A first time on this account: this phone's library joins the
+      // account's. Nothing is asked; playlists of the same name become one.
+      await Preferences.remove({ key: KEY_BASE }).catch(() => {});
+      gone = {}; pending = { del: {}, restore: [] }; skip = new Set(); alias = {}; receivedPaths = new Map();
+      await Promise.all([saveGone(), savePending(), saveSkip(), saveAlias(), saveReceived()]);
+      dirtySince = 0;
+      await Preferences.remove({ key: KEY_DIRTY }).catch(() => {});
+    }
+    left = null;
+    await Preferences.remove({ key: KEY_LEFT }).catch(() => {});
   }
   pendingJoin = null;
   stored = acc;
@@ -674,18 +694,44 @@ export async function signOut(removeReceived = false): Promise<number> {
   return removed;
 }
 
-/** Off the account: signed out, or taken off. Signing in again later joins
- *  this phone's library with the account's afresh. */
-async function leave(removeReceived: boolean): Promise<number> {
+/** Off the account: signed out, or taken off by another phone. What this
+ *  phone and the account last agreed on is kept for signing in to it again
+ *  (KEY_LEFT), unless `keep` is false: the account was emptied, and there is
+ *  nothing to agree with any more. */
+async function leave(removeReceived: boolean, keep = true): Promise<number> {
   let removed = 0;
+  const received = new Set(receivedPaths.keys());
   if (removeReceived && host) removed = await host.deleteFiles([...receivedPaths.values()]).catch(() => 0);
-  receivedPaths = new Map(); gone = {}; pending = { del: {}, restore: [] }; skip = new Set(); alias = {};
-  await Promise.all([saveReceived(), saveGone(), savePending(), saveSkip(), saveAlias()]);
+  const email = stored?.email;
+  const base = keep && email ? await readJson<Base>(KEY_BASE) : null;
+  if (base && email && base.deviceId === deviceId && base.email === email) {
+    if (removeReceived) {
+      // The songs from the other phones went with signing out. They are not
+      // this phone's deletions, nor its to say anything about: out of the
+      // base they go, playlists included, so on signing in again they come
+      // back as they are on the account, in the playlists where they were.
+      const ours = (k: string) => !received.has(fileOf(k));
+      base.files = Object.fromEntries(Object.entries(base.files).filter(([fp]) => !received.has(fp)));
+      base.keys = base.keys.filter(ours);
+      for (const p of Object.values(base.doc.playlists)) p.songs = p.songs.filter(ours);
+      await writeJson(KEY_BASE, base);
+      receivedPaths = new Map();
+      await saveReceived();
+    }
+    left = { email, deviceId, at: Date.now() };
+    await writeJson(KEY_LEFT, left);
+  } else {
+    receivedPaths = new Map(); gone = {}; pending = { del: {}, restore: [] }; skip = new Set(); alias = {};
+    await Promise.all([saveReceived(), saveGone(), savePending(), saveSkip(), saveAlias()]);
+    await Preferences.remove({ key: KEY_BASE }).catch(() => {});
+    await Preferences.remove({ key: KEY_DIRTY }).catch(() => {});
+    dirtySince = 0;
+    left = null;
+    await Preferences.remove({ key: KEY_LEFT }).catch(() => {});
+  }
   stored = null; token = null; drive = null; files = new Map(); cache.clear(); doc = null;
   setAccountPro(false);
   await Preferences.remove({ key: KEY_ACCOUNT }).catch(() => {});
-  await Preferences.remove({ key: KEY_BASE }).catch(() => {});
-  await Preferences.remove({ key: KEY_DIRTY }).catch(() => {});
   return removed;
 }
 
@@ -800,7 +846,15 @@ async function syncPro(devices: Device[]) {
 
 /** The app calls this whenever something in the library changed. */
 export function syncChanged(): void {
-  if (!accountOn()) return;
+  if (!accountOn()) {
+    // Signed out, with the base kept for signing in again: the change counts
+    // from now, so a newer one on another phone meanwhile is not overruled.
+    if (left && !stored && !dirtySince) {
+      dirtySince = Date.now();
+      void writeJson(KEY_DIRTY, dirtySince);
+    }
+    return;
+  }
   if (!dirtySince) {
     // Remembered across restarts: a change made with no internet still counts
     // from when it was made, not from when the phone got back online.
@@ -874,7 +928,7 @@ async function libraryCycle(): Promise<void> {
     if (!stored) return;
     if (!files.has(DEVICES)) {
       stopTransfers();
-      await leave(false);
+      await leave(false, false);
       set({ ...initial, phase: "removed", removedWhy: "emptied", deviceId, pausedNoPro: state.pausedNoPro });
       return;
     }
@@ -902,7 +956,9 @@ async function libraryCycle(): Promise<void> {
     const lib = host.snapshot();
     const scanned = await scanAll();
     const base0 = await readJson<Base>(KEY_BASE);
-    const base = base0 && base0.deviceId === deviceId && base0.email === stored?.email ? base0 : null;
+    // A base against an account that has no library: merged, everything this
+    // phone did not change would read as taken out on the account, and go.
+    const base = base0 && base0.deviceId === deviceId && base0.email === stored?.email && files.has(LIB) ? base0 : null;
     await fingerprint(scanned, lib.removed, !base, base);
     await noticeVanished(base, scanned);
     buildShared(scanned);
@@ -1175,9 +1231,12 @@ async function noticeVanished(base: Base | null, scanned: Song[]) {
     if (myInv[fp] || pending.del[fp] || skip.has(fp) || base.doc.songs[fp]?.del?.[deviceId]) continue;
     pending.del[fp] = Date.now();
     const was = (await readFile<InvFile>(inv(deviceId)))?.fps[fp];
+    // Deleted while signed out, this phone's list in the account went with
+    // signing out: then the base says what it was called.
+    const rec = base.doc.songs[fp];
     gone[fp] ??= {
-      title: was?.[4] ?? byPath.get(path)?.title ?? (was?.[1] ?? "").replace(/\.[^.]+$/, ""),
-      artist: was?.[5] ?? "", at: Date.now(),
+      title: was?.[4] ?? byPath.get(path)?.title ?? rec?.customName ?? (was?.[1] ?? path.split(/[\\/]/).pop() ?? "").replace(/\.[^.]+$/, ""),
+      artist: was?.[5] ?? rec?.customArtist ?? "", at: Date.now(),
     };
     changed = true;
   }

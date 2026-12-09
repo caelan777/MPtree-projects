@@ -255,7 +255,7 @@ export const SpinningDisc = memo(function SpinningDisc({
         boxShadow: "0 1px 6px rgba(0,0,0,0.45)",
       }}>
         {labelPhoto ? (
-          <img src={labelPhoto} alt={title} draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img src={labelPhoto} alt={title} draggable={false} decoding={size >= 120 ? "sync" : "async"} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
           <Logo size={mark} color={labelInk} />
         )}

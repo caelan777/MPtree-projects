@@ -24,8 +24,11 @@ final class TrackSink implements AudioEngine.Sink {
 
     @Override public synchronized void open() throws Exception {
         int min = AudioTrack.getMinBufferSize(AudioEngine.RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT);
-        // A fifth of a second, at least: room to ride out a busy moment.
-        int size = Math.max(min * 2, AudioEngine.RATE / 5 * 8);
+        // Four tenths of a second, at least: room to ride out a busy moment,
+        // such as the app being opened while it plays. A fifth was not always
+        // enough (Caelan, 9 Dec). Pause, seek and a new song do not wait for
+        // it: they pause or flush the stream.
+        int size = Math.max(min * 2, AudioEngine.RATE * 2 / 5 * 8);
         AudioTrack.Builder b = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)

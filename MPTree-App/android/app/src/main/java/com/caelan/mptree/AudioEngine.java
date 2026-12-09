@@ -533,6 +533,10 @@ final class AudioEngine {
      *  the thread carries on (a thread that died left the music silent for
      *  good). The song on is given up after a few in a row. */
     private void audioLoop() {
+        // Android's own priority for a sound thread, above what Java's
+        // MAX_PRIORITY gives: the stream is fed even while the app is opened
+        // and the screen is busy, the moment it stuttered (Caelan, 9 Dec).
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO); } catch (Throwable ignored) {}
         int fails = 0;
         while (true) {
             try { audioLoopInner(); return; }
@@ -709,6 +713,7 @@ final class AudioEngine {
 
     /** As the audio thread: an error that is not a file's own never ends it. */
     private void decodeLoop() {
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); } catch (Throwable ignored) {}
         while (true) {
             try { decodeLoopInner(); return; }
             catch (Throwable t) {

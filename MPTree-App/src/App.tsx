@@ -45,7 +45,7 @@ import { loadUsage } from "./usage";
 import { AdDayPrompt, type AdDayStage } from "./components/AdDayPrompt";
 import { LookSheet, CutTrackSheet, EQSheet, preloadSheets, lookReady, loadLookSheet } from "./lazySheets";
 import { NextUpPanel } from "./components/NextUpPanel";
-import { groundFlowers, cardFlowers, cornerFlowers, logoFlower, toneOf, AVIELA_PINK, type Tone } from "./flowers";
+import { groundFlowersOf, cardFlowers, cornerFlowers, logoFlower, toneOf, AVIELA_PINK, type Tone } from "./flowers";
 import { StickerLayer } from "./components/Stickers";
 import { setupById } from "./stickers";
 import { loadWidget, sendWidgetPalette, sendWidgetRecord, sendWidgetPro } from "./widget";
@@ -64,7 +64,7 @@ import { HeaderHat } from "./components/XmasArt";
 import { takeAppCopy } from "./appCopy";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
-import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack, hatOnMark } from "./look";
+import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack, hatOnMark, wornFlowers } from "./look";
 import { usePro, loadPro, useAdDay, notNowAdDay, watchAdForPro, adFailText, adOkText } from "./pro";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { isMissingArtist, extractDominantColor, indexById, whenQuiet }  from "./utils";
@@ -253,7 +253,17 @@ export default function App() {
     removedRef.current = next;
     setRemovedState(next);
   }, []);
-  const [meta,           setMeta]          = useState<Record<string, SongMeta>>({});
+  // Names, covers and likes, and the playlists below, the same way: a cover
+  // taken off a playlist came back when a round of the account looked at the
+  // ref between the tap and the next render, and put its older copy back
+  // over the change (Caelan, 9 Dec).
+  const [meta,           setMetaState]     = useState<Record<string, SongMeta>>({});
+  const metaRef = useRef<Record<string, SongMeta>>({});
+  const setMeta = useCallback((to: Record<string, SongMeta> | ((prev: Record<string, SongMeta>) => Record<string, SongMeta>)) => {
+    const next = typeof to === "function" ? to(metaRef.current) : to;
+    metaRef.current = next;
+    setMetaState(next);
+  }, []);
   const [queue,          setQueue]         = useState<Song[]>([]);
   const [currentSong,    setCurrent]       = useState<Song | null>(null);
   const [isPlaying,      setPlaying]       = useState(false);
@@ -316,6 +326,10 @@ export default function App() {
   const [cutSong,        setCutSong]       = useState<Song | null>(null);
   const [cutDuration,    setCutDuration]   = useState(0);
   const [playerExpanded, setPlayerExpanded]= useState(false);
+  const playerExpandedRef = useRef(false);
+  useEffect(() => { playerExpandedRef.current = playerExpanded; }, [playerExpanded]);
+  /** When MPTree last came back from the background. */
+  const backAtRef = useRef(0);
   /** Landscape: Next up open over the list, from a tap on the side player. */
   const [nextUpOpen, setNextUpOpen] = useState(false);
   const [toast,          setToast]         = useState<{ msg: string; action?: ToastAction } | null>(null);
@@ -623,9 +637,17 @@ export default function App() {
     : libraryReady ? "allowed" : "asking";
   // Once the music may be read, Android asks once for notifications (the
   // note about new songs); asked after the files, not before or with them.
+  // Not with the music prompt: right after it, while the list was still
+  // being drawn for the first time, the second prompt came up over a screen
+  // that was still moving and it glitched. It comes a second after Settings
+  // is opened, where the notifications belong (Caelan, 9 Dec). Android asks
+  // once ever (SystemPlugin.askNotifications); Settings closed before the
+  // second is up asks nothing, and the next opening tries again.
   useEffect(() => {
-    if (libraryReady && !permissionDenied) System.askNotifications().catch(() => {});
-  }, [libraryReady, permissionDenied]);
+    if (!settingsOpen || !libraryReady || permissionDenied) return;
+    const id = window.setTimeout(() => { System.askNotifications().catch(() => {}); }, 1000);
+    return () => window.clearTimeout(id);
+  }, [settingsOpen, libraryReady, permissionDenied]);
   useEffect(() => {
     // Key is versioned: v2 = the spotlight tour. Bumping the key makes the new
     // tour show once even for users who completed the old card-based one.
@@ -769,12 +791,24 @@ export default function App() {
   // changes, and only used as a fallback when the song has no user-set photo.
   // Keyed by song id so a stale async result for a previous track is ignored.
   const [nowPlayingArt, setNowPlayingArt] = useState<{ id: string; url: string } | null>(null);
+  /** The song whose cover has been looked for (found or not), or whose wait
+   *  was given up on. Until then the cover that was on stays (nowPlayingPhoto):
+   *  between one song and the next the record and the blurred backdrop went
+   *  blank for a moment, and coming back from the background that was a flash
+   *  over the whole player (Caelan, 9 Dec). */
+  const [artReadyId, setArtReadyId] = useState<string | null>(null);
+  /** Covers read before they were needed, by song: the one on and the next,
+   *  decoded, with their colour, so a new song comes on with its cover in the
+   *  same frame as its name. Only covers found; a few at most. */
+  const artAhead = useRef(new Map<string, { url: string; rgb: string | null; own: boolean }>());
+  const artReading = useRef(new Map<string, Promise<{ url: string | null; rgb: string | null; own: boolean }>>());
+  /** What was shown for the song before, held while the next one is read. */
+  const heldArt = useRef<{ photo?: string; rgb: string | null }>({ rgb: null });
 
   // Dominant color pulled from whatever art is currently showing (custom photo
-  // or embedded art). Used to tint the mini-player and blur the expanded-player
-  // backdrop instead of a flat theme color. Null while unresolved / no art.
+  // or embedded art). Used to tint the mini-player. Null while unresolved / no
+  // art; held like the cover while the next song's is read (nowPlayingTint).
   const [nowPlayingColor, setNowPlayingColor] = useState<{ id: string; rgb: string } | null>(null);
-  const lastColorUrlRef = useRef<string | null>(null);
 
   // ── Play Next queue ───────────────────────────────────────────────────────
   const [playNextQueue,    setPlayNextQueue]  = useState<string[]>([]);
@@ -820,7 +854,13 @@ export default function App() {
   const pickedBackupRef = useRef<{ data: BackupData; picked: BackupPicked } | null>(null);
 
   // ── Playlists ─────────────────────────────────────────────────────────────
-  const [playlists,     setPlaylists]     = useState<Playlist[]>([]);
+  const [playlists,     setPlaylistsState] = useState<Playlist[]>([]);
+  const playlistsRef = useRef<Playlist[]>([]);
+  const setPlaylists = useCallback((to: Playlist[] | ((prev: Playlist[]) => Playlist[])) => {
+    const next = typeof to === "function" ? to(playlistsRef.current) : to;
+    playlistsRef.current = next;
+    setPlaylistsState(next);
+  }, []);
   // Playlist picker opened from the multi-select bar.
   const [multiAddOpen,  setMultiAddOpen]  = useState(false);
   const [page, setPage] = useState<"songs" | "playlists">("songs");
@@ -912,7 +952,6 @@ export default function App() {
   const loadedRef    = useRef(false);
   const displayListRef  = useRef<Song[]>([]);
   const isPlayingRef = useRef(false);
-  const metaRef      = useRef<Record<string, SongMeta>>({});
   /** Whether meta has changed since it was last written. See the sync effect. */
   const metaDirtyRef = useRef(false);
   /** The meta that counting a play made, while nothing else has changed
@@ -968,7 +1007,7 @@ export default function App() {
   // session flush below runs every 2.5 seconds while a track plays. Writing it
   // on every one of those stalled the main thread on a timer, which is what the
   // spinning record kept catching. Mark it dirty on change; write it only then.
-  useEffect(() => { metaRef.current = meta; metaDirtyRef.current = true; }, [meta]);
+  useEffect(() => { metaDirtyRef.current = true; }, [meta]);
   useEffect(() => { isPlayingRef.current = isPlaying; setListening(isPlaying); }, [isPlaying]);
   useEffect(() => { crossfadeMsRef.current  = crossfadeMs;  }, [crossfadeMs]);
   useEffect(() => { playbackSpeedRef.current = playbackSpeed; }, [playbackSpeed]);
@@ -1069,7 +1108,10 @@ export default function App() {
   // took ten times as long as any later one: most of the lag of the first
   // opening after start-up. Settings opening warms it too, if the quiet
   // moment after start-up has not come yet: Personalise is one tap away.
-  const [lookWarm, setLookWarm] = useState<null | "build" | "lay">(null);
+  const [lookWarm, setLookWarm] = useState<null | "build" | "lay" | "kept">(null);
+  // The page as last made while it is out of sight: the same element, so the
+  // hidden page is not made again on every second the song plays.
+  const lookHeld = useRef<React.ReactNode>(null);
   const lookWarmed = useRef(false);
   const lookWarmTimer = useRef(0);
   const warmLook = (direct: boolean) => {
@@ -1080,8 +1122,10 @@ export default function App() {
         // Opened for real in the meantime: nothing more to warm.
         if (lookOpenRef.current) return;
         setLookWarm("lay");
-        // One frame lays it out; by the second it is gone again.
-        requestAnimationFrame(() => requestAnimationFrame(() => setLookWarm(w => (w === "lay" ? null : w))));
+        // One frame lays it out; by the second it is hidden again, and
+        // kept: the tap only shows it (9 Dec). Made new on the tap, the
+        // first opening still built and laid out the whole page.
+        requestAnimationFrame(() => requestAnimationFrame(() => setLookWarm(w => (w === "lay" ? "kept" : w))));
       };
       if (direct) lay();
       else { setLookWarm("build"); lookWarmTimer.current = window.setTimeout(lay, 1500); }
@@ -1106,6 +1150,26 @@ export default function App() {
     });
     return () => { stop(); window.clearTimeout(off); setPlayerWarm(false); };
   }, [hasSong]);
+  // The covers of the first playlists, decoded while nothing goes on. A
+  // picture is decoded when it is first drawn, and big ones a phone draws
+  // without it first and adds a frame or two later: going to Playlists, the
+  // covers came in after the page (Caelan, 9 Dec). The pictures are kept, so
+  // what is decoded stays.
+  const decodedCovers = useRef(new Map<string, HTMLImageElement>());
+  useEffect(() => {
+    const want = playlists.map(p => p.coverPhoto).filter((u): u is string => !!u).slice(0, 12);
+    if (!want.length) { decodedCovers.current = new Map(); return; }
+    return whenQuiet(2500, 800, () => {
+      const keep = new Map<string, HTMLImageElement>();
+      for (const url of want) {
+        let img = decodedCovers.current.get(url);
+        if (!img) { img = new Image(); img.src = url; void img.decode().catch(() => {}); }
+        keep.set(url, img);
+      }
+      decodedCovers.current = keep;
+    });
+  }, [playlists]);
+
   // Opened for real: no copy any more (openLook, expandFromMini, the drag).
   const warmDone = (which: "look" | "player") => {
     if (which === "look") { lookWarmed.current = true; window.clearTimeout(lookWarmTimer.current); setLookWarm(null); }
@@ -1172,7 +1236,7 @@ export default function App() {
   // own shade for the rest (Lantern's green), a light one takes the plain dark.
   const discoverTH = { ...(isDarkPalette(TH) ? TH : { ...TH, ...DARK }), bg: "#000000" };
   // What the style draws on the ground: Aviela's flowers or Lantern's light.
-  const ground = styleTint === LANTERN_GREEN ? lanternBackdrop(theme === "dark") : groundFlowers(look.flowers);
+  const ground = styleTint === LANTERN_GREEN ? lanternBackdrop(theme === "dark") : groundFlowersOf(wornFlowers(look));
   const background = useBackground();
   // The background photo belongs to Custom: Aviela and Lantern have their own.
   // One of MPTree's own (Lantern's light) goes before the photo when picked.
@@ -1493,8 +1557,12 @@ export default function App() {
     const readRingtone = () => { MusicScanner.getRingtone().then(r => setRingtonePath(r.path ?? null)).catch(() => {}); };
     readRingtone();
     let awayAt = 0, rescan = 0;
+    // Where the song is now, nothing more.
+    const back0 = () => Promise.all([AudioPlayer.getCurrentPosition(), AudioPlayer.getDuration()])
+      .then(([{ position }, { duration: dur }]) => { setCurrentTime(position); currentTimeRef.current = position; if (dur > 0) setDuration(dur); })
+      .catch(() => {});
     const sub = CapApp.addListener("appStateChange", ({ isActive }) => {
-      if (isActive) { countDaily("open"); readRingtone(); }
+      if (isActive) { countDaily("open"); readRingtone(); backAtRef.current = Date.now(); }
       // Back after a long time away, the per-song menu is gone, so returning
       // never lands on a stale menu for a song since scrolled away from. A
       // short trip out keeps it: sharing, or the switch the ringtone needs,
@@ -1509,7 +1577,12 @@ export default function App() {
       // hands over took frames from Android showing the app again, the moment
       // the app is looked at most (9 Dec).
       window.clearTimeout(rescan);
-      if (isActive && !holdScanRef.current) {
+      // Away for a moment only, such as a permission prompt, which pauses
+      // the app without hiding it: nothing to look for again. A full scan
+      // then ran each time a prompt closed, over the first list (9 Dec).
+      const brief = !!awayAt && Date.now() - awayAt < 3000;
+      if (isActive && !holdScanRef.current && brief) back0();
+      else if (isActive && !holdScanRef.current) {
         const back = (fs: Song[]) => resyncFromNative(fs).then(ok => {
           if (!ok) Promise.all([AudioPlayer.getCurrentPosition(), AudioPlayer.getDuration()])
             .then(([{ position }, { duration: dur }]) => { setCurrentTime(position); currentTimeRef.current = position; if (dur > 0) setDuration(dur); })
@@ -1612,19 +1685,65 @@ export default function App() {
     AudioPlayer.setEqualizerBandLevels({ levels: eqBandLevels }).catch(() => {});
   }, [eqBandLevels]);
 
+  /** A song's cover, its own photo or the one in the file, decoded and with
+   *  its colour, so it is drawn in the first frame it is on. */
+  const readArt = useCallback((s: Song): Promise<{ url: string | null; rgb: string | null; own: boolean }> => {
+    const own = metaRef.current[s.id]?.customPhoto;
+    const known = artAhead.current.get(s.id);
+    if (known && (own ? known.own && known.url === own : !known.own)) return Promise.resolve(known);
+    // One read per song at a time: a song that comes on while its cover is
+    // still being read ahead waits for that read.
+    const key = `${s.id}|${own ? "own" : "file"}`;
+    const under = artReading.current.get(key);
+    if (under) return under;
+    const read = (async () => {
+      let url: string | null = own ?? null;
+      // The file is only asked when there is no photo of the user's own.
+      if (!own) {
+        try {
+          const { art } = await AudioPlayer.getAlbumArt({ path: s.uri });
+          url = art ? `data:image/jpeg;base64,${art}` : null;
+        } catch { url = null; }
+      }
+      if (!url) return { url: null, rgb: null, own: false };
+      const img = new Image();
+      img.src = url;
+      await img.decode().catch(() => {});
+      const rgb = await extractDominantColor(url).catch(() => null);
+      const got = { url, rgb, own: !!own };
+      const ahead = artAhead.current;
+      ahead.delete(s.id);
+      ahead.set(s.id, got);
+      // A cover can be a megabyte: the last three only.
+      while (ahead.size > 3) ahead.delete(ahead.keys().next().value!);
+      return got;
+    })().finally(() => { artReading.current.delete(key); });
+    artReading.current.set(key, read);
+    return read;
+  }, []);
+
   useEffect(() => {
-    if (!currentSong) { setNowPlayingArt(null); return; }
-    const id = currentSong.id;
-    // Skip the native round-trip if the user already set a custom photo.
-    if (metaRef.current[id]?.customPhoto) { setNowPlayingArt(null); return; }
+    // Nothing on: what is left is never shown, as every use asks for the song.
+    if (!currentSong) return;
+    const song = currentSong, id = song.id;
     let cancelled = false;
-    AudioPlayer.getAlbumArt({ path: currentSong.uri })
-      .then(({ art }) => {
-        if (cancelled) return;
-        setNowPlayingArt(art ? { id, url: `data:image/jpeg;base64,${art}` } : null);
-      })
-      .catch(() => { if (!cancelled) setNowPlayingArt(null); });
-    return () => { cancelled = true; };
+    // A phone slow to read it does not keep the cover of the song before on.
+    const late = window.setTimeout(() => { if (!cancelled) setArtReadyId(id); }, 700);
+    void readArt(song).then(({ url, rgb, own }) => {
+      if (cancelled) return;
+      window.clearTimeout(late);
+      // A photo of the user's own is taken from meta first (nowPlayingPhoto).
+      setNowPlayingArt(url && !own ? { id, url } : null);
+      setNowPlayingColor(rgb ? { id, rgb } : null);
+      setArtReadyId(id);
+      // The next one's too, so a skip, or the next song coming on by itself,
+      // changes name and cover at once.
+      const q = queueRef.current;
+      const pinned = playNextQueueRef.current[0];
+      const next = (pinned ? q.find(x => x.id === pinned) : undefined) ?? q[q.findIndex(x => x.id === id) + 1];
+      if (next && next.id !== id) void readArt(next);
+    });
+    return () => { cancelled = true; window.clearTimeout(late); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSong]);
 
@@ -1690,24 +1809,7 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isInitializing, songs.length, photoSum]);
 
-  // Dominant-color extraction for the mini-player tint / expanded-player blur
-  // backdrop. Mirrors the art-source logic above directly (rather than calling
-  // the later-defined nowPlayingPhoto helper) to avoid any ordering ambiguity.
-  useEffect(() => {
-    if (!currentSong) { setNowPlayingColor(null); lastColorUrlRef.current = null; return; }
-    const custom = metaRef.current[currentSong.id]?.customPhoto;
-    const url = custom || (nowPlayingArt && nowPlayingArt.id === currentSong.id ? nowPlayingArt.url : null) || null;
-    if (url === lastColorUrlRef.current) return; // same art already processed
-    lastColorUrlRef.current = url;
-    if (!url) { setNowPlayingColor(null); return; }
-    let cancelled = false;
-    extractDominantColor(url).then(rgb => {
-      if (cancelled) return;
-      setNowPlayingColor(rgb ? { id: currentSong.id, rgb } : null);
-    }).catch(() => { if (!cancelled) setNowPlayingColor(null); });
-    return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSong, nowPlayingArt]);
+  // The colour for the mini player's tint comes with the cover (readArt).
 
   // Measure the scroll viewport height for list virtualization. Re-measures on
   // resize (orientation change, keyboard) so the visible-row window stays right.
@@ -1725,14 +1827,20 @@ export default function App() {
   // scrolling, not the user, so it is flagged for the duration: without that
   // the header would fold away every time you hit shuffle or skip, because the
   // resulting jump looks exactly like a downward drag.
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Music from a playlist stays in the playlist: the Songs page keeps its place.
     if (!currentSong || playSourceRef.current) return;
     // Armed here, up front, rather than only next to the scroll call: the list
     // can settle and emit scroll events before this effect's timer fires, and
     // any of those arriving unguarded would fold the header away.
     beginProgrammaticScroll();
-    const t = setTimeout(() => scrollAndHold(() => {
+    // Behind the big player, or just back from the background (Android moved
+    // on to the next song meanwhile): the list is put at the song at once.
+    // Back in the big player, the Songs list behind it was seen sliding to the
+    // song (Caelan, 9 Dec).
+    const quiet = playerExpandedRef.current || Date.now() - backAtRef.current < 2000 || document.visibilityState === "hidden";
+    const behavior: ScrollBehavior = quiet ? "instant" : "smooth";
+    const go = () => {
       // Re-armed so the window covers the smooth scroll that starts now.
       beginProgrammaticScroll();
       const el = songRowRefs.current.get(currentSong.id);
@@ -1743,7 +1851,7 @@ export default function App() {
         const row = el.getBoundingClientRect();
         const top = box ? box.top + (parseFloat(getComputedStyle(scrollRef.current!).paddingTop) || 0) : 0;
         if (box && row.top >= top && row.bottom <= box.bottom - 140) return;
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.scrollIntoView({ behavior, block: "center" });
         return;
       }
       // Virtualized: the target row isn't mounted, so scroll by computed offset
@@ -1760,8 +1868,18 @@ export default function App() {
       // fold anyway. getComputedStyle gives the pixel that is actually there.
       const pad = parseFloat(getComputedStyle(cont).paddingTop) || 0;
       const target = Math.max(0, pad + Math.floor(idx / colsRef.current) * ROW - cont.clientHeight / 2 + ROW / 2);
-      cont.scrollTo({ top: target, behavior: "smooth" });
-    }), 120);
+      cont.scrollTo({ top: target, behavior });
+    };
+    if (quiet) {
+      // Before this frame is drawn, and with the rows of where it lands: the
+      // virtual window follows the scroll only a frame later, which showed
+      // a moment of empty list.
+      scrollAndHold(go);
+      const cont = scrollRef.current;
+      if (cont) setListScrollTop(cont.scrollTop);
+      return;
+    }
+    const t = setTimeout(() => scrollAndHold(go), 120);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSong]);
@@ -1908,8 +2026,26 @@ export default function App() {
     let stateListener: { remove(): void } | null = null;
     let errorListener: { remove(): void } | null = null;
 
+    // Coming back from the background, a row of stateChanges comes in at once:
+    // the phone kept them while the page slept, one for each song it played
+    // meanwhile, and each showed its song for a moment. Only the last of a
+    // frame is taken now, and none while the page is not shown (Caelan, 9 Dec).
+    type NativeState = { isPlaying: boolean; path?: string; index?: number };
+    let latest: NativeState | null = null;
+    let frame = 0;
+    const take = () => {
+      frame = 0;
+      const e = latest;
+      latest = null;
+      if (!e) return;
+      if (!e.path) { setPlaying(e.isPlaying); return; }
+      syncToNativePath(e.path, e.isPlaying, e.index);
+    };
+
     // Queue exhausted natively → stop and reset transport. Never advances.
     AudioPlayer.addListener("trackComplete", () => {
+      // What came before it first, in its order.
+      if (frame) { cancelAnimationFrame(frame); take(); }
       setPlaying(false);
       setCurrentTime(0);
       currentTimeRef.current = 0;
@@ -1921,12 +2057,14 @@ export default function App() {
       showError(t("Your phone could not play these songs: {why}", { why: (why || "?").slice(0, 120) }));
     }).then(l => { errorListener = l; });
 
-    AudioPlayer.addListener("stateChange", ({ isPlaying: nip, path, index }) => {
-      if (!path) { setPlaying(nip); return; }
-      syncToNativePath(path, nip, index);
+    AudioPlayer.addListener("stateChange", (e: NativeState) => {
+      // One without a song only says playing or not: the song of the one
+      // before it stays.
+      latest = e.path || !latest ? e : { ...latest, isPlaying: e.isPlaying };
+      if (!frame) frame = requestAnimationFrame(take);
     }).then(l => { stateListener = l; });
 
-    return () => { listener?.remove(); stateListener?.remove(); errorListener?.remove(); };
+    return () => { cancelAnimationFrame(frame); listener?.remove(); stateListener?.remove(); errorListener?.remove(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncToNativePath]);
 
@@ -2863,8 +3001,6 @@ export default function App() {
   // The engine (src/sync/engine.ts) reads the library through these and puts
   // the account's version back through them. Started once the first scan is
   // in, so its first look at this phone is the whole library, not an empty one.
-  const playlistsRef = useRef<Playlist[]>([]);
-  useEffect(() => { playlistsRef.current = playlists; }, [playlists]);
   useEffect(() => { adoptNativeShuffleRef.current = () => { void adoptNativeShuffle(songsRef.current); }; });
 
   // ── Opened by another app with a request ──────────────────────────────────
@@ -4136,8 +4272,28 @@ export default function App() {
     const custom = getMeta(s).customPhoto;
     if (custom) return custom;
     if (nowPlayingArt && nowPlayingArt.id === s.id) return nowPlayingArt.url;
+    // Read ahead: on in the same frame as its name.
+    const ahead = artAhead.current.get(s.id);
+    if (ahead && !ahead.own) return ahead.url;
+    // Still being read: the cover before stays until this one is in.
+    if (currentSong && s.id === currentSong.id && artReadyId !== s.id) return heldArt.current.photo;
     return undefined;
   };
+  /** The mini player's tint, held and read ahead the same way as the cover. */
+  const nowPlayingTint = (s: Song): string | null => {
+    if (nowPlayingColor && nowPlayingColor.id === s.id) return nowPlayingColor.rgb;
+    const own = getMeta(s).customPhoto;
+    const ahead = artAhead.current.get(s.id);
+    if (ahead && (own ? ahead.own && ahead.url === own : !ahead.own)) return ahead.rgb;
+    if (currentSong && s.id === currentSong.id && artReadyId !== s.id) return heldArt.current.rgb;
+    return null;
+  };
+  // What is shown once the cover of the song that is on is in, kept for the
+  // moment the next song's is still being read.
+  useEffect(() => {
+    if (!currentSong) { heldArt.current = { rgb: null }; return; }
+    if (artReadyId === currentSong.id) heldArt.current = { photo: nowPlayingPhoto(currentSong), rgb: nowPlayingTint(currentSong) };
+  });
 
   // Landscape: a tap on the side player lists what plays next over the
   // list's column (NextUpPanel). The first hundred; the full player has the rest.
@@ -4430,8 +4586,8 @@ export default function App() {
         >
           {/* Aviela's flowers, behind what the card holds. Laid over the card,
               not in it, so its measured height is untouched. */}
-          {[cardFlowers(look.flowers, flowerTone), cornerFlowers(look.flowers, flowerTone)].map((layer, i) => layer && (
-            <div key={i} aria-hidden="true" style={{ ...layer, opacity: chromeCollapsed ? 0 : 1, transition: chromeAnimate ? "opacity 0.15s ease" : "none" }} />
+          {wornFlowers(look).flatMap(k => [[k, cardFlowers(k, flowerTone)], [`${k}-corner`, cornerFlowers(k, flowerTone)]] as const).map(([key, layer]) => layer && (
+            <div key={key} aria-hidden="true" style={{ ...layer, opacity: chromeCollapsed ? 0 : 1, transition: chromeAnimate ? "opacity 0.15s ease" : "none" }} />
           ))}
           {stickerSet && (
             <StickerLayer items={stickerSet.items} place="card" tone={flowerTone}
@@ -4468,7 +4624,7 @@ export default function App() {
               style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", display: "flex", position: "relative", color: CT.text }}
             >
               <span data-hat-full="" style={{ display: "flex" }}><Logo size={48} color={CT.text} /></span>
-              {look.flowers === "mark" && (
+              {wornFlowers(look).includes("mark") && (
                 <span aria-hidden="true" style={{ position: "absolute", right: -7, top: 1, width: 19, height: 19, backgroundImage: logoFlower(), backgroundSize: "contain", pointerEvents: "none" }} />
               )}
             </button>
@@ -5247,7 +5403,7 @@ export default function App() {
           />
         )}
         {currentSong && !selecting && !(discoverOpen && discoverActive) && !side && (() => {
-          const tint = nowPlayingColor && nowPlayingColor.id === currentSong.id ? nowPlayingColor.rgb : null;
+          const tint = nowPlayingTint(currentSong);
           const miniPlayerBg = tint
             ? `linear-gradient(180deg, ${tint.replace("rgb(", "rgba(").replace(")", ", 0.22)")} 0%, ${TH.playerBg} 65%)`
             : TH.playerBg;
@@ -5591,11 +5747,16 @@ export default function App() {
             T={TH} />
           </div>
           );
-          // Made ahead, hidden (lookWarm), then laid out once out of sight;
-          // opened for real, a fresh one.
-          return lookOpen ? sheet : (
-            <div aria-hidden="true" inert style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none" }}>
-              <Activity mode={lookWarm === "lay" ? "visible" : "hidden"}>{sheet}</Activity>
+          // Made ahead, hidden (lookWarm), laid out once out of sight, and
+          // then kept hidden until the tap, which only shows it: the same
+          // tree in the same place, open or not. Hidden twice over: a part
+          // that says visible itself shows through visibility alone, never
+          // through opacity 0, and it sits under the app (9 Dec).
+          if (lookOpen || lookWarm === "lay" || !lookHeld.current) lookHeld.current = sheet;
+          return (
+            <div aria-hidden={lookOpen ? undefined : "true"} inert={!lookOpen}
+              style={lookOpen ? { display: "contents" } : { position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1, opacity: 0, contain: "strict" }}>
+              <Activity mode={lookOpen || lookWarm === "lay" ? "visible" : "hidden"}>{lookHeld.current}</Activity>
             </div>
           );
         })()}</PageExit>
@@ -5806,7 +5967,7 @@ export default function App() {
           // the first opening spent most of its time laying out its words for
           // the first time. Opened for real, it is a fresh one.
           return (
-            <div aria-hidden="true" inert style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}>
+            <div aria-hidden="true" inert style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1, opacity: 0, contain: "strict" }}>
               {sheet}
             </div>
           );

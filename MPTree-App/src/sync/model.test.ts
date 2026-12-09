@@ -224,6 +224,28 @@ describe("merge", () => {
     expect(r.next.playlists.map(p => p.id)).toEqual(["p1"]);
   });
 
+  it("takes a playlist the account has as the account has it when a phone joins", () => {
+    // The account took the cover off and song two out. This phone's copy is
+    // older: Android's backup of it, put back by a reinstall.
+    const a = phoneA(); a.playlists = [{ id: "p1", name: "Mix", createdAt: 1, songIds: ["/a/one.mp3"] }];
+    const acc = round(a, "/a/", null, null).merged;
+    const b = phoneB();
+    b.playlists = [{ id: "p1", name: "Mix", createdAt: 1, songIds: ["/b/Music/one.mp3", "/b/Music/two.mp3"], coverPhoto: "data:image/webp;base64,AAAA" }];
+    const r = round(b, "/b/", null, acc);
+    expect(r.merged.playlists.p1).toEqual({ name: "Mix", createdAt: 1, songs: ["fp1"] });
+    expect(r.next.playlists[0].coverPhoto).toBeUndefined();
+    expect(r.next.playlists[0].songIds).toEqual(["/b/Music/one.mp3"]);
+  });
+
+  it("keeps this phone's cover on a playlist joined by name when the account's has none", () => {
+    const a = phoneA(); a.playlists = [{ id: "p1", name: "Favourites", createdAt: 1, songIds: ["/a/one.mp3"] }];
+    const acc = round(a, "/a/", null, null).merged;
+    const b = phoneB();
+    b.playlists = [{ id: "p9", name: "Favourites", createdAt: 9, songIds: ["/b/Music/two.mp3"], coverPhoto: "data:image/webp;base64,BBBB" }];
+    const r = round(b, "/b/", null, acc);
+    expect(r.merged.playlists.p1.cover).toMatch(/^cover:/);
+  });
+
   it("keeps this phone's look when that is the choice", () => {
     const a = phoneA(); a.settings = { mptree_lang: "\"nl\"" };
     const acc = round(a, "/a/", null, null).merged;

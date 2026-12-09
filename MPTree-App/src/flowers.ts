@@ -357,6 +357,15 @@ export function groundFlowers(kind: Flowers): CSSProperties {
   }
 }
 
+/** The ground for several ready-made ways at once: their pictures one over
+ *  the other, the first one put on at the top. */
+export function groundFlowersOf(kinds: readonly Flowers[]): CSSProperties {
+  const parts = kinds.map(groundFlowers).filter(p => p.backgroundImage);
+  if (parts.length < 2) return parts[0] ?? {};
+  const join = (k: "backgroundImage" | "backgroundRepeat" | "backgroundSize" | "backgroundPosition") => parts.map(p => String(p[k] ?? "")).join(", ");
+  return { backgroundImage: join("backgroundImage"), backgroundRepeat: join("backgroundRepeat"), backgroundSize: join("backgroundSize"), backgroundPosition: join("backgroundPosition") };
+}
+
 /** For what is drawn round the settings button: how wide it is. The Windows
  *  sidebar has that button somewhere else and moves the picture there. */
 export const settingsHalo = (kind: Flowers): number | null => (kind === "bloom" ? 180 : null);

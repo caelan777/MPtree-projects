@@ -1,4 +1,4 @@
-import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { copyApp, useTakenCopy as takenCopy } from "../appCopy";
 import { BackButton, PAGE_IN, PageInStyle } from "./FullPage";
 import { viewW, viewLeft } from "../utils";
@@ -21,7 +21,7 @@ import { lanternBackdrop } from "../lanternFigure";
 import {
   useLook, getLook, previewLook, keepPreview, endPreview, hasLookChanges, isFreeLook, setLookBack, isFreeVinyl, isFreeIcon, loadLanternLock, lanternLockDays, lockLantern, unlockLantern,
   lanternAsked, markLanternAsked, FREE, FLOWER_RECORDS, FLOWER_KINDS, AVIELA_CARDS, LANTERN_RECORDS, LANTERN_CARDS, LANTERN_COLOURS,
-  saveLook, isFlowerRecord, isLanternRecord, TIMELINES, customOf, ownsXmas, type PlayerStyle, type TimelineKind,
+  saveLook, isFlowerRecord, isLanternRecord, TIMELINES, customOf, ownsXmas, wornFlowers, flowersOf, type PlayerStyle, type TimelineKind,
   type Look, type CardShade, type VinylSkin, type DarkShade, type LightShade, type FlowerRecord, type Flowers, type AvielaFlowers, type LanternRecord, type AppColour, type AppIcon,
 } from "../look";
 import { groundFlowers, cardFlowers, cornerFlowers, logoFlower, toneOf, type Tone } from "../flowers";
@@ -249,6 +249,17 @@ function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width:
   const [early] = useState(takenCopy);
   // What the copy on show was made of: a change of `ready` alone needs no new one.
   const made = useRef(early ? `${stamp}|${width}|${height}` : "");
+  // Made ahead out of sight (App's warm-up) and only shown now: the copy
+  // from the tap is taken here, as it is shown, not when it was made.
+  useLayoutEffect(() => {
+    const c = takenCopy();
+    const el = host.current;
+    if (!c || !el) return;
+    el.replaceChildren(c);
+    el.style.opacity = "1";
+    made.current = `${stamp}|${width}|${height}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useLayoutEffect(() => {
     if (early && host.current) host.current.replaceChildren(early);
   }, [early]);
@@ -531,6 +542,9 @@ function XmasCountdown() {
  *  page, or one kind of choice on its own. */
 type Page = "main" | "aviela" | "lantern" | "xmas" | "background" | "colours" | "card" | "icons" | "records" | "stickers";
 
+/** Whether an animation can follow a scroll (scroll-driven animations). */
+const SCROLL_LINKED = typeof CSS !== "undefined" && !!CSS.supports?.("animation-timeline: scroll()");
+
 export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClose, T }: LookSheetProps) {
   const sh = makeSH(T);
   const pro = usePro();
@@ -606,27 +620,62 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const [cardH, setCardH] = useState(0);
   const bigH = cardOnly ? cardH + PAD + 12 : Math.round(win.h * big) + PAD;
   const range = cardOnly ? 0 : Math.round(win.h * (big - small));
-  const [scrolled, setScrolled] = useState(0);
-  const frame = useRef(0);
   const body = useRef<HTMLDivElement>(null);
-  const onScroll = () => {
-    cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => setScrolled(Math.min(range, Math.max(0, body.current?.scrollTop ?? 0))));
+  // The screens are drawn once at their large size, and made smaller by
+  // scaling the row they stand in, around its bottom. Until 9 Dec every
+  // scrolled frame gave them a new width and height, so the whole copy of
+  // the app was laid out again on each frame and the shrinking stuttered
+  // (Caelan, 9 Dec). Where the browser can tie an animation to the scroll,
+  // it does the scaling itself, off the page's own thread; elsewhere the
+  // scroll sets it.
+  const row = useRef<HTMLDivElement>(null);
+  const k = big > 0 ? small / big : 1;
+  const shrinkAt = (top: number) => {
+    const el = row.current;
+    if (!el || SCROLL_LINKED) return;
+    const f = range > 0 ? Math.min(1, Math.max(0, top / range)) : 0;
+    el.style.transform = f > 0 ? `scale(${1 + (k - 1) * f})` : "";
   };
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-  const shrink = range > 0 ? scrolled / range : 0;
-  const scale = big + (small - big) * shrink;
+  const onScroll = () => shrinkAt(body.current?.scrollTop ?? 0);
+  useLayoutEffect(() => { shrinkAt(body.current?.scrollTop ?? 0); });
+  const scale = big;
   const pane: React.CSSProperties = {
     width: Math.round(win.w * scale), height: Math.round(win.h * scale), flexShrink: 0,
-    position: "relative", overflow: "hidden", borderRadius: 16 + 6 * (1 - shrink), background: T.bg,
+    position: "relative", overflow: "hidden", borderRadius: 24, background: T.bg,
     border: `1px solid ${T.border}`, boxShadow: "0 8px 24px rgba(0,0,0,0.22)",
   };
-  // Every page starts at its top, with the screens large again.
+  // Whether the page can scroll at all. A page that cannot (Icons, Header
+  // card on a tall phone) left the browser's scroll-tied animation at its
+  // end, so its screen was shown small (Caelan, 9 Dec).
+  const [canScroll, setCanScroll] = useState(false);
+  useEffect(() => {
+    const el = body.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const check = () => setCanScroll(el.scrollHeight - el.clientHeight > 1);
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    for (const c of Array.from(el.children)) ro.observe(c);
+    check();
+    return () => ro.disconnect();
+  }, [page]);
+  const rowShrink: React.CSSProperties = SCROLL_LINKED && canScroll && range > 0 ? {
+    // The shorthand first: it would set the timeline back to time.
+    animation: "mp-look-shrink linear both",
+    animationTimeline: "scroll(nearest block)",
+    animationRange: `0px ${range}px`,
+    ["--mp-look-k" as string]: String(k),
+  } as React.CSSProperties : {};
+  // Every page starts at its top, with the screens large again: once more
+  // after the new page is drawn, in case the old one's place was kept.
   const go = (next: Page) => {
     setPage(next);
     if (body.current) body.current.scrollTop = 0;
-    setScrolled(0);
   };
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [page]);
+  // The room left above the screens once they stick, small: the options
+  // passing through it showed as a line over them (Caelan, 9 Dec). It has
+  // the page's own ground, and fades out just below the screens' top edge.
+  const gapAbove = cardOnly ? bigH - (PAD - 2) - cardH : Math.ceil(PAD * (1 - k) + 2 * k);
 
   // A colour brings its mode with it, so a pick can change the mode too, and
   // that has to go back with it when the pick is thrown away. `kept` is the
@@ -683,19 +732,29 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   // still covers it, and the page slides away only once that is drawn, so
   // the slide has the frames to itself (Caelan, 6 Dec: leaving without
   // applying was laggy). Two frames: one to draw the old look, one painted.
+  // The page itself stands still meanwhile (Caelan, 9 Dec: leaving after
+  // Discard flickered). It used to be drawn once more in the old look too:
+  // its own colours, its small screens and the question going, all in the
+  // frames before the slide. Now the question goes first, with nothing else
+  // changed; then the page is held as it is (`still`) and only the app
+  // under it goes back.
   const leaving = useRef(false);
-  const closeAfterPaint = () => {
-    leaving.current = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => onClose()));
-  };
+  const [discarding, setDiscarding] = useState(false);
+  const still = useRef<ReactNode>(null);
   const discard = () => {
-    if (leaving.current) return;
+    if (leaving.current || discarding) return;
+    setConfirming(false);
+    setDiscarding(true);
+  };
+  useLayoutEffect(() => {
+    if (!discarding || leaving.current) return;
+    leaving.current = true;
     endPreview();
     endBackgroundPreview();
     if (theme !== keptTheme) onSetTheme(keptTheme);
-    setConfirming(false);
-    closeAfterPaint();
-  };
+    requestAnimationFrame(() => requestAnimationFrame(() => onClose()));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discarding]);
   // The phone's back button takes one step at a time, and asks before it
   // throws anything away.
   useEffect(() => {
@@ -780,7 +839,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     pick({
       env: "custom", dark: c.dark, light: c.light, cardDark: c.cardDark, cardLight: c.cardLight,
       vinylDark: c.vinylDark, vinylLight: c.vinylLight, icon: c.icon, playerStyle: c.playerStyle, timeline: c.timeline,
-      flowers: c.flowers, stickers: c.stickers, hat: c.hat,
+      flowers: c.flowers, moreFlowers: c.moreFlowers, stickers: c.stickers, hat: c.hat,
     });
   };
   const setCard = (c: CardShade) => pick({ cardDark: c, cardLight: c });
@@ -792,7 +851,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     ...leaveCustom(), env: "aviela",
     light: "pink", cardDark: a.card, cardLight: a.card, vinylDark: a.record, vinylLight: a.record,
     // Aviela's own Custom: the stickers put down by hand, instead of a kind.
-    flowers: a.flowers === "custom" ? "none" : a.flowers, stickers: a.flowers === "custom" ? a.stickers : null,
+    flowers: a.flowers === "custom" ? "none" : a.flowers, moreFlowers: [], stickers: a.flowers === "custom" ? a.stickers : null,
     playerStyle: "record", timeline: "line", aviela: a, ...extra,
   });
   const avielaApp = SHADE_PREVIEW.light("pink");
@@ -825,7 +884,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     pick({
       ...leaveCustom(), env: "lantern",
       ...(mode === "dark" ? { dark: shade as DarkShade } : { light: shade as LightShade }),
-      cardDark: l.card, cardLight: l.card, vinylDark: l.record, vinylLight: l.record, flowers: "none", stickers: null,
+      cardDark: l.card, cardLight: l.card, vinylDark: l.record, vinylLight: l.record, flowers: "none", moreFlowers: [], stickers: null,
       playerStyle: "record", timeline: "line", lantern: l, ...extra,
     });
   };
@@ -862,7 +921,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const wearXmas = (x: Look["xmas"], extra: Partial<Look> = {}) => pick({
     ...leaveCustom(), env: "xmas",
     dark: "classic", light: "classic", cardDark: "default", cardLight: "default",
-    vinylDark: x.record, vinylLight: x.record, flowers: "none",
+    vinylDark: x.record, vinylLight: x.record, flowers: "none", moreFlowers: [],
     // The hat put down by hand is a setup of stickers of Christmas's own.
     stickers: x.hat === "custom" ? x.stickers : null,
     playerStyle: "record", timeline: "line", xmas: x, ...extra,
@@ -957,8 +1016,9 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   // be on together (Caelan, 9 Dec: adding a sticker took the ready-made ones
   // away).
   const setup = setupById(look.stickers, look.stickerSetups);
-  const readyOn = look.flowers !== "none";
-  const hatOn = look.hat && look.flowers !== "mark";
+  // Several ready-made ways can be on at once (Caelan, 9 Dec).
+  const ready = wornFlowers(look);
+  const hatOn = look.hat && !ready.includes("mark");
   const cardTone = toneOf(card, dark, look.light);
   const pageTone: Tone = dark ? "black" : look.light === "pink" ? "pink" : "white";
   const setupsOf = (env: StickerEnv) => look.stickerSetups.filter(x => (x.env ?? "custom") === env);
@@ -1029,11 +1089,16 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     const one = setup ?? mine[mine.length - 1] ?? null;
     setEditing({ env: "custom", id: one?.id ?? null, items: setup?.items ?? [], name: one?.name ?? setupName("custom", mine), adding: k });
   };
-  /** One of Aviela's ready-made ways: on, or off again when it was. The one
-   *  flower on the mark and the hat take the same place, so one goes. */
-  const pickReady = (id: AvielaFlowers) => pick(look.flowers === id ? { flowers: "none" } : { flowers: id, ...(id === "mark" ? { hat: false } : {}) });
+  /** One of Aviela's ready-made ways: on along with the others, or off again
+   *  when it was. The one flower on the mark and the hat take the same place,
+   *  so one of those two goes. */
+  const pickReady = (id: AvielaFlowers) => {
+    const on = ready.includes(id);
+    pick({ ...flowersOf(on ? ready.filter(k => k !== id) : [...ready, id]), ...(id === "mark" && !on ? { hat: false } : {}) });
+  };
   /** The ready-made Christmas hat on the mark: on, or off again. */
-  const pickHat = () => pick(hatOn ? { hat: false } : { hat: true, ...(look.flowers === "mark" ? { flowers: "none" } : {}) });
+  const pickHat = () => pick(hatOn ? { hat: false } : { hat: true, ...(ready.includes("mark") ? flowersOf(ready.filter(k => k !== "mark")) : {}) });
+  const readyNames = (list: AvielaFlowers[]) => list.length ? `Aviela, ${list.map(k => FLOWER_NAMES[k]).join(", ")}` : null;
   /** The tile that stands for stickers put down by hand. */
   const ownArt = (app: T, tone: Tone) => (
     <div style={{ width: 92, height: 64, borderRadius: 12, background: app.bg, border: `1px dashed ${app.muted}`, boxSizing: "border-box", display: "grid", placeItems: "center", position: "relative", overflow: "hidden" }}>
@@ -1049,7 +1114,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const iconName = ICONS.find(i => i.id === cv.icon)?.label ?? "";
   const cSetup = setupById(cv.stickers, look.stickerSetups);
   const stickerName = [
-    cSetup?.name, cv.flowers !== "none" ? `Aviela, ${FLOWER_NAMES[cv.flowers]}` : null, cv.hat && cv.flowers !== "mark" ? t("Christmas hat") : null,
+    cSetup?.name, readyNames(wornFlowers(cv)), cv.hat && !wornFlowers(cv).includes("mark") ? t("Christmas hat") : null,
   ].filter(Boolean).join(" + ") || t("None");
   const dot = (s: React.CSSProperties) => <span style={{ width: 34, height: 34, borderRadius: "50%", display: "block", ...s }} />;
   // A tile on the Background page: the shape of a screen.
@@ -1156,7 +1221,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const keepLabel = needsPro ? (ADS_ON ? t("Keep it, free with an ad") : t("Keep it with Pro")) : t("Apply");
   const note = { fontSize: 13, color: T.muted, lineHeight: 1.5, padding: "12px 20px 0" } as const;
 
-  return (
+  const out = (
     <div style={{ position: "fixed", inset: 0, zIndex: 420, display: "flex", alignItems: "flex-end" }} onClick={leave}>
       <div
         className={PAGE_IN}
@@ -1198,8 +1263,13 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
         <div ref={body} onScroll={onScroll} style={{ flex: 1, overflowY: "auto" }}>
           {/* The block the screens sit in: their full height, sticking once
               all but the small size has scrolled away. */}
-          <div aria-hidden="true" style={{ position: "sticky", top: -range, height: bigH, zIndex: 2, background: T.sheetBg }}>
-            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", justifyContent: "center", gap: 12, padding: `2px 16px ${PAD - 2}px` }}>
+          <div aria-hidden="true" style={{ position: "sticky", top: -range, height: bigH, zIndex: 2, pointerEvents: "none" }}>
+            {/* No ground of its own: scrolled, the options pass under the
+                small screens only, and stay in sight beside them (Caelan,
+                9 Dec). */}
+            <style href="mp-look-shrink" precedence="mp">{"@keyframes mp-look-shrink { from { transform: none; } to { transform: scale(var(--mp-look-k)); } }"}</style>
+            <div style={{ position: "absolute", left: 0, right: 0, top: range, height: gapAbove + 10, background: `linear-gradient(${T.sheetBg} 0, ${T.sheetBg} ${gapAbove}px, transparent 100%)` }} />
+            <div ref={row} style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", justifyContent: "center", gap: 12, padding: `2px 16px ${PAD - 2}px`, transformOrigin: "50% 100%", willChange: "transform", ...rowShrink }}>
               {page === "icons" ? (
                 // Icons: the icon on a home screen, as wide as both screens.
                 <div style={{ ...pane, width: win.w - 32 }}>
@@ -1215,12 +1285,12 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 )}
                 {withPlayer && (
                   <div style={pane}>
-                    <div style={{ position: "absolute", top: 0, left: 0, width: win.w, height: win.h, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none", opacity: settled ? 1 : 0, transition: "opacity 0.2s ease" }}>
-                      {/* Made from the start but hidden: React builds a hidden
-                          tree in small pieces, between frames, so the slide
-                          keeps its frames and the player is ready by the
-                          time it shows (Caelan, 6 Dec). */}
-                      <Activity mode={settled ? "visible" : "hidden"}>{player}</Activity>
+                    <div style={{ position: "absolute", top: 0, left: 0, width: win.w, height: win.h, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}>
+                      {/* There from the first frame (Caelan, 9 Dec: it came in
+                          after the page). Made and laid out ahead with the
+                          rest of the page (App's warm-up), so it costs the
+                          opening little. */}
+                      {player}
                     </div>
                   </div>
                 )}
@@ -1402,7 +1472,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                 {(() => {
                   const btn = { padding: "9px 16px", borderRadius: 20, fontSize: 14, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", flexShrink: 0 } as const;
                   const name = [
-                    setup?.name, readyOn ? `Aviela, ${FLOWER_NAMES[look.flowers as AvielaFlowers] ?? ""}` : null, hatOn ? t("Christmas hat") : null,
+                    setup?.name, readyNames(ready), hatOn ? t("Christmas hat") : null,
                   ].filter(Boolean).join(" + ") || null;
                   return (
                     <div style={{ margin: "12px 12px 0", padding: "12px 14px", border: `1px solid ${T.border}`, borderRadius: 18, display: "flex", alignItems: "center", gap: 10 }}>
@@ -1417,7 +1487,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
 >{t("Change")}</button>
                       )}
                       {name && (
-                        <button onClick={() => pick({ flowers: "none", stickers: null, hat: false })} style={{ ...btn, border: `1px solid ${T.border}`, background: "transparent", color: T.text }}>{t("Remove")}</button>
+                        <button onClick={() => pick({ flowers: "none", moreFlowers: [], stickers: null, hat: false })} style={{ ...btn, border: `1px solid ${T.border}`, background: "transparent", color: T.text }}>{t("Remove")}</button>
                       )}
                     </div>
                   );
@@ -1462,7 +1532,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                       </Tile>
                     )}
                     {stickerFilter !== "xmas" && FLOWER_KINDS.map(id => (
-                      <Tile key={id} T={T} label={FLOWER_NAMES[id]} selected={look.flowers === id} locked={!pro}
+                      <Tile key={id} T={T} label={FLOWER_NAMES[id]} selected={ready.includes(id)} locked={!pro}
                         onClick={() => pickReady(id)}>
                         <FlowerScreen kind={id} app={T} card={cardPalette(card, T)} tone={cardTone} />
                       </Tile>
@@ -1722,4 +1792,10 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
       </div>
     </div>
   );
+  // Held as it was last drawn, once Discard has put the old look back.
+  // Read while drawing on purpose: the held page is the point.
+  // eslint-disable-next-line react-hooks/refs
+  if (!leaving.current) still.current = out;
+  // eslint-disable-next-line react-hooks/refs
+  return leaving.current ? still.current : out;
 }

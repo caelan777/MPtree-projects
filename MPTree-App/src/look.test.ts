@@ -58,3 +58,36 @@ describe("the three worlds", () => {
     expect(l.stickers).toBeNull();
   });
 });
+
+describe("ready-made ways worn together", () => {
+  beforeEach(() => { store.clear(); });
+
+  it("keeps several on at once, the first in flowers for builds from before", async () => {
+    const l = await load({ ...base, env: "custom", flowers: "sprig", moreFlowers: ["meadow", "garland", "sprig", "gone"] });
+    expect(l.flowers).toBe("sprig");
+    expect(l.moreFlowers).toEqual(["meadow", "garland"]);
+    expect(l.custom.moreFlowers).toEqual(["meadow", "garland"]);
+    const m = await import("./look");
+    expect(m.wornFlowers(l)).toEqual(["sprig", "meadow", "garland"]);
+    expect(m.isFreeLook(l)).toBe(false);
+  });
+
+  it("takes everything off when a build from before took the first one off", async () => {
+    const l = await load({ ...base, env: "custom", flowers: "none", moreFlowers: ["meadow"] });
+    expect(l.moreFlowers).toEqual([]);
+  });
+
+  it("reads a look from before with one, as that one", async () => {
+    const l = await load({ ...base, env: "custom", flowers: "vine" });
+    expect(l.moreFlowers).toEqual([]);
+    const m = await import("./look");
+    expect(m.wornFlowers(l)).toEqual(["vine"]);
+    expect(m.flowersOf(["vine", "mark", "vine"])).toEqual({ flowers: "vine", moreFlowers: ["mark"] });
+  });
+
+  it("does not put the hat on the mark when the flower sits there", async () => {
+    const l = await load({ ...base, env: "custom", hat: true, flowers: "sprig", moreFlowers: ["mark"] });
+    const m = await import("./look");
+    expect(m.hatOnMark(l)).toBe(false);
+  });
+});

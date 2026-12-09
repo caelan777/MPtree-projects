@@ -319,12 +319,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AdsPlugin.class);
         registerPlugin(BackupPlugin.class);
         super.onCreate(savedInstanceState);
-        // The page keeps what it has drawn while MPTree is in the background.
-        // When the phone needs memory, the WebView could throw that away, and
-        // the first frames back were the bare ground and then the page: now
-        // and then a flicker on coming back (Caelan, 9 Dec). The WebView is
-        // the size of the screen, so this keeps one screen's worth, no more.
-        if (bridge != null && bridge.getWebView() != null) bridge.getWebView().getSettings().setOffscreenPreRaster(true);
+        // No offscreen pre-raster (tried in 161, 9 Dec): it did not stop the
+        // flicker on coming back, and drawing tiles outside the screen too
+        // leaves the phone less room for them, which is when a page that
+        // slides in shows bare tiles for a frame (Caelan, 9 Dec: Songs to
+        // Playlists, Settings on Playlists).
         SystemPlugin.groundNow = null;
         showGround();
         watchKeyboard();

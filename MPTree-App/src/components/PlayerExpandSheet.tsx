@@ -36,6 +36,9 @@ const Backdrop = memo(function Backdrop({ photo, sheetBg }: { photo?: string; sh
       <img
         src={photo}
         alt=""
+        // Drawn with the player, never a frame after it: a big picture is
+        // otherwise left out of the first frames while it decodes.
+        decoding="sync"
         style={{
           position: "absolute", top: "-15%", left: "-15%",
           width: "32.5%", height: "32.5%",

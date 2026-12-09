@@ -81,6 +81,11 @@ export type Look = {
   cardLight: CardShade;
   icon: AppIcon;
   flowers: Flowers;
+  /** More of Aviela's ready-made ways, worn along with `flowers` (Custom's
+   *  Stickers page; Caelan, 9 Dec: one at a time was not enough). Never holds
+   *  `flowers` itself, and empty while that is "none". A build from before
+   *  reads `flowers` alone, and shows the first one. See wornFlowers. */
+  moreFlowers: AvielaFlowers[];
   /** What was last picked on the Aviela page, so coming back to the style
    *  brings back the same record, the same flowers and the same header card. */
   aviela: { record: FlowerRecord; flowers: AvielaFlowers | "custom"; card: CardShade; stickers: string | null };
@@ -119,29 +124,40 @@ export type CustomLook = {
   cardDark: CardShade; cardLight: CardShade;
   vinylDark: VinylSkin; vinylLight: VinylSkin;
   icon: AppIcon; playerStyle: PlayerStyle; timeline: TimelineKind;
-  flowers: Flowers; stickers: string | null; hat: boolean;
+  flowers: Flowers; moreFlowers: AvielaFlowers[]; stickers: string | null; hat: boolean;
 };
 export const DEFAULT_CUSTOM: CustomLook = {
   dark: "classic", light: "classic", mode: "dark", cardDark: "default", cardLight: "default",
   vinylDark: "classic", vinylLight: "classic", icon: "classic", playerStyle: "record", timeline: "line",
-  flowers: "none", stickers: null, hat: false,
+  flowers: "none", moreFlowers: [], stickers: null, hat: false,
 };
 /** Custom's picks as the look wears them now. */
 export const customOf = (l: Look, mode: "dark" | "light"): CustomLook => ({
   dark: l.dark, light: l.light, mode, cardDark: l.cardDark, cardLight: l.cardLight,
   vinylDark: l.vinylDark, vinylLight: l.vinylLight, icon: l.icon, playerStyle: l.playerStyle, timeline: l.timeline,
-  flowers: l.flowers, stickers: l.stickers, hat: l.hat,
+  flowers: l.flowers, moreFlowers: l.moreFlowers, stickers: l.stickers, hat: l.hat,
 });
+
+/** Every one of Aviela's ready-made ways that is on, in the order put on. */
+export const wornFlowers = (l: { flowers: Flowers; moreFlowers?: readonly AvielaFlowers[] }): AvielaFlowers[] =>
+  l.flowers === "none" ? [] : [l.flowers, ...(l.moreFlowers ?? []).filter(k => k !== l.flowers)];
+/** The look's two fields for these ready-made ways: the first, and the rest. */
+export const flowersOf = (list: readonly AvielaFlowers[]): { flowers: Flowers; moreFlowers: AvielaFlowers[] } => {
+  const one = [...new Set(list)];
+  return { flowers: one[0] ?? "none", moreFlowers: one.slice(1) };
+};
+const flowerList = (v: unknown): AvielaFlowers[] =>
+  Array.isArray(v) ? v.filter((k): k is AvielaFlowers => typeof k === "string" && isAvielaFlowers(k)) : [];
 
 /** Whether the hat sits on the mark: Christmas's own, or Custom's ready-made
  *  one. Aviela's one flower on the mark takes that place, so then it does not. */
 export const hatOnMark = (l: Look): boolean =>
-  l.flowers !== "mark" && ((l.env === "xmas" && l.xmas.hat === "logo") || (l.env === "custom" && l.hat));
+  !wornFlowers(l).includes("mark") && ((l.env === "xmas" && l.xmas.hat === "logo") || (l.env === "custom" && l.hat));
 
 export const DEFAULT_LOOK: Look = {
   vinylDark: "classic", vinylLight: "classic", dark: "classic", light: "classic",
   cardDark: "default", cardLight: "default", icon: "classic", photoDisc: true,
-  flowers: "none", aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null },
+  flowers: "none", moreFlowers: [], aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null },
   lantern: { record: "lantern", card: "dark:lantern", colour: "light:paper" },
   xmas: { record: "xmas-red", snow: false, hat: "logo", stickers: null },
   playerStyle: "record", timeline: "line", stickers: null, hat: false, stickerSetups: [],
@@ -216,6 +232,9 @@ export async function loadLook(): Promise<Look> {
       }
       // Test build 38 had light on the card for Lantern; that is gone.
       if (look.flowers !== "none" && !isAvielaFlowers(look.flowers)) look = { ...look, flowers: "none" };
+      // The ones worn along with it. "none" there is everything off, as a
+      // build from before that took them off would have left it.
+      look = { ...look, ...flowersOf(look.flowers === "none" ? [] : [look.flowers, ...flowerList(look.moreFlowers)]) };
       // Test build 35 had two kinds that are gone, and no card of Aviela's own.
       {
         // Only these three: test build 62 also kept flowers placed by hand.
@@ -295,6 +314,8 @@ const isCard = (v: unknown): v is CardShade => typeof v === "string" && /^(defau
 function cleanCustom(v: unknown, fallback: CustomLook): CustomLook {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const pickOf = <K extends keyof CustomLook>(k: K, ok: (x: unknown) => boolean): CustomLook[K] => (ok(o[k]) ? o[k] as CustomLook[K] : fallback[k]);
+  const flowers = pickOf("flowers", x => x === "none" || isAvielaFlowers(String(x)));
+  const more = Array.isArray(o.moreFlowers) ? flowerList(o.moreFlowers) : fallback.moreFlowers;
   return {
     dark: pickOf("dark", x => x === "classic" || x === "graphite"),
     light: pickOf("light", x => typeof x === "string" && ["classic", "paper", "stone", "pink", "sage"].includes(x)),
@@ -304,7 +325,7 @@ function cleanCustom(v: unknown, fallback: CustomLook): CustomLook {
     icon: pickOf("icon", x => (APP_ICONS as readonly unknown[]).includes(x)),
     playerStyle: pickOf("playerStyle", x => (PLAYER_STYLES as readonly unknown[]).includes(x)),
     timeline: pickOf("timeline", x => (TIMELINES as readonly unknown[]).includes(x)),
-    flowers: pickOf("flowers", x => x === "none" || isAvielaFlowers(String(x))),
+    ...flowersOf(flowers === "none" ? [] : [flowers, ...more]),
     stickers: pickOf("stickers", x => x === null || typeof x === "string"),
     hat: pickOf("hat", x => typeof x === "boolean"),
   };
@@ -374,7 +395,7 @@ function onlyHats(l: Look): boolean {
 /** Whether a look is made of free things only, so it can be kept without Pro. */
 export function isFreeLook(l: Look): boolean {
   return l.dark === FREE.dark && l.light === FREE.light && l.cardDark === FREE.card && l.cardLight === FREE.card
-    && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && l.flowers === "none" && isFreeIcon(l.icon)
+    && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && !wornFlowers(l).length && isFreeIcon(l.icon)
     && l.playerStyle === "record" && l.timeline === "line" && (l.stickers === null || onlyHats(l))
     // Snow in the app is a Pro part of Christmas.
     && !(l.env === "xmas" && l.xmas.snow && !limitedKept());
