@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { Preferences } from "@capacitor/preferences";
 import { cleanSetups, setupById, type StickerSetup } from "./stickers";
 import { XMAS_RECORDS, isXmasRecord, xmasOpened, limitedOpen, limitedKept, type XmasRecord } from "./xmas";
@@ -195,7 +195,22 @@ const emit = () => listeners.forEach(l => l());
 const snapshot = () => preview ?? look;
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
+// Since 11 Dec only Personalise shows what is being tried. The app keeps the
+// look that was applied until Apply: changing the whole app on every tap made
+// Settings flicker, the music stutter and the preview lag (Caelan, 11 Dec).
+// Personalise is drawn inside a LookScope with `preview`, and with the mode
+// being tried; everything else reads the applied look.
+export const LookScope = createContext<{ preview: boolean; mode?: "dark" | "light" }>({ preview: false });
+const appliedSnapshot = () => look;
+
 export function useLook(): Look {
+  const scope = useContext(LookScope);
+  const snap = scope.preview ? snapshot : appliedSnapshot;
+  return useSyncExternalStore(subscribe, snap, snap);
+}
+
+/** What is being tried, or the applied look: for App, outside the scope. */
+export function usePreviewLook(): Look {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
@@ -212,7 +227,9 @@ export function setLookMode(next: "dark" | "light"): void {
 /** The record for the mode the app is in. */
 export function useVinyl(): VinylSkin {
   const l = useLook();
-  const m = useSyncExternalStore(subscribe, modeSnapshot, modeSnapshot);
+  const scope = useContext(LookScope);
+  const g = useSyncExternalStore(subscribe, modeSnapshot, modeSnapshot);
+  const m = scope.mode ?? g;
   return m === "dark" ? l.vinylDark : l.vinylLight;
 }
 export function isPreviewing(): boolean { return preview !== null; }

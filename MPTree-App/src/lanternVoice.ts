@@ -28,7 +28,7 @@ export const VOICE_STEP = 40;
 /** In the tap: wakes the sound up and starts fetching the clip. */
 export function primeLanternVoice(): void {
   try {
-    ctx ??= new AudioContext();
+    ctx ??= new AudioContext({ latencyHint: "playback" });
     void ctx.resume();
     clip ??= fetch(voiceUrl)
       .then(r => r.arrayBuffer())
@@ -37,6 +37,15 @@ export function primeLanternVoice(): void {
   } catch {
     ctx = null;
   }
+}
+
+/** Lantern is done: the context goes, or its stream keeps running and the
+ *  music and the app stutter for as long as MPTree is open (11 Dec). */
+export function closeLanternVoice(): void {
+  const c = ctx;
+  ctx = null;
+  clip = null;
+  if (c) void c.close().catch(() => {});
 }
 
 /** How loud the clip is through time, 0 to 1, one value every VOICE_STEP.

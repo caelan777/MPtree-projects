@@ -687,20 +687,18 @@ export function PlayerExpandSheet({
           overflow: "hidden",
           // Out of the mini player's card (see `grow`); before the card is
           // measured, the whole sheet is held to nothing so it never flashes.
-          ...(card ? {
-            // The whole sheet sits lower by what is left of the card's top, so
-            // the player inside moves up with the card's top edge (the mini
-            // player is that top); the clip cuts the card's sides and bottom.
-            clipPath: grow >= 1
-              ? "inset(0px 0px 0px 0px round 20px 20px 0px 0px)"
-              : `inset(0px ${Math.round(card.r * (1 - grow))}px ${Math.round((card.b + card.t) * (1 - grow))}px ${Math.round(card.l * (1 - grow))}px round ${Math.round(22 - 2 * grow)}px)`,
-          } : fromRect && !(skipEnter && dragProgress === null) ? { clipPath: "inset(100% 0px 0px 0px)" } : null),
+          // Full width from the first pixel of the drag: only the top moves,
+          // as one transform the GPU does by itself. Before 11 Dec the sides
+          // and the bottom grew in with a clip-path, repainted on every frame,
+          // which is what made a fast swipe stutter (Caelan's idea).
+          ...(card ? { willChange: "transform" }
+            : fromRect && !(skipEnter && dragProgress === null) ? { clipPath: "inset(100% 0px 0px 0px)" } : null),
           transform: card && !(pulling || closeDragY > 0 || closeSnap) ? `translateY(${Math.round(card.t * (1 - grow))}px)` : sheetTransform,
           // The card itself is drawn at once; only from there on does it move.
           transition: isDraggingOpen || isDraggingClose || (card && !armed && dragProgress === null) ? "none"
             // Closing is opening backwards, both as quick as a tab switch
             // (Caelan, 21 Nov).
-            : card ? `clip-path ${TAB_MOTION}, transform ${TAB_MOTION}`
+            : card ? `transform ${TAB_MOTION}`
             : `transform ${TAB_MOTION}`,
         }}
       >

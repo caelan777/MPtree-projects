@@ -61,3 +61,21 @@ export function useTakenCopy(): HTMLElement | null {
   taken = null;
   return t && Date.now() - t.at < 3000 ? t.el : null;
 }
+
+/**
+ * Puts a new copy in place of the old one once its pictures are decoded.
+ * Swapped in at once, the copy's covers and records were blank for a frame
+ * or two after every choice, a flicker on each tap in Personalise
+ * (Caelan, 11 Dec). The old copy stays on show until then. Returns a cancel.
+ */
+export function swapWhenDecoded(host: HTMLElement, copy: HTMLElement, done?: () => void): () => void {
+  let off = false;
+  const imgs = Array.from(copy.querySelectorAll("img")).filter(i => i.src);
+  const go = () => { if (!off) { host.replaceChildren(copy); done?.(); } };
+  if (!imgs.length) { go(); return () => { off = true; }; }
+  const wait = Promise.all(imgs.map(i => i.decode().catch(() => {})));
+  // Never longer than this: a picture that will not decode does not hold the rest.
+  const late = new Promise(r => setTimeout(r, 250));
+  void Promise.race([wait, late]).then(go);
+  return () => { off = true; };
+}

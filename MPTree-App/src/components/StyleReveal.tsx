@@ -44,7 +44,10 @@ const PINK = "#f7bbd1", ROSE = "#ee8fb4", BLUSH = "#ffeaf4", WHITE = "#ffffff";
 
 /** How long the colour takes to cover the page, the pause, and the lift. */
 const COVER: Record<Kind, number> = { aviela: 1400, lantern: 1300, xmas: 1400 };
-const HOLD = 200;
+// The hold is the new page's time to be built and drawn, under the colour.
+// At 200 ms Aviela's page was still being drawn as the colour lifted, and the
+// lift stuttered at the end (Caelan, 11 Dec).
+const HOLD = 500;
 const LIFT = 900;
 
 // ─── A pink lily ─────────────────────────────────────────────────────────────

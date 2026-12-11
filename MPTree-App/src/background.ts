@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
+import { LookScope } from "./look";
 import { Preferences } from "@capacitor/preferences";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 
@@ -44,8 +45,11 @@ const emit = () => listeners.forEach(l => l());
 const snapshot = () => preview ?? kept;
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
+const keptSnapshot = () => kept;
+/** The background being tried inside Personalise (LookScope), the kept one elsewhere. */
 export function useBackground(): Background {
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
+  const snap = useContext(LookScope).preview ? snapshot : keptSnapshot;
+  return useSyncExternalStore(subscribe, snap, snap);
 }
 
 const clamp = (v: number) => Math.min(STRENGTH_MAX, Math.max(STRENGTH_MIN, v));

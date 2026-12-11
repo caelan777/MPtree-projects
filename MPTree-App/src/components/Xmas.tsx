@@ -332,7 +332,16 @@ export function PresentUnwrap({ T, pro, onOpened, onSettings, onPersonalise, onD
 
   const drawItem = (it: Item): ReactNode => {
     if (it.id === "red" || it.id === "green") {
-      return <div style={{ filter: "drop-shadow(0 16px 24px rgba(0,0,0,0.5))" }}><SpinningDisc size={it.w} skin={it.id === "red" ? "xmas-red" : "xmas-green"} spinning /></div>;
+      // The shadow is a still patch under the record, not a drop-shadow
+      // filter: that one was worked out anew on every frame the record
+      // turned, and the phone had no time left, so the music stuttered
+      // (Caelan, 11 Dec).
+      return (
+        <div style={{ position: "relative" }}>
+          <div aria-hidden="true" style={{ position: "absolute", left: "6%", right: "6%", top: "14%", bottom: "-10%", borderRadius: "50%", background: "radial-gradient(closest-side, rgba(0,0,0,0.5), rgba(0,0,0,0))", pointerEvents: "none" }} />
+          <div style={{ position: "relative" }}><SpinningDisc size={it.w} skin={it.id === "red" ? "xmas-red" : "xmas-green"} spinning /></div>
+        </div>
+      );
     }
     if (it.id === "hat") {
       return (

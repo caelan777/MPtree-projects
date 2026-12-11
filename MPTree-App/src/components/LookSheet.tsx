@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { copyApp, useTakenCopy as takenCopy } from "../appCopy";
+import { AppPreview, CardPreview, type PreviewRow } from "./LookPreview";
+import { lookColours } from "../lookPalette";
 import { BackButton, PAGE_IN, PageInStyle } from "./FullPage";
 import { viewW, viewLeft } from "../utils";
 import { makeSH, cardPalette, isDarkPalette, SHADE_PREVIEW, type T } from "../themes";
@@ -77,7 +78,15 @@ type LookSheetProps = {
   onSetTheme: (t: Theme) => void;
   /** The real player sheet, for the second small screen. Left out where the
    *  player is not a sheet (the wide window on Windows). */
-  player?: ReactNode;
+  player?: (T: T) => ReactNode;
+  /** Apply: the mode tried here becomes the app's (App keeps its own until then). */
+  onApplyTheme?: (t: Theme) => void;
+  /** The first songs, for the preview's list. */
+  rows?: readonly PreviewRow[];
+  /** How many songs the real list has, for the preview's count. */
+  songCount?: number;
+  /** The song in the small player. */
+  nowRow?: PreviewRow;
   onNeedPro: () => void;
   onToast: (msg: string) => void;
   onClose: () => void;
@@ -232,117 +241,6 @@ function FlowerScreen({ kind, app, card, tone }: { kind: Flowers; app: T; card: 
   );
 }
 
-// ─── THE APP, SMALL ──────────────────────────────────────────────────────────
-
-/**
- * A copy of the app as it is on screen: the same elements with the same
- * styles, cloned and shrunk. Nearly every style in MPTree is written on the
- * element itself, so a clone looks exactly like what it was cloned from. It is
- * taken again whenever `stamp` changes, which is whenever the look does.
- *
- * The pages lying over the app (this one, and Settings under it) are left out.
- */
-function AppCopy({ stamp, width, height, scale, ready }: { stamp: string; width: number; height: number; scale: number; ready: boolean }) {
-  const host = useRef<HTMLDivElement>(null);
-  // The copy made on the tap that opened the page (appCopy.ts): there from
-  // the first frame, so the preview no longer comes after the page.
-  const [early] = useState(takenCopy);
-  // What the copy on show was made of: a change of `ready` alone needs no new one.
-  const made = useRef(early ? `${stamp}|${width}|${height}` : "");
-  // Made ahead out of sight (App's warm-up) and only shown now: the copy
-  // from the tap is taken here, as it is shown, not when it was made.
-  useLayoutEffect(() => {
-    const c = takenCopy();
-    const el = host.current;
-    if (!c || !el) return;
-    el.replaceChildren(c);
-    el.style.opacity = "1";
-    made.current = `${stamp}|${width}|${height}`;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useLayoutEffect(() => {
-    if (early && host.current) host.current.replaceChildren(early);
-  }, [early]);
-  useEffect(() => {
-    const key = `${stamp}|${width}|${height}`;
-    if (key === made.current) return;
-    // Not while the page slides in: copying the whole app then made the
-    // opening stutter (Caelan, 3 Dec). It is made once the page is still.
-    if (!ready) return;
-    let second = 0, again = 0;
-    const take = () => {
-      const copy = copyApp();
-      if (copy && host.current) { host.current.replaceChildren(copy); made.current = key; }
-    };
-    // Two frames on: the app has drawn its new colours by then.
-    const one = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        take();
-        // Snow just put on shows its flakes a moment later (SnowFall): copied
-        // now it was empty until something else changed (Caelan, 6 Dec).
-        // Copied once more when they are there.
-        if (document.querySelector("[data-app-shell] [data-mp-snow]:not(:has(.mp-xmas-fall))")) again = window.setTimeout(take, 750);
-      });
-    });
-    return () => { cancelAnimationFrame(one); cancelAnimationFrame(second); clearTimeout(again); };
-  }, [stamp, width, height, ready, early]);
-  // The transform also makes this the box that the app's fixed pieces (the
-  // small player, the shuffle button) are placed in, so they land where they
-  // are on the real screen.
-  return (
-    <>
-      {/* The copy is a picture of the app: its records and snow stand still,
-          and need no layers of their own. */}
-      <style href="mp-copy" precedence="mp">{".mp-copy .mp-vinyl, .mp-copy .mp-xmas-fall { animation-play-state: paused !important; will-change: auto !important; }"}</style>
-      <div ref={host} style={{
-        position: "absolute", top: 0, left: 0, width, height, overflow: "hidden",
-        transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none",
-        opacity: ready || early ? 1 : 0, transition: "opacity 0.2s ease",
-      }} />
-    </>
-  );
-}
-
-/**
- * The header card alone, for the Header card page (Caelan, 3 Dec: there only
- * the header belongs in the preview). The same kind of copy as AppCopy, of the
- * card only, open even when it is folded in the app, as wide as the page.
- */
-function CardCopy({ stamp, width, onHeight }: { stamp: string; width: number; onHeight: (h: number) => void }) {
-  const host = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState<{ w: number; h: number } | null>(null);
-  useEffect(() => {
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        const card = document.querySelector<HTMLElement>("[data-header-card]");
-        const full = card?.querySelector<HTMLElement>("[data-card-full]");
-        const into = host.current;
-        if (!card || !full || !into) return;
-        const w = full.offsetWidth + 2;
-        const h = full.offsetHeight + 2;
-        const copy = card.cloneNode(true) as HTMLElement;
-        copy.removeAttribute("data-header-card");
-        Object.assign(copy.style, { position: "relative", top: "0", left: "0", width: `${w}px`, height: `${h}px`, borderRadius: "22px", opacity: "1", transition: "none" });
-        for (const n of Array.from(copy.children) as HTMLElement[]) {
-          n.style.transition = "none";
-          n.style.opacity = n.hasAttribute("data-card-mini") ? "0" : "1";
-        }
-        into.replaceChildren(copy);
-        setFit({ w, h });
-      });
-    });
-    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
-  }, [stamp, width]);
-  const scale = fit ? Math.min(1, width / fit.w) : 1;
-  const shownH = fit ? Math.round(fit.h * scale) : 0;
-  useEffect(() => { if (shownH) onHeight(shownH); }, [shownH, onHeight]);
-  return (
-    <div style={{ position: "relative", width, height: shownH, overflow: "visible" }}>
-      <div ref={host} style={{ position: "absolute", top: 0, left: 0, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }} />
-    </div>
-  );
-}
 
 /** A whole look in one tile: the app's colour, the header card on it, and
  *  its record in the corner. */
@@ -545,7 +443,7 @@ type Page = "main" | "aviela" | "lantern" | "xmas" | "background" | "colours" | 
 /** Whether an animation can follow a scroll (scroll-driven animations). */
 const SCROLL_LINKED = typeof CSS !== "undefined" && !!CSS.supports?.("animation-timeline: scroll()");
 
-export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClose, T }: LookSheetProps) {
+export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCount, nowRow, player, onNeedPro, onToast, onClose, T }: LookSheetProps) {
   const sh = makeSH(T);
   const pro = usePro();
   // Christmas's limited edition (xmas.ts): the green record, the snow and the
@@ -556,11 +454,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const dark = theme === "dark";
   // Which page is open. The phone's back button goes back a page first.
   const [page, setPage] = useState<Page>("main");
-  // The page has slid in: only then are the two small screens drawn.
-  const [settled, setSettled] = useState(false);
-  // Just after the slide (TAB_MS): the player under it is made ahead now,
-  // hidden, so showing it costs little.
-  useEffect(() => { const id = window.setTimeout(() => setSettled(true), 230); return () => clearTimeout(id); }, []);
   // Lantern's question, while it is being asked, and how many days Lantern is
   // still shut for after a yes.
   const [asking, setAsking] = useState(false);
@@ -639,9 +532,11 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   const onScroll = () => shrinkAt(body.current?.scrollTop ?? 0);
   useLayoutEffect(() => { shrinkAt(body.current?.scrollTop ?? 0); });
   const scale = big;
+  // The preview's colours: the look and mode being tried, not the app's.
+  const PV = lookColours(look, theme).TH;
   const pane: React.CSSProperties = {
     width: Math.round(win.w * scale), height: Math.round(win.h * scale), flexShrink: 0,
-    position: "relative", overflow: "hidden", borderRadius: 24, background: T.bg,
+    position: "relative", overflow: "hidden", borderRadius: 24, background: PV.bg,
     border: `1px solid ${T.border}`, boxShadow: "0 8px 24px rgba(0,0,0,0.22)",
   };
   // Whether the page can scroll at all. A page that cannot (Icons, Header
@@ -704,7 +599,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   // Bought Pro while trying something: keep what is showing.
   const wasPro = useRef(pro);
   useEffect(() => {
-    if (pro && !wasPro.current) { setKeptTheme(theme); keepPreview(); void keepBackground(); applyIcon(); }
+    if (pro && !wasPro.current) { setKeptTheme(theme); onApplyTheme?.(theme); keepPreview(); void keepBackground(); applyIcon(); }
     wasPro.current = pro;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pro, theme]);
@@ -714,13 +609,27 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   // Snow kept from Christmas is theirs as a background too.
   const freeBg = !hasBackground(bg) || (bg.preset === "snow" && limitedKept());
   const needsPro = !pro && (!isFreeLook(look) || !freeBg);
+  // Apply: only now does the app take the look, under a short loading veil,
+  // so the redraw of the whole app is never seen (Caelan, 11 Dec).
+  const [applying, setApplying] = useState(false);
   const apply = () => {
-    keepPreview();
-    void keepBackground();
-    setKeptTheme(theme);
-    // A new icon brings its own question, which says enough on its own.
-    if (getLook().icon !== appIcon) applyIcon();
-    else onToast(t("Applied"));
+    if (applying) return;
+    setApplying(true);
+    // The veil is drawn first, then the app changes under it.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      keepPreview();
+      void keepBackground();
+      setKeptTheme(theme);
+      onApplyTheme?.(theme);
+      const icon = getLook().icon !== appIcon;
+      // Two frames for the app to be drawn in its new look, and a moment more.
+      requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(() => {
+        setApplying(false);
+        // A new icon brings its own question, which says enough on its own.
+        if (icon) applyIcon();
+        else onToast(t("Applied"));
+      }, 250)));
+    }));
   };
   const leave = () => {
     if (changed) { setConfirming(true); return; }
@@ -998,8 +907,6 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
     reader.readAsDataURL(file);
   };
 
-  const stamp = `${theme}|${JSON.stringify(look)}|${bg.photo?.length ?? 0}|${bg.strength}|${bg.preset}`;
-
   // ── The list of choices, as Android lays out its own ──
   // What Custom is set to: as worn while it is on, as kept while a style is.
   const cv = customOn ? customOf(look, theme) : look.custom;
@@ -1233,6 +1140,15 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
         onClick={e => e.stopPropagation()}
       >
         <PageInStyle />
+        {applying && (
+          <div aria-live="polite" style={{ position: "fixed", inset: 0, zIndex: 30, display: "grid", placeItems: "center", background: T.sheetBg, opacity: 0.94 }}>
+            <style href="mp-apply-spin" precedence="mp">{"@keyframes mpApplySpin { to { transform: rotate(360deg); } }"}</style>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, color: T.text }}>
+              <span style={{ width: 34, height: 34, borderRadius: "50%", border: `3px solid ${T.border}`, borderTopColor: T.text, animation: "mpApplySpin 0.8s linear infinite" }} />
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{t("Applying")}</span>
+            </div>
+          </div>
+        )}
         <div style={{ ...sh.hdr, padding: "8px 16px 6px 10px", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flex: 1 }}>
             {/* Back on every page: to the list from a page, out from the list. */}
@@ -1276,11 +1192,13 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                   <HomePreview icon={look.icon} width={win.w - 32} height={Math.round(win.h * scale)} />
                 </div>
               ) : cardOnly ? (
-                <CardCopy stamp={stamp} width={win.w - 32} onHeight={setCardH} />
+                <CardMeasured width={win.w - 32} theme={theme} onHeight={setCardH} />
               ) : <>
                 {!playerOnly && (
                   <div style={pane}>
-                    <AppCopy stamp={stamp} width={win.w} height={win.h} scale={scale} ready={settled} />
+                    <div style={{ position: "absolute", top: 0, left: 0, width: win.w, height: win.h, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}>
+                      <AppPreview theme={theme} width={win.w} height={win.h} rows={rows} now={nowRow} count={songCount} />
+                    </div>
                   </div>
                 )}
                 {withPlayer && (
@@ -1290,7 +1208,7 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
                           after the page). Made and laid out ahead with the
                           rest of the page (App's warm-up), so it costs the
                           opening little. */}
-                      {player}
+                      {player?.(PV)}
                     </div>
                   </div>
                 )}
@@ -1798,4 +1716,19 @@ export function LookSheet({ theme, onSetTheme, player, onNeedPro, onToast, onClo
   if (!leaving.current) still.current = out;
   // eslint-disable-next-line react-hooks/refs
   return leaving.current ? still.current : out;
+}
+
+/** The card preview, telling the page how tall it is drawn. */
+function CardMeasured({ width, theme, onHeight }: { width: number; theme: Theme; onHeight: (h: number) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const tell = () => onHeight(el.offsetHeight);
+    tell();
+    const ro = new ResizeObserver(tell);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onHeight]);
+  return <div ref={box}><CardPreview theme={theme} width={width} /></div>;
 }

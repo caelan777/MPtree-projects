@@ -15,21 +15,20 @@ import chimesUrl from "./assets/present-chimes.mp3";
 // Web Audio plays alongside (see lanternVoice.ts). Fetched and decoded when
 // the present comes up, so they play the moment they are needed.
 
+// The context lives only while a sound plays. One left open keeps an audio
+// stream and its real-time thread running for good: opening it made the
+// music stutter, and after the present the whole app was slower (Caelan,
+// 11 Dec). Decoding needs no output, so it goes through an offline context.
 let ctx: AudioContext | null = null;
+let playing = 0;
 const clips = new Map<string, Promise<AudioBuffer | null>>();
 
-function context(): AudioContext | null {
-  try { ctx ??= new AudioContext(); } catch { return null; }
-  if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-  return ctx;
-}
-
 function load(url: string): Promise<AudioBuffer | null> {
-  const c = context();
-  if (!c) return Promise.resolve(null);
   let p = clips.get(url);
   if (!p) {
-    p = fetch(url).then(r => r.arrayBuffer()).then(b => c.decodeAudioData(b)).catch(() => null);
+    p = fetch(url).then(r => r.arrayBuffer())
+      .then(b => new OfflineAudioContext(2, 1, 44100).decodeAudioData(b))
+      .catch(() => null);
     clips.set(url, p);
   }
   return p;
@@ -37,14 +36,21 @@ function load(url: string): Promise<AudioBuffer | null> {
 
 function play(url: string, vol: number) {
   void load(url).then(buf => {
+    if (!buf) return;
+    try { ctx ??= new AudioContext({ latencyHint: "playback" }); } catch { return; }
     const c = ctx;
-    if (!buf || !c) return;
     const go = () => {
       const s = c.createBufferSource();
       s.buffer = buf;
       const g = c.createGain();
       g.gain.value = vol;
       s.connect(g).connect(c.destination);
+      playing++;
+      s.onended = () => {
+        if (--playing > 0 || ctx !== c) return;
+        ctx = null;
+        void c.close().catch(() => {});
+      };
       s.start();
     };
     if (c.state === "running") go();

@@ -61,10 +61,9 @@ import { findSuspects, findTwins } from "./cleanup";
 import { loadXmas, usePresentWaiting, markXmasOpened, claimLimited, XMAS } from "./xmas";
 import { PresentUnwrap, AppSnow } from "./components/Xmas";
 import { HeaderHat } from "./components/XmasArt";
-import { takeAppCopy } from "./appCopy";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
-import { useLook, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack, hatOnMark, wornFlowers } from "./look";
+import { useLook, LookScope, loadLook, saveLook, endPreview, setLookMode, getLook, lookBack, hatOnMark, wornFlowers } from "./look";
 import { usePro, loadPro, useAdDay, notNowAdDay, watchAdForPro, adFailText, adOkText } from "./pro";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { isMissingArtist, extractDominantColor, indexById, whenQuiet }  from "./utils";
@@ -1082,6 +1081,9 @@ export default function App() {
   const [lookOpen,    setLookOpen]    = useState(false);
   const lookOpenRef = useRef(false);
   useEffect(() => { lookOpenRef.current = lookOpen; }, [lookOpen]);
+  // The mode being tried in Personalise. The app keeps its own until Apply
+  // (onApplyTheme): only the preview changes while choosing (Caelan, 11 Dec).
+  const [lookTheme, setLookTheme] = useState<Theme>("dark");
   // The Christmas present being opened (components/Xmas.tsx).
   const [unwrapping, setUnwrapping] = useState(false);
   // Personalize shows the app behind it, changing as you choose. Discover is
@@ -1135,13 +1137,48 @@ export default function App() {
     const stop = whenQuiet(4000, 1000, () => warmLook(false));
     return () => { stop(); window.clearTimeout(lookWarmTimer.current); };
   }, []);
+  // Made ahead again after every closing, once its slide out is over and the
+  // screen is left alone: dropped after the first opening, every later one
+  // built the whole page anew and was less smooth than the rest of Settings
+  // (Caelan, 11 Dec).
+  const lookWasOpen = useRef(false);
+  useEffect(() => {
+    if (lookOpen) { lookWasOpen.current = true; return; }
+    if (!lookWasOpen.current) return;
+    // Right after its slide out: opened again soon, it was still cold (11 Dec).
+    return whenQuiet(TAB_MS + 50, 150, () => {
+      if (lookOpenRef.current) return;
+      lookWarmed.current = false;
+      warmLook(true);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookOpen]);
   const [playerWarm, setPlayerWarm] = useState(false);
   const playerWarmed = useRef(false);
   const hasSong = !!currentSong;
+  // Back from the background the phone has thrown away what it drew, and the
+  // first opening was the stiff one again (Caelan, 11 Dec): made ahead again
+  // on every return, sooner than at start-up.
+  const [warmRound, setWarmRound] = useState(0);
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState !== "visible") return;
+      // Personalise laid out again too, out of sight, once the screen is back.
+      if (!lookOpenRef.current && lookWarmed.current) {
+        lookWarmed.current = false;
+        whenQuiet(300, 200, () => { if (!lookOpenRef.current) warmLook(true); });
+      }
+      if (playerExpandedRef.current) return;
+      playerWarmed.current = false;
+      setWarmRound(n => n + 1);
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, []);
   useEffect(() => {
     if (!hasSong || playerWarmed.current) return;
     let off = 0;
-    const stop = whenQuiet(2500, 1000, () => {
+    const stop = whenQuiet(warmRound ? 700 : 2500, warmRound ? 500 : 1000, () => {
       if (playerWarmed.current) return;
       playerWarmed.current = true;
       // In a transition, so React makes it in small pieces.
@@ -1149,7 +1186,7 @@ export default function App() {
       off = window.setTimeout(() => setPlayerWarm(false), 2000);
     });
     return () => { stop(); window.clearTimeout(off); setPlayerWarm(false); };
-  }, [hasSong]);
+  }, [hasSong, warmRound]);
   // The covers of the first playlists, decoded while nothing goes on. A
   // picture is decoded when it is first drawn, and big ones a phone draws
   // without it first and adds a frame or two later: going to Playlists, the
@@ -1178,7 +1215,6 @@ export default function App() {
   const openLook = () => {
     // The preview's copy of the app, made now, before anything moves
     // (appCopy.ts): when the app already looks as the preview shows it.
-    if (!discoverOpenRef.current && page === "songs" && chromeOpenRef.current && !playerFolded) takeAppCopy();
     if (discoverOpenRef.current) { lookFromDiscover.current = true; setDiscoverOpen(false); }
     // Personalise goes over everything: Account & sync too, which was left
     // open above it after buying Pro from there.
@@ -1188,6 +1224,7 @@ export default function App() {
     setPage("songs");
     setChromeOpen(true);
     setPlayerFolded(false);
+    setLookTheme(theme);
     setLookOpen(true);
     warmDone("look");
     // A beat after the code is read, so Personalise has drawn before Settings goes.
@@ -3987,6 +4024,9 @@ export default function App() {
   const selecting = selectMode || playlistSelecting;
   const chromeCollapsed = !selecting && !chromeOpen;
   const playerHidden    = chromeCollapsed && playerFolded;
+  // The small player also slides away on Discover (Caelan, 11 Dec): only the
+  // card, so the Songs list behind Discover keeps its padding and does not move.
+  const miniGone        = playerHidden || discoverOpen;
 
   // ONE definition of how the fold moves, used by every piece that moves with
   // it: the header card, the mini-player, the list paddings, the two floating
@@ -5423,14 +5463,14 @@ export default function App() {
                 // It is the top of the big player (Caelan, 21 Nov): it moves up
                 // with the top of the card the big one grows out of, fading
                 // slowly, and comes back down with it.
-                transform: playerHidden ? `translateY(calc(100% + ${8 + playerBottom}px))`
+                transform: miniGone ? `translateY(calc(100% + ${8 + playerBottom}px))`
                   : miniPhase === "out" ? `translateY(${miniRise}px)`
                   : expandDrag ? `translateY(${Math.round(miniRise * expandDrag)}px)` : "translateY(0)",
                 // A pull down on the open player (miniDrag), on top of that;
                 // it goes back to nothing with the rest as the player closes.
                 translate: miniPhase === "out" ? "0 var(--mp-drag, 0px)" : miniPhase === "in" ? "0 0" : undefined,
-                opacity: playerHidden ? 0 : miniPhase === "out" ? 0 : expandDrag ? Math.max(0, 1 - expandDrag * 1.5) : 1,
-                pointerEvents: playerHidden || miniPhase === "out" || miniPhase === "lift" ? "none" : "auto",
+                opacity: miniGone ? 0 : miniPhase === "out" ? 0 : expandDrag ? Math.max(0, 1 - expandDrag * 1.5) : 1,
+                pointerEvents: miniGone || miniPhase === "out" || miniPhase === "lift" ? "none" : "auto",
                 // At the big player's speed both ways, the same curve, so it
                 // stays on its top edge; the fade is even, so closing is
                 // opening played back.
@@ -5689,13 +5729,24 @@ export default function App() {
         <PageExit open={lookOpen || !!lookWarm} seen={lookOpen}>{(lookOpen || !!lookWarm) && (() => {
           // What the small player shows: the song that is on, or the first.
           const lookSong = currentSong ?? displayList[0];
+          // The first songs, for the preview's list: the one on first.
+          // The list as it is, in its own order; the song that is on lit, as
+          // on the real page (Caelan, 11 Dec: the preview was not the page).
+          const previewRow = (x: Song) => ({ title: dispName(x), artist: dispArtist(x), time: rowLength(x) > 0 ? fmt(rowLength(x)) : undefined,
+            photo: getMeta(x).customPhoto, uri: x.uri, albumId: x.albumId, active: !!currentSong && x.id === currentSong.id });
+          const previewRows = displayList.slice(0, 9).map(previewRow);
+          const previewNow = lookSong ? previewRow(lookSong) : undefined;
           const sheet = (
           <div key="look">
+          <LookScope.Provider value={{ preview: true, mode: lookOpen ? lookTheme : theme }}>
           <LookSheet
-            theme={theme} onSetTheme={setTheme}
+            theme={lookOpen ? lookTheme : theme} onSetTheme={setLookTheme} onApplyTheme={setTheme}
+            rows={previewRows} nowRow={previewNow} songCount={displayList.length}
             // The real player, for the small screen next to the copy of the
             // list. Its buttons do nothing there; it is only looked at.
-            player={lookSong ? (
+            // Handed the preview's colours by LookSheet, which works them out
+            // from the look being tried.
+            player={lookSong ? (previewTH: typeof TH) => (
               <PlayerExpandSheet
               rowSize={{ h: ROW_H, art: ART, title: ROW_TITLE, sub: ROW_SUB }}
                 onNoCover={() => {}}
@@ -5738,13 +5789,14 @@ export default function App() {
                 dragProgress={null}
                 dragSettling={false}
                 skipEnter={true}
-                T={TH}
+                T={previewTH}
               />
             ) : undefined}
             onNeedPro={() => setProOpen(true, "look")}
             onToast={showToast}
             onClose={closeLook}
             T={TH} />
+          </LookScope.Provider>
           </div>
           );
           // Made ahead, hidden (lookWarm), laid out once out of sight, and

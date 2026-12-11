@@ -9,7 +9,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
@@ -263,6 +267,58 @@ public class MainActivity extends BridgeActivity {
     private void askInsets() {
         View content = findViewById(android.R.id.content);
         if (content != null) ViewCompat.requestApplyInsets(content);
+    }
+
+    // ── The mark on coming back ─────────────────────────────────────────────
+    // Every return from the background shows the start-up mark for a moment,
+    // still, on the app's ground, and fades into the app: whatever the page
+    // draws in its first frames back stays under it (Caelan, 11 Dec). Put up
+    // as the app leaves the screen, so it is there in the very first frame.
+    private static final long COVER_MS = 380, COVER_FADE_MS = 120; // 0.5 s in all (Caelan, 11 Dec)
+    private View cover = null;
+    private boolean stopped = false;
+
+    private void putCover() {
+        if (cover != null) return;
+        ViewGroup root = findViewById(android.R.id.content);
+        if (root == null) return;
+        Integer g = SystemPlugin.groundNow;
+        if (g == null) g = getSharedPreferences(SystemPlugin.START, MODE_PRIVATE).getInt("ground", Color.BLACK);
+        boolean light = (Color.red(g) * 299 + Color.green(g) * 587 + Color.blue(g) * 114) / 1000 > 140;
+        FrameLayout f = new FrameLayout(this);
+        f.setBackgroundColor(g);
+        f.setClickable(true);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(light ? R.drawable.splash_mark_dark : R.drawable.splash_mark);
+        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        // The splash's own size, so the mark stands where it stood at start-up.
+        int px = Math.round(288 * getResources().getDisplayMetrics().density);
+        f.addView(mark, new FrameLayout.LayoutParams(px, px, Gravity.CENTER));
+        root.addView(f, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        cover = f;
+    }
+
+    private void liftCover() {
+        final View c = cover;
+        if (c == null) return;
+        c.animate().alpha(0f).setStartDelay(COVER_MS).setDuration(COVER_FADE_MS).withEndAction(() -> {
+            if (cover == c) cover = null;
+            ViewGroup parent = (ViewGroup) c.getParent();
+            if (parent != null) parent.removeView(c);
+        });
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        stopped = true;
+        putCover();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        if (stopped) { stopped = false; liftCover(); }
     }
 
     @Override

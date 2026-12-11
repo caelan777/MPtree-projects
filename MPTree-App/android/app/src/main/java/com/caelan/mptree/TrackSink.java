@@ -28,7 +28,10 @@ final class TrackSink implements AudioEngine.Sink {
         // such as the app being opened while it plays. A fifth was not always
         // enough (Caelan, 9 Dec). Pause, seek and a new song do not wait for
         // it: they pause or flush the stream.
-        int size = Math.max(min * 2, AudioEngine.RATE * 2 / 5 * 8);
+        // A whole second since 11 Dec: Christmas's present and Lantern's
+        // question still made it stutter, the screen taking the phone for
+        // longer than four tenths.
+        int size = Math.max(min * 2, AudioEngine.RATE * 8);
         AudioTrack.Builder b = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)

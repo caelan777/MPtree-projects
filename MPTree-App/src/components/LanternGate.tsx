@@ -3,7 +3,7 @@ import { viewW, viewLeft } from "../utils";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { t, tn } from "../i18n";
 import { LANTERN_GREEN } from "../lantern";
-import { speakLanternVoice, playLanternBuildUp, VOICE_STEP, BUILD_MS, BUILD_BEATS } from "../lanternVoice";
+import { speakLanternVoice, closeLanternVoice, playLanternBuildUp, VOICE_STEP, BUILD_MS, BUILD_BEATS } from "../lanternVoice";
 import { lanternFigure, FIGURE_RATIO } from "../lanternFigure";
 
 // ─── LANTERN'S QUESTION ──────────────────────────────────────────────────────
@@ -105,12 +105,12 @@ export function LanternGate({ onYes, onNo, onDone }: LanternGateProps) {
           ms: n * VOICE_STEP,
           css: `@keyframes lgVoiceL { ${frames(v => `opacity: ${(0.55 + v * 0.45).toFixed(3)};`)} }`,
         });
-      }, () => setTimeout(() => setAsked(true), 250));
+      }, () => { closeLanternVoice(); setTimeout(() => setAsked(true), 250); });
     }, SPEAK);
     // Whatever the sound does (a phone can keep it from starting at all), the
     // answer comes: the question is written as well as spoken.
     const anyway = setTimeout(() => setAsked(true), SPEAK + 3600);
-    return () => { clearTimeout(start); clearTimeout(anyway); stop(); stopBuild(); };
+    return () => { clearTimeout(start); clearTimeout(anyway); stop(); stopBuild(); closeLanternVoice(); };
   }, []);
 
   const out = shut !== null;
