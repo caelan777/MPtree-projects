@@ -51,7 +51,7 @@ type Flyer = { key: number; art: string | null; x: number; y: number; w: number;
 
 
 function DiscoverViewInner({
-  open, warm, panelRef, topInset, bottomInset, playerBottom, songsTabRef, query, searchSignal, libraryNames,
+  open, warm, panelRef, topInset, bottomInset, playerBottom, songsTabRef, headerCardRef, query, searchSignal, libraryNames,
   binNames, onUnbin, onPlaySaved,
   T, backRef, onPreview, onSaved, onActiveChange, onBodyScroll, onInsetJump, animateInsets = true,
 }: {
@@ -67,6 +67,9 @@ function DiscoverViewInner({
   playerBottom: number;
   /** The Songs tab in the header: where a download flies to. */
   songsTabRef: React.RefObject<HTMLElement | null>;
+  /** The header card: folded into the round logo button top left, a
+   *  download flies there instead (the Songs tab is hidden then). */
+  headerCardRef: React.RefObject<HTMLElement | null>;
   /** The header's search box, and a count that goes up on Enter or clear. */
   query: string;
   searchSignal: number;
@@ -143,17 +146,31 @@ function DiscoverViewInner({
   // sends a new one in from its own end, and the old one carries on out. So
   // there is always a wall to cover the change. Not with reduced motion.
   const [passes, setPasses] = useState<{ id: number; up: boolean }[]>([]);
-  useXmasWallReady();
+  useXmasWallReady(WALL_ON);
   // The page is on screen (it changes only behind a wall).
   const [shown, setShown] = useState(open);
+  // What lies under the page is let go (not drawn): see the hand-over below.
+  const [underHidden, setUnder] = useState(open);
   const openRef = useRef(open);
   openRef.current = open;
   const wasOpen = useRef(open);
   const coverAt = useRef(0);
   const passId = useRef(0);
-  useEffect(() => {
+  // Before the paint, so the page and the app around it change in one frame.
+  useLayoutEffect(() => {
     if (wasOpen.current === open) return;
     wasOpen.current = open;
+    if (!WALL_ON) {
+      // Without the wall the two pages hand over in two steps, a couple of
+      // frames apart, so there is never a frame with neither drawn: the page
+      // that comes is drawn first, and only then is the other one let go
+      // (data-under-discover). Taking both in one frame, Songs had to be
+      // drawn anew while already on screen, and flashed (Caelan, 17 Dec).
+      const later = (f: () => void) => requestAnimationFrame(() => requestAnimationFrame(f));
+      if (open) { setShown(true); later(() => { if (openRef.current) setUnder(true); }); }
+      else { setUnder(false); later(() => { if (!openRef.current) setShown(false); }); }
+      return;
+    }
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { setShown(open); return; }
     if (performance.now() < coverAt.current) return;
     const id = ++passId.current;
@@ -180,9 +197,10 @@ function DiscoverViewInner({
   useLayoutEffect(() => {
     const root = rootRef.current;
     const under = root?.parentElement ? [...root.parentElement.children].filter(c => c !== root) : [];
-    for (const el of under) el.toggleAttribute("data-under-discover", shown && !warm);
+    const hide = (WALL_ON ? shown : underHidden) && !warm;
+    for (const el of under) el.toggleAttribute("data-under-discover", hide);
     return () => { for (const el of under) el.removeAttribute("data-under-discover"); };
-  }, [shown, warm]);
+  }, [shown, underHidden, warm]);
   const listUp = !!list;
 
   // ── Shelves ───────────────────────────────────────────────────────────────
@@ -323,7 +341,12 @@ function DiscoverViewInner({
   // Saved from anywhere else (a tile, a row, the small player): its cover
   // flies there. You stay here, and the song keeps playing.
   const target = () => {
-    const s = songsTabRef.current?.getBoundingClientRect();
+    const tab = songsTabRef.current;
+    // Folded away (its header faded out): to the round logo button instead.
+    let hidden = false;
+    for (let e: HTMLElement | null = tab; e && !hidden; e = e.parentElement) hidden = parseFloat(getComputedStyle(e).opacity) < 0.5;
+    const el = tab && !hidden ? tab : headerCardRef.current;
+    const s = el?.getBoundingClientRect();
     return s && s.width > 0 ? { x: s.left + s.width / 2, y: s.top + s.height / 2 } : null;
   };
 
@@ -1031,6 +1054,10 @@ function toLink(raw: string): string | null {
 
 const FLY_MS = 600;
 export const WALL_MS = 900;
+/** Discover opens and closes at once, with no wall and nothing moving
+ *  (Caelan, 17 Dec: "remove the animation to the discover tab, all of
+ *  them"). The wall is kept here, off, should it be wanted back. */
+export const WALL_ON = false;
 
 // Black and white sleeves, drawn rather than loaded so the wall is there at
 // once, even offline.
@@ -1062,15 +1089,91 @@ function wallGrid() {
   return { cols, size, rows };
 }
 
-/** The Christmas wall drawn ahead, while the Christmas style is on. */
-function useXmasWallReady() {
+/** The wall drawn ahead, a while after the app starts: the Christmas one
+ *  while that style is on, the black and white one otherwise. */
+function useXmasWallReady(wanted: boolean) {
   const on = useLook().env === "xmas";
   useEffect(() => {
-    if (!on) return;
+    if (!wanted) return;
     const { cols, size, rows } = wallGrid();
-    const id = window.setTimeout(() => { void prewarmXmasWall(cols, rows, size); }, 1500);
+    const id = window.setTimeout(() => { if (on) void prewarmXmasWall(cols, rows, size); else plainWall(cols, rows, size); }, 1500);
     return () => clearTimeout(id);
-  }, [on]);
+  }, [on, wanted]);
+}
+
+// The black and white wall as one picture (Caelan, 17 Dec: the way into
+// Discover was not always smooth). Drawn as some ninety CSS gradients, each
+// pass had to paint them all in its first frame, and that frame came late
+// whenever the phone was busy, which it is just as Discover opens. Drawn
+// once onto a canvas, a pass only copies one picture. The same sleeves as
+// SLEEVES, painted by hand.
+const plainWalls = new Map<string, HTMLCanvasElement>();
+function plainWall(cols: number, rows: number, size: number): HTMLCanvasElement | null {
+  const key = `${cols}x${rows}@${size.toFixed(1)}`;
+  const have = plainWalls.get(key);
+  if (have) return have;
+  const k = Math.min(2, window.devicePixelRatio || 1);
+  const cell = Math.ceil(size * k);
+  const c = document.createElement("canvas");
+  c.width = cell * cols; c.height = cell * rows;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  for (let i = 0; i < cols * rows; i++) {
+    g.save();
+    g.translate((i % cols) * cell, Math.floor(i / cols) * cell);
+    g.beginPath(); g.rect(0, 0, cell, cell); g.clip();
+    paintSleeve(g, wallSleeve(i, SLEEVES.length), cell, k);
+    g.restore();
+  }
+  plainWalls.set(key, c);
+  return c;
+}
+
+function paintSleeve(g: CanvasRenderingContext2D, n: number, s: number, k: number) {
+  const fill = (col: string) => { g.fillStyle = col; g.fillRect(0, 0, s, s); };
+  const circle = (x: number, y: number, r: number, col: string) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+  switch (n) {
+    case 0: return fill("#161616");
+    case 1: { // diagonal stripes, 5 px each
+      fill("#e8e8e8");
+      g.strokeStyle = "#1a1a1a"; g.lineWidth = 5 * k * Math.SQRT1_2 * 1.0;
+      const step = 10 * k / Math.SQRT1_2;
+      for (let x = -s; x < 2 * s; x += step) { g.beginPath(); g.moveTo(x + step / 4, s); g.lineTo(x + step / 4 + s, 0); g.stroke(); }
+      return;
+    }
+    case 2: return fill("#f4f4f4");
+    case 3: fill("#161616"); return circle(s / 2, s / 2, s * 0.24 * Math.SQRT1_2, "#fff");
+    case 4: { // rings: 4 px dark, 2 px light
+      fill("#111");
+      g.strokeStyle = "#bdbdbd"; g.lineWidth = 2 * k;
+      for (let r = 5 * k; r < s; r += 6 * k) { g.beginPath(); g.arc(s / 2, s / 2, r, 0, Math.PI * 2); g.stroke(); }
+      return;
+    }
+    case 5: return fill("#2b2b2b");
+    case 6: fill("#d9d9d9"); g.fillStyle = "#111"; g.fillRect(0, 0, s / 2, s); return;
+    case 7: { // white dots on an 8 px grid
+      fill("#222");
+      for (let y = 0; y < s; y += 8 * k) for (let x = 0; x < s; x += 8 * k) circle(x, y, 1.4 * k, "#fff");
+      return;
+    }
+    case 8: return fill("#bdbdbd");
+    case 9: { // bands from the bottom: 3 px dark, 7 px grey
+      fill("#888"); g.fillStyle = "#111";
+      for (let y = s; y > -10 * k; y -= 10 * k) g.fillRect(0, y - 3 * k, s, 3 * k);
+      return;
+    }
+    case 10: { // a white quarter pointing down, from a point a little below the middle
+      fill("#5b5b5b");
+      const cx = s / 2, cy = s * 0.6, far = s * 2;
+      g.fillStyle = "#fff"; g.beginPath(); g.moveTo(cx, cy);
+      g.lineTo(cx + far * Math.cos(Math.PI / 4), cy + far * Math.sin(Math.PI / 4));
+      g.lineTo(cx - far * Math.cos(Math.PI / 4), cy + far * Math.sin(Math.PI / 4));
+      g.closePath(); g.fill();
+      return;
+    }
+    case 11: return fill("#0a0a0a");
+    default: fill("#e9e9e9"); g.fillStyle = "#111"; g.fillRect(0.11 * s, 0.44 * s, 0.45 * s, 0.45 * s);
+  }
 }
 
 function Wall({ up }: { up: boolean }) {
@@ -1078,7 +1181,7 @@ function Wall({ up }: { up: boolean }) {
   const { cols, size, rows, xmas, picture, tiles } = useMemo(() => {
     const g = wallGrid();
     const xmas = getLook().env === "xmas";
-    const picture = xmas ? xmasWall(g.cols, g.rows, g.size) : null;
+    const picture = xmas ? xmasWall(g.cols, g.rows, g.size) : plainWall(g.cols, g.rows, g.size);
     const set = xmas ? CHRISTMAS_SLEEVES : SLEEVES;
     const tiles = picture ? [] : Array.from({ length: g.rows * g.cols }, (_, i) => set[wallSleeve(i, set.length)]);
     return { ...g, xmas, picture, tiles };

@@ -450,6 +450,7 @@ public class MusicPlayerService extends Service {
 
     /** The engine and its sound stream, with the settings it runs with. */
     private void makeEngine() {
+        Loudness.load(this);
         trackSink = new TrackSink(sharedAudioSessionId);
         engine = new AudioEngine(it -> new CodecSource(this, it), trackSink, engineListener, mainHandler::post);
         engine.setCrossfadeMs(crossfadeDurationMs);

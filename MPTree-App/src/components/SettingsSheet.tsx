@@ -124,7 +124,8 @@ type SettingsSheetProps = {
   onViewBin: () => void;
   onOpenAudioEffects: () => void;
   /** Re-runs the first-launch spotlight tour. */
-  onShowTutorial: () => void;
+  /** Left out since Dec 2026, when the tour went: the row is hidden. */
+  onShowTutorial?: () => void;
   /** Backup & restore: asks which of the two. */
   onBackup: () => void;
   /** Opens the support/tip page in the browser. */

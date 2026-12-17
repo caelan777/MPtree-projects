@@ -126,6 +126,88 @@ async function _readMetaFile(): Promise<SongMetaStore | null> {
   return null;
 }
 
+// ── A copy per day ───────────────────────────────────────────────────────────
+// One listener still lost every name and cover every few days after 1.7.8
+// (Caelan, 16 Dec): whatever saves the empty list also writes it over the
+// file copy above. So each day's last save that has names or covers in it is
+// kept as well, for a week, and never overwritten by an empty one. A start
+// that reads no names or covers at all, while one of those days had some,
+// takes them back (likes and plays stay as they are now).
+
+const DAY_DIR = "meta-days";
+const KEEP_DAYS = 7;
+/** Fewer than this is not worth putting back over what is there. */
+const MIN_TO_RESTORE = 3;
+const isDayFile = (n: string) => /^\d{4}-\d\d-\d\d\.json$/.test(n);
+
+/** How many songs have a name, artist or cover of their own. */
+export const customCount = (m: SongMetaStore): number =>
+  Object.values(m).filter(x => !!x && Object.keys(x).some(k => k.startsWith("custom") && !!(x as Record<string, unknown>)[k])).length;
+
+let _metaRestored = 0;
+/** How many songs got their names and covers back at this start. */
+export const metaRestored = () => _metaRestored;
+
+let _dayKept = "";
+async function _writeDayCopy(text: string, stored: SongMetaStore): Promise<void> {
+  if (!customCount(stored)) return;
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    await Filesystem.writeFile({ path: `${DAY_DIR}/${day}.json`, data: text, directory: Directory.Data, encoding: Encoding.UTF8, recursive: true });
+    if (_dayKept === day) return;
+    _dayKept = day;
+    const { files } = await Filesystem.readdir({ path: DAY_DIR, directory: Directory.Data });
+    const names = files.map(f => (typeof f === "string" ? f : f.name)).filter(isDayFile).sort();
+    for (const n of names.slice(0, Math.max(0, names.length - KEEP_DAYS))) {
+      await Filesystem.deleteFile({ path: `${DAY_DIR}/${n}`, directory: Directory.Data }).catch(() => {});
+    }
+  } catch { /* the entry and the file copy were saved; this one waits */ }
+}
+
+/** The kept days, newest first. */
+async function _readDayCopies(): Promise<SongMetaStore[]> {
+  try {
+    const { files } = await Filesystem.readdir({ path: DAY_DIR, directory: Directory.Data });
+    const names = files.map(f => (typeof f === "string" ? f : f.name)).filter(isDayFile).sort().reverse();
+    const out: SongMetaStore[] = [];
+    for (const n of names) {
+      try {
+        const { data } = await Filesystem.readFile({ path: `${DAY_DIR}/${n}`, directory: Directory.Data, encoding: Encoding.UTF8 });
+        const parsed = JSON.parse(typeof data === "string" ? data : "") as unknown;
+        if (isMetaStore(parsed)) out.push(parsed);
+      } catch { /* a broken day: the next */ }
+    }
+    return out;
+  } catch { return []; }
+}
+
+/** What is there now, with the names and covers of the newest kept day put
+ *  back in. Null when there is nothing to put back. Exported for the tests. */
+export function withDayCopy(now: SongMetaStore, day: SongMetaStore): { meta: SongMetaStore; songs: number } | null {
+  if (customCount(now) || customCount(day) < MIN_TO_RESTORE) return null;
+  const meta: SongMetaStore = { ...now };
+  let songs = 0;
+  for (const [id, m] of Object.entries(day)) {
+    if (!m) continue;
+    const own = Object.fromEntries(Object.entries(m).filter(([k, v]) => k.startsWith("custom") && !!v));
+    if (!Object.keys(own).length) continue;
+    meta[id] = { ...(meta[id] ?? {}), ...own };
+    songs++;
+  }
+  return songs ? { meta, songs } : null;
+}
+
+async function _restoreFromDays(now: SongMetaStore): Promise<SongMetaStore | null> {
+  for (const day of await _readDayCopies()) {
+    const back = withDayCopy(now, day);
+    if (!back) continue;
+    await Preferences.set({ key: KEY_META, value: JSON.stringify(back.meta) }).catch(() => {});
+    _metaRestored = back.songs;
+    return back.meta;
+  }
+  return null;
+}
+
 // ── Covers in files of their own ─────────────────────────────────────────────
 // The covers made the entry above up to 20 MB, one string, read and written
 // whole at every start and every change: the most likely reason it came back
@@ -198,8 +280,12 @@ async function fromStored(stored: SongMetaStore): Promise<SongMetaStore> {
 /** Cover files no song points at any more are taken away, a while after a
  *  start that read the entry well. */
 function tidyCovers(stored: SongMetaStore): void {
-  const used = new Set(Object.values(stored).map(m => m.customPhoto).filter((p): p is string => !!p?.startsWith(COVER_REF)).map(p => p.slice(COVER_REF.length)));
-  setTimeout(() => {
+  const refs = (m: SongMetaStore) => Object.values(m).map(x => x?.customPhoto).filter((p): p is string => !!p?.startsWith(COVER_REF)).map(p => p.slice(COVER_REF.length));
+  const used = new Set(refs(stored));
+  setTimeout(async () => {
+    // A cover a kept day points at stays too, or putting that day back would
+    // bring the names without their pictures.
+    for (const day of await _readDayCopies()) for (const r of refs(day)) used.add(r);
     Filesystem.readdir({ path: COVER_DIR, directory: Directory.Data }).then(async ({ files }) => {
       for (const f of files) {
         const name = typeof f === "string" ? f : f.name;
@@ -212,13 +298,15 @@ function tidyCovers(stored: SongMetaStore): void {
 
 async function _writeMeta(meta: SongMetaStore): Promise<boolean> {
   if (_metaHeld) return false;
-  const text = JSON.stringify(await toStored(meta));
+  const stored = await toStored(meta);
+  const text = JSON.stringify(stored);
   try {
     await Preferences.set({ key: KEY_META, value: text });
   } catch {
     return false;
   }
   await _writeMetaFile(text);
+  await _writeDayCopy(text, stored);
   return true;
 }
 
@@ -255,7 +343,11 @@ export async function loadMeta(): Promise<SongMetaStore> {
     if (value) {
       try {
         const parsed = JSON.parse(value) as unknown;
-        if (isMetaStore(parsed)) { tidyCovers(parsed); return fromStored(parsed); }
+        if (isMetaStore(parsed)) {
+          const use = (await _restoreFromDays(parsed)) ?? parsed;
+          tidyCovers(use);
+          return fromStored(use);
+        }
       } catch { /* not a list: below */ }
       await Preferences.set({ key: KEY_META_BAD, value }).catch(() => {});
     }
@@ -265,7 +357,9 @@ export async function loadMeta(): Promise<SongMetaStore> {
       await Preferences.set({ key: KEY_META, value: JSON.stringify(copy) }).catch(() => {});
       return fromStored(copy);
     }
-    return {};
+    // No file copy either: a kept day, if there is one.
+    const back = await _restoreFromDays({});
+    return back ? fromStored(back) : {};
   }
   // The entry could not be read at all: the file may still give the details,
   // but nothing is written until a start reads the entry itself.

@@ -20,6 +20,33 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
+/* The keyboard (src/keyboard.ts). While it moves, what stands against the
+   bottom rides along by a transform, so nothing is drawn anew. */
+html.mp-kb-ride [data-kb-ride] {
+  translate: 0 calc(-1 * var(--mp-kb, 0px));
+}
+/* The small player keeps a gap above the keys, growing in with the keyboard's
+   first pixels (Caelan: "no space between the player and it"). */
+html.mp-kb-ride [data-kb-ride][data-kb-lift] {
+  translate: 0 calc(-1 * var(--mp-kb, 0px) - min(var(--mp-kb, 0px), 16px));
+}
+html.mp-kb [data-kb-lift] {
+  translate: 0 calc(-1 * min(var(--mp-kb, 0px), 16px));
+}
+/* Standing still: the body ends where the keyboard begins, and as layout
+   containment makes the body what fixed things are placed in, everything
+   against the bottom sits on top of the keyboard. Only while a keyboard is
+   there: without one the body is as it always was. */
+html.mp-kb body {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: var(--mp-kb, 0px);
+  contain: layout;
+  overflow: hidden;
+}
+
 #root {
   width: 100%;
   min-height: 100svh;

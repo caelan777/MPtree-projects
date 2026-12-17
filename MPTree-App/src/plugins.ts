@@ -119,6 +119,12 @@ export type SystemPlugin = {
   voiceSearch(options?: { prompt?: string }): Promise<{ text?: string }>;
   /** The remote's search button was pressed (on a TV). */
   addListener(event: "searchKey", handler: () => void): Promise<{ remove(): void }>;
+  /** A volume key was pressed while MPTree is on screen: where MPTree's
+   *  volume is now, 0 to 300 (past 100 is MPTree's own boost). */
+  addListener(event: "volume", handler: (e: { percent: number }) => void): Promise<{ remove(): void }>;
+  /** Dragged on the volume bar: straight to this, 0 to 300. Answers where it is. */
+  setVolume(options: { percent: number }): Promise<{ percent: number }>;
+  getVolume(): Promise<{ percent: number }>;
   /** 0.9, 1 or 1.15, on top of the phone's own font size. */
   setTextZoom(options: { factor: number }): Promise<void>;
   /** mailto:, market: or https:. Rejects with code NO_HANDLER when nothing on
@@ -235,7 +241,17 @@ const SystemWeb: SystemPlugin = {
   isTelevision: async () => ({ tv: false }),
   takeAction: async () => ({ action: null }),
   voiceSearch: async () => { throw Object.assign(new Error("No voice search in a browser"), { code: "UNAVAILABLE" }); },
-  addListener: async () => ({ remove() {} }),
+  // In a browser there are no volume keys: a "mptree-volume" event on the
+  // window stands in for one, for checks.
+  addListener: (async (event: string, handler: (e: { percent: number }) => void) => {
+    if (event !== "volume") return { remove() {} };
+    const on = (e: Event) => handler({ percent: (e as CustomEvent<number>).detail });
+    window.addEventListener("mptree-volume", on);
+    return { remove() { window.removeEventListener("mptree-volume", on); } };
+  }) as SystemPlugin["addListener"],
+  // As Loudness.java: past 100 only 150, 200 and 300.
+  setVolume: async ({ percent }) => ({ percent: percent <= 100 ? Math.max(0, Math.round(percent)) : [150, 200, 300].reduce((a, b) => Math.abs(b - percent) < Math.abs(a - percent) ? b : a) }),
+  getVolume: async () => ({ percent: 100 }),
   setTextZoom:   async () => {},
   openExternal:  async ({ url }) => { window.open(url, "_blank", "noopener"); },
   checkPlayUpdate:   async () => ({ available: false }),

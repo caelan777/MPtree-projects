@@ -22,7 +22,7 @@ import { lanternBackdrop } from "../lanternFigure";
 import {
   useLook, getLook, previewLook, keepPreview, endPreview, hasLookChanges, isFreeLook, setLookBack, isFreeVinyl, isFreeIcon, loadLanternLock, lanternLockDays, lockLantern, unlockLantern,
   lanternAsked, markLanternAsked, FREE, FLOWER_RECORDS, FLOWER_KINDS, AVIELA_CARDS, LANTERN_RECORDS, LANTERN_CARDS, LANTERN_COLOURS,
-  saveLook, isFlowerRecord, isLanternRecord, TIMELINES, customOf, ownsXmas, wornFlowers, flowersOf, type PlayerStyle, type TimelineKind,
+  saveLook, isFlowerRecord, isLanternRecord, TIMELINES, customOf, ownsXmas, wornFlowers, flowersOf, avielaWith, type PlayerStyle, type TimelineKind,
   type Look, type CardShade, type VinylSkin, type DarkShade, type LightShade, type FlowerRecord, type Flowers, type AvielaFlowers, type LanternRecord, type AppColour, type AppIcon,
 } from "../look";
 import { groundFlowers, cardFlowers, cornerFlowers, logoFlower, toneOf, type Tone } from "../flowers";
@@ -33,6 +33,7 @@ import { setupById, newSetupId, freeName, MAX_SETUPS, type Sticker, type Sticker
 import { stickerArt, STICKER_KINDS, FLOWER_STICKERS, type StickerKind } from "../flowers";
 import { stickerName as nameOfSticker } from "./Stickers";
 import { KlassiekHat, SnowFall, ChristmasHat, XmasIcon } from "./XmasArt";
+import { OWL_FRONT } from "../owlArt";
 import { XMAS_RECORDS, useArrival, listenXmasReveal, wrapXmasAgain, useLimitedOpen, pretendChristmasOver, christmasPretendedOver, isChristmas, christmasEndsAt, limitedKept, type XmasRecord } from "../xmas";
 
 // ─── PERSONALISE (Pro) ───────────────────────────────────────────────────────
@@ -300,6 +301,16 @@ function TimelineArt({ kind, T }: { kind: TimelineKind; T: T }) {
   return <div style={{ width: 64, height: 64, display: "flex", flexDirection: "column", justifyContent: "center", padding: "0 6px", boxSizing: "border-box" }}>{inner}</div>;
 }
 
+// The owl icons, as Branding/build-alt-icons.mjs draws them: change one, change the other.
+// The white owl a little smaller than the black one (Caelan, 16 Dec): its
+// headphones made it look bigger.
+// Centred on what it covers (rows 5 to 18), a point higher for the eye: it
+// sat low and looked bottom heavy (Caelan, 17 Dec).
+const OWL_ICON = { x: 8.4, y: 10, scale: 3.8 };
+const OWL_ICON_PAPER = { x: 13.2, y: 18.3, scale: 3.4 };
+const OWL_PAPER = { body: "#F7F2E8", shade: "#D8CDB8", eye: "#1D1A15", nose: "#D4502A", phones: "#1D1A15" };
+const OWL_INK = { body: "#1D1A15", shade: "#5A5348", eye: "#F7F2E8", nose: "#E3A63A" };
+
 const Lock = ({ T }: { T: T }) => (
   <span style={{ width: 20, height: 20, borderRadius: 10, background: T.sheetBg, border: `1px solid ${T.border}`, display: "grid", placeItems: "center", color: LOCK_RED, flexShrink: 0 }}>
     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -329,6 +340,14 @@ function IconArt({ icon, size }: { icon: AppIcon; size: number }) {
       </g>
     );
   };
+  // An owl close up: the head and the top of the body, the feet out of sight.
+  const owlAt = (c: { body: string; shade: string; eye: string; nose: string; phones?: string }, at = OWL_ICON) => (
+    <g transform={`translate(${at.x} ${at.y}) scale(${at.scale})`} shapeRendering="crispEdges">
+      <path fill={c.body} d={OWL_FRONT.body} /><path fill={c.shade} d={OWL_FRONT.shade} />
+      <path fill={c.eye} d={OWL_FRONT.eyes} /><path fill={c.nose} d={OWL_FRONT.nose} />
+      {c.phones && <path fill={c.phones} d={OWL_FRONT.phones} />}
+    </g>
+  );
   const rings = [];
   for (let r = 20; r <= 60; r += 2.5) rings.push(<circle key={r} cx="54" cy="54" r={r} fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth="0.5" />);
   const petals = [];
@@ -351,6 +370,8 @@ function IconArt({ icon, size }: { icon: AppIcon; size: number }) {
         <rect width="108" height="108" fill="#ffd5e6" />{markAt(43.2, "#20181b")}
         <g transform="translate(74 33) scale(1.3)">{petals}<circle r="2" fill="#f3c14b" /></g>
       </>}
+      {icon === "owl" && <><rect width="108" height="108" fill="#D4502A" />{owlAt(OWL_PAPER, OWL_ICON_PAPER)}</>}
+      {icon === "owlink" && <><rect width="108" height="108" fill="#F7F2E8" />{owlAt(OWL_INK)}</>}
       {icon === "lantern" && <>
         <rect width="108" height="108" fill="#050906" />
         <circle cx="54" cy="54" r="40" fill="rgba(53,224,138,0.06)" />
@@ -710,6 +731,7 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
     { id: "aviela", label: "Aviela" }, { id: "lantern", label: "Lantern" },
     // Christmas's own, out of the present, free (Caelan, 3 Dec).
     ...(ownsXmas() || look.icon === "xmas" ? [{ id: "xmas" as AppIcon, label: t("Christmas") }] : []),
+    { id: "owl", label: t("Owl") }, { id: "owlink", label: t("Black owl") },
   ];
   const RECORD_NAMES: Record<FlowerRecord, string> = {
     daisy: t("Daisy ring"), bloom: t("One bloom"), blossom: t("Blossom"), lines: t("Line drawing"), wreath: t("Wreath"),
@@ -759,10 +781,20 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
   const wearAviela = (a: Look["aviela"], extra: Partial<Look> = {}) => pick({
     ...leaveCustom(), env: "aviela",
     light: "pink", cardDark: a.card, cardLight: a.card, vinylDark: a.record, vinylLight: a.record,
-    // Aviela's own Custom: the stickers put down by hand, instead of a kind.
-    flowers: a.flowers === "custom" ? "none" : a.flowers, moreFlowers: [], stickers: a.flowers === "custom" ? a.stickers : null,
+    // The ready-made ways and Aviela's own setup stack, as in Custom (Caelan, 16 Dec).
+    ...flowersOf(a.worn), stickers: a.own ? a.stickers : null,
     playerStyle: "record", timeline: "line", aviela: a, ...extra,
   });
+  /** One of Aviela's ready-made ways: on along with the others, or off again. */
+  const toggleAvielaWay = (id: AvielaFlowers) => {
+    const a = look.aviela, on = avielaOn && a.worn.includes(id);
+    wearAviela(avielaWith(a, { worn: on ? a.worn.filter(k => k !== id) : [...a.worn.filter(k => k !== id), id] }));
+  };
+  /** Aviela's own stickers: off again, or on along with the ready-made ways. */
+  const toggleAvielaOwn = () => {
+    if (avielaOn && look.aviela.own) wearAviela(avielaWith(look.aviela, { own: false }));
+    else chooseOwn("aviela");
+  };
   const avielaApp = SHADE_PREVIEW.light("pink");
   const avielaCard = cardPalette(look.aviela.card, avielaApp);
   const avielaTone = toneOf(look.aviela.card, false, "pink");
@@ -931,7 +963,7 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
   const setupsOf = (env: StickerEnv) => look.stickerSetups.filter(x => (x.env ?? "custom") === env);
   /** Wears one of the setups: on Custom's Stickers page, or as Aviela's own Custom. */
   const wearSetup = (env: StickerEnv, id: string) => {
-    if (env === "aviela") wearAviela({ ...look.aviela, flowers: "custom", stickers: id });
+    if (env === "aviela") wearAviela(avielaWith(look.aviela, { own: true, stickers: id }));
     else if (env === "xmas") wearXmas({ ...look.xmas, hat: "custom", stickers: id });
     // Custom: the ready-made ways and the hat stay as they are.
     else pick({ stickers: id });
@@ -964,7 +996,7 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
   /** The setups of one world, with what can be done to the one that is on. */
   const ownStickers = (env: StickerEnv) => {
     const mine = setupsOf(env);
-    const on = env === "aviela" ? (avielaOn && look.aviela.flowers === "custom" ? look.aviela.stickers : null)
+    const on = env === "aviela" ? (avielaOn && look.aviela.own ? look.aviela.stickers : null)
       : env === "xmas" ? (xmasOn && look.xmas.hat === "custom" ? look.xmas.stickers : null)
       : (customOn ? look.stickers : null);
     const current = mine.find(x => x.id === on) ?? null;
@@ -1096,7 +1128,7 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
           transition: "border-color 0.15s ease, opacity 0.3s ease, transform 0.45s cubic-bezier(0.34,1.56,0.64,1)",
         }}>
         {key === "aviela"
-          ? <Swatch app={avielaApp} card={avielaCard} vinyl={look.aviela.record} flowers={look.aviela.flowers === "custom" ? "none" : look.aviela.flowers} tone={avielaTone} height={104} />
+          ? <Swatch app={avielaApp} card={avielaCard} vinyl={look.aviela.record} flowers={look.aviela.worn[0] ?? "none"} tone={avielaTone} height={104} />
           : key === "lantern"
           ? <Swatch app={lanternApp} card={lanternCard} vinyl={look.lantern.record} height={104} />
           : (
@@ -1255,17 +1287,17 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
                   ))}
                 </Group>
                 <Group T={T} title={t("Flowers in the app")}>
-                  <Tile T={T} label={t("Custom")} selected={avielaOn && look.aviela.flowers === "custom"} locked={!pro} onClick={() => chooseOwn("aviela")}>
+                  <Tile T={T} label={t("Custom")} selected={avielaOn && look.aviela.own} locked={!pro} onClick={toggleAvielaOwn}>
                     {ownArt(avielaApp, "pink")}
                   </Tile>
                   {FLOWER_KINDS.map(id => (
-                    <Tile key={id} T={T} label={FLOWER_NAMES[id]} selected={avielaOn && look.aviela.flowers === id} locked={!pro}
-                      onClick={() => wearAviela({ ...look.aviela, flowers: id })}>
+                    <Tile key={id} T={T} label={FLOWER_NAMES[id]} selected={avielaOn && look.aviela.worn.includes(id)} locked={!pro}
+                      onClick={() => toggleAvielaWay(id)}>
                       <FlowerScreen kind={id} app={avielaApp} card={avielaCard} tone={avielaTone} />
                     </Tile>
                   ))}
                 </Group>
-                {avielaOn && look.aviela.flowers === "custom" && ownStickers("aviela")}
+                {avielaOn && look.aviela.own && ownStickers("aviela")}
                 <Group T={T} title={t("Header card")}>
                   {AVIELA_CARDS.map((c, i) => (
                     <Tile key={c} T={T} label={AVIELA_CARD_NAMES[i]} selected={avielaOn && card === c} locked={!pro}
@@ -1658,7 +1690,7 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
           const off = () => {
             const off2: Partial<Look> = { stickerSetups: look.stickerSetups.filter(v => v.id !== x.id) };
             if (getLook().stickers === x.id) off2.stickers = null;
-            if (getLook().aviela.stickers === x.id) off2.aviela = { ...getLook().aviela, stickers: null, flowers: getLook().aviela.flowers === "custom" ? "sprig" : getLook().aviela.flowers };
+            if (getLook().aviela.stickers === x.id) off2.aviela = avielaWith(getLook().aviela, { stickers: null, own: false });
             if (getLook().custom.stickers === x.id) off2.custom = { ...getLook().custom, stickers: null };
             saveLook(off2);
             setDeleting(null);

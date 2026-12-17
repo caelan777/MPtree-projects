@@ -31,7 +31,8 @@ export type Flowers    = "none" | AvielaFlowers;
 export type DarkShade  = "classic" | "graphite" | "lantern";
 /** "lantern" is only ever a header card: the green one on the Lantern page. */
 export type LightShade = "classic" | "paper" | "stone" | "pink" | "sage" | "lantern";
-export const APP_ICONS = ["classic", "light", "vinyl", "stamp", "aviela", "lantern", "xmas"] as const;
+// The two Verkuijl owls, close up (Caelan, 16 Dec: icons 1 and 2 of the board).
+export const APP_ICONS = ["classic", "light", "vinyl", "stamp", "aviela", "lantern", "xmas", "owl", "owlink"] as const;
 export type AppIcon    = typeof APP_ICONS[number];
 /** The header card follows the app ("default") or wears any shade of either
  *  mode, so a light card on a dark app is allowed. */
@@ -72,6 +73,20 @@ export const LANTERN_COLOURS: readonly AppColour[] = ["dark:classic", "light:cla
 /** The header cards Aviela comes with: white, pink or black. */
 export const AVIELA_CARDS: readonly CardShade[] = ["light:classic", "light:pink", "dark:classic"];
 
+/** Aviela's page. Its flowers stack the way Custom's do (Caelan, 16 Dec):
+ *  `worn` is every ready-made way that is on, and `own` whether the setup in
+ *  `stickers` is on with them. `flowers` is what a build from before reads:
+ *  the first one worn, or "custom" for the own setup alone. */
+export type AvielaLook = {
+  record: FlowerRecord; flowers: AvielaFlowers | "custom"; card: CardShade; stickers: string | null;
+  worn: AvielaFlowers[]; own: boolean;
+};
+/** Aviela's page with `flowers` written for builds from before. */
+export const avielaWith = (a: AvielaLook, change: Partial<AvielaLook>): AvielaLook => {
+  const n = { ...a, ...change };
+  return { ...n, flowers: n.worn[0] ?? (n.own ? "custom" : "sprig") };
+};
+
 export type Look = {
   vinylDark: VinylSkin;
   vinylLight: VinylSkin;
@@ -88,7 +103,7 @@ export type Look = {
   moreFlowers: AvielaFlowers[];
   /** What was last picked on the Aviela page, so coming back to the style
    *  brings back the same record, the same flowers and the same header card. */
-  aviela: { record: FlowerRecord; flowers: AvielaFlowers | "custom"; card: CardShade; stickers: string | null };
+  aviela: AvielaLook;
   /** And the same for the Lantern page: its record, its header card and the
    *  colour of the app under them. */
   lantern: { record: LanternRecord; card: CardShade; colour: AppColour };
@@ -157,7 +172,7 @@ export const hatOnMark = (l: Look): boolean =>
 export const DEFAULT_LOOK: Look = {
   vinylDark: "classic", vinylLight: "classic", dark: "classic", light: "classic",
   cardDark: "default", cardLight: "default", icon: "classic", photoDisc: true,
-  flowers: "none", moreFlowers: [], aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null },
+  flowers: "none", moreFlowers: [], aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null, worn: ["sprig"], own: false },
   lantern: { record: "lantern", card: "dark:lantern", colour: "light:paper" },
   xmas: { record: "xmas-red", snow: false, hat: "logo", stickers: null },
   playerStyle: "record", timeline: "line", stickers: null, hat: false, stickerSetups: [],
@@ -258,7 +273,11 @@ export async function loadLook(): Promise<Look> {
         const a = { ...DEFAULT_LOOK.aviela, ...look.aviela };
         const ok = isFlowerRecord(a.record) && (isAvielaFlowers(a.flowers) || a.flowers === "custom") && AVIELA_CARDS.includes(a.card);
         const stickers = typeof a.stickers === "string" ? a.stickers : null;
-        look = { ...look, aviela: ok ? { record: a.record, flowers: a.flowers, card: a.card, stickers } : DEFAULT_LOOK.aviela };
+        // Before 16 Dec one way at a time: that one, or the own setup alone.
+        const stored = look.aviela as Partial<AvielaLook>;
+        const worn = Array.isArray(stored.worn) ? flowerList(stored.worn) : isAvielaFlowers(a.flowers) ? [a.flowers] : [];
+        const own = typeof stored.own === "boolean" ? stored.own : a.flowers === "custom";
+        look = { ...look, aviela: ok ? avielaWith({ record: a.record, flowers: a.flowers, card: a.card, stickers, worn, own: own && !!stickers }, {}) : DEFAULT_LOOK.aviela };
       }
       {
         const l = { ...DEFAULT_LOOK.lantern, ...look.lantern };

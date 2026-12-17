@@ -180,6 +180,32 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <activity-alias
+            android:name=".IconOwl"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_alt_owl"
+            android:roundIcon="@mipmap/ic_alt_owl"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconOwlink"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_alt_owlink"
+            android:roundIcon="@mipmap/ic_alt_owlink"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!--  ── Playback foreground service ───────────────────────────────  -->
         <!--

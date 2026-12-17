@@ -239,6 +239,29 @@ public class SystemPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    /** A volume key was pressed (from MainActivity): the page shows its bar. */
+    void volumeShown(int percent) {
+        JSObject o = new JSObject();
+        o.put("percent", percent);
+        notifyListeners("volume", o);
+    }
+
+    /** Dragged on the bar: MPTree's volume, 0 to 300. Answers where it is. */
+    @PluginMethod
+    public void setVolume(PluginCall call) {
+        int p = call.getInt("percent", 100);
+        JSObject o = new JSObject();
+        o.put("percent", Loudness.set(getContext(), p));
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void getVolume(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("percent", Loudness.percent(getContext()));
+        call.resolve(o);
+    }
+
     /** The remote's search button (from MainActivity): the page starts a voice search. */
     void searchKey() {
         notifyListeners("searchKey", new JSObject());
@@ -351,7 +374,7 @@ public class SystemPlugin extends Plugin {
     // itself because the person asked it to. Playback goes on either way: the
     // music service outlives the window.
 
-    private static final String[] ICONS = { "classic", "light", "vinyl", "stamp", "aviela", "lantern", "xmas" };
+    private static final String[] ICONS = { "classic", "light", "vinyl", "stamp", "aviela", "lantern", "xmas", "owl", "owlink" };
 
     private static final String ICON_PREFS = "mptree_icon";
     private static final String ICON_PENDING = "pending";

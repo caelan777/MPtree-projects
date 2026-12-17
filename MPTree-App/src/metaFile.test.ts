@@ -104,4 +104,25 @@ describe("names and covers on disk", () => {
   it("starts empty on a new install", async () => {
     expect(await st.loadMeta()).toEqual({});
   });
+
+  it("puts names and covers back from a kept day after an empty save (16 Dec)", async () => {
+    const three = { ...mine, "/b.mp3": { customName: "B" }, "/c.mp3": { customArtist: "C" } };
+    await st.saveMetaNow(three);
+    // Something saves the list empty: the entry and the file copy both go.
+    await st.saveMetaNow({ "/a.mp3": { liked: true } });
+    expect(st.customCount(JSON.parse(prefs.get("mptree_meta")!))).toBe(0);
+    vi.resetModules();
+    st = await import("./storage");
+    const back = await st.loadMeta();
+    expect(back["/a.mp3"]).toEqual({ ...mine["/a.mp3"], liked: true });
+    expect(back["/b.mp3"]?.customName).toBe("B");
+    expect(st.metaRestored()).toBe(3);
+  });
+
+  it("does not put back one or two, nor over names that are there", async () => {
+    expect(st.withDayCopy({}, { "/a.mp3": { customName: "A" } })).toBeNull();
+    const day = { "/a.mp3": { customName: "A" }, "/b.mp3": { customName: "B" }, "/c.mp3": { customName: "C" } };
+    expect(st.withDayCopy({ "/x.mp3": { customName: "X" } }, day)).toBeNull();
+    expect(st.withDayCopy({}, day)?.songs).toBe(3);
+  });
 });

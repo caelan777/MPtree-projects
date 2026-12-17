@@ -2,6 +2,9 @@ import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { watchKeyboard } from './keyboard'
+
+watchKeyboard()
 
 /** An error while drawing takes the whole page down: nothing on the screen,
  *  and nothing that answers. It is made again, once; a second time within a

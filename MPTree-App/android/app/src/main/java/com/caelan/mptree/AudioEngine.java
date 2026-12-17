@@ -180,6 +180,9 @@ final class AudioEngine {
     private int crossfadeMs;
     private float speed = 1f;
     private float volume = 1f;
+    /** Louder than the phone's loudest: 1 (off) to 3, set by the volume keys
+     *  once the phone is all the way up (Loudness.java, Caelan, 16 Dec). */
+    static volatile float boost = 1f;
     /** Frames written to the sink since its last flush, and its clock then. */
     private long written, sinkBase;
     /** needNext was asked and not answered yet. */
@@ -684,12 +687,23 @@ final class AudioEngine {
         // than the buffer went quiet some 12 s in (seen on the emulator,
         // 21 Nov, before anyone heard it on a phone).
         if (n > 0) lock.notifyAll();
-        // Over 1 is clipping: held at the edge.
+        // Over 1 is clipping: held at the edge. Boosted, the loud parts are
+        // rounded off softly first, so it gets louder without cracking.
+        final float gain = boost;
         for (int i = 0; i < n * 2; i++) {
-            float v = out[i] * volume;
+            float v = out[i] * volume * gain;
+            if (gain > 1f) v = soft(v);
             out[i] = v > 1f ? 1f : (v < -1f ? -1f : v);
         }
         return n;
+    }
+
+    /** Straight up to 0.8, then bending towards 1 instead of cutting off. */
+    private static float soft(float x) {
+        float a = Math.abs(x);
+        if (a <= 0.8f) return x;
+        float y = 0.8f + 0.2f * (float) Math.tanh((a - 0.8f) / 0.2f);
+        return x < 0 ? -y : y;
     }
 
     // ── the decode thread ──────────────────────────────────────────────────

@@ -1,6 +1,4 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from "react";
-import { LayoutIcon, layoutName, isListLayout, type ListLayout } from "./LayoutIcon";
-import { usePro } from "../pro";
 import { createPortal } from "react-dom";
 import type { Song, SongMeta, Playlist, SmartPlaylist, SmartPlaylistId } from "../types";
 import { isMissingArtist, readCoverPhoto, CROP_SOURCE_PX, indexById } from "../utils";
@@ -17,10 +15,13 @@ import type { T } from "../themes";
 import { useVinyl } from "../look";
 import { t as tr, tn } from "../i18n";
 import { Preferences } from "@capacitor/preferences";
+import { groupFolders, groupAlbums, withoutHidden, folderOf, orderGroups, parseKeys, ALBUM_ORDER_KEY, type LibMode } from "../library";
+import { BigRow, FolderArt, AlbumDisc, GroupSelectBar } from "./LibraryRows";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type View = "list" | "detail" | "smartDetail" | "addSongs";
+// "group": a folder or an album open. "hidden": the folders someone hid.
+type View = "list" | "detail" | "smartDetail" | "addSongs" | "group" | "hidden";
 
 interface Props {
   /** Height of the floating header card above — content starts below it. */
@@ -122,51 +123,19 @@ interface Props {
   /** Bumped when "Playlists" is tapped in App's tabs inside a playlist:
    *  straight back to the list. */
   listSignal?:        number;
+  /** Which face the tab shows: your playlists, the phone's folders, or the
+   *  albums (Caelan, 17 Dec). Picked from the menu on App's tab. */
+  mode?:              LibMode;
+  /** Folders left out with "Exclude folder". Their songs are left out of
+   *  the library; "View excluded folders" lists them. */
+  hiddenFolders?:     string[];
+  onHideFolders?:     (paths: string[]) => void;
+  onShowFolder?:      (path: string) => void;
   /** Called when the user backs out of the root "list" view — App treats this as "go to Songs page" */
   onClose:            () => void;
   T:                  T;
 }
 
-/** Shared icon tile: playlist list rows, the detail header, and the fallback
- *  when a playlist has no cover photo. Top level, so it keeps its identity
- *  across renders instead of being rebuilt as a new type each time. */
-// Until test build 127 there were only rows or tiles, under this key.
-const PL_TILES_KEY = "mptree_pl_tiles";
-const PL_LAYOUT_KEY = "mptree_pl_layout";
-
-function PlaylistArt({ photo, size, iconSize, onClick, playing, T: t }: {
-  photo?: string; size: number; iconSize?: number; onClick?: () => void;
-  /** The music is playing from this playlist: "on" moves the bars, "paused"
-   *  holds them still. Left out for every other playlist. */
-  playing?: "on" | "paused";
-  T: T;
-}) {
-  return (
-    <div
-      onClick={onClick}
-      aria-label={playing ? tr("Playing from this playlist") : undefined}
-      style={{
-        position: "relative",
-        width: size, height: size, borderRadius: size >= 80 ? 16 : 12, flexShrink: 0,
-        background: photo ? `center/cover no-repeat url(${photo})` : t.dim,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        cursor: onClick ? "pointer" : "default", overflow: "hidden",
-        boxShadow: playing ? `0 0 0 2px ${t.accent}` : "none",
-      }}
-    >
-      {playing && (
-        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <PlayingBars size={size} color="#ffffff" still={playing === "paused"} />
-        </div>
-      )}
-      {!photo && !playing && (
-        <svg width={iconSize ?? 22} height={iconSize ?? 22} viewBox="0 0 24 24" fill="none" stroke={t.muted} strokeWidth="2">
-          <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
-        </svg>
-      )}
-    </div>
-  );
-}
 
 // ─── Record sleeve ────────────────────────────────────────────────────────────
 // The top of a playlist: its photo as a record sleeve, with the record half
@@ -310,7 +279,8 @@ export const PlaylistsView: React.FC<Props> = ({
   onEditSong, onChangePhoto, onSetRingtone, onEditLyrics, onCutSong, onShareSong, onRemoveSong, onBinMany,
   onLikeMany, onShuffleMany, onPlayManyNext, onShareMany, onSharePlaylist, onSelectingChange, onAddManyToPlaylist, onBulkEditMany,
   isLiked, isNext, isRingtone, onHaptic, onDetailChange, bottomInset = 0, resetToListSignal, backSignal = 0,
-  onBodyScroll, onInsetJump, onAutoScroll, animateInsets = true, onOpenName, onToast, onSongsMoved, listSignal = 0, onClose, T,
+  onBodyScroll, onInsetJump, onAutoScroll, animateInsets = true, onOpenName, onSongsMoved, listSignal = 0,
+  mode = "playlists", hiddenFolders, onHideFolders, onShowFolder, onClose, T,
 }) => {
   const [view,            setView]           = useState<View>("list");
   // NOTE: the effect that reports our depth to App lives further down, after
@@ -318,6 +288,30 @@ export const PlaylistsView: React.FC<Props> = ({
   // evaluated during render, so it cannot sit above those declarations.
   const [activeId,        setActiveId]       = useState<string | null>(null);
   const [activeSmartId,   setActiveSmartId]  = useState<SmartPlaylistId | null>(null);
+  // The folder or album that is open, and the folders being picked (null: not picking).
+  const [activeGroup,     setActiveGroup]    = useState<{ kind: "folder" | "album"; key: string } | null>(null);
+  const [groupPick,       setGroupPick]      = useState<Set<string> | null>(null);
+  // Worked out from the songs each time (src/library.ts). Hidden folders are
+  // left out here; they are listed on their own under "View excluded folders".
+  const hiddenSet    = useMemo(() => new Set(hiddenFolders ?? []), [hiddenFolders]);
+  const shownSongs   = useMemo(() => withoutHidden(songs, hiddenSet), [songs, hiddenSet]);
+  const folders      = useMemo(() => groupFolders(shownSongs), [shownSongs]);
+  // Albums in the order moved by hand (hold one, then drag: Caelan, 17 Dec).
+  const [albumOrder, setAlbumOrderState] = useState<string[]>([]);
+  useEffect(() => { Preferences.get({ key: ALBUM_ORDER_KEY }).then(r => setAlbumOrderState(parseKeys(r.value))).catch(() => {}); }, []);
+  const albums       = useMemo(() => orderGroups(groupAlbums(shownSongs, tr("Unknown album")), albumOrder), [shownSongs, albumOrder]);
+  const [albumEdit, setAlbumEdit] = useState(false);
+  const [alDrag, setAlDrag] = useState<{ from: number; over: number } | null>(null);
+  const alRowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const hiddenGroups = useMemo(
+    () => hiddenSet.size ? groupFolders(songs.filter(s => hiddenSet.has(folderOf(s.uri)))) : [],
+    [songs, hiddenSet],
+  );
+  const openGroup = activeGroup
+    ? (activeGroup.kind === "folder" ? folders : albums).find(g => g.key === activeGroup.key) ?? null
+    : null;
+  const groupSongs = openGroup?.songs ?? [];
+  const groupSource = activeGroup ? `${activeGroup.kind}:${activeGroup.key}` : "";
 
   // When App switches to the Songs tab while a detail view is open, collapse
   // back to the playlist list. Without this the detail stays "open" in the
@@ -327,12 +321,28 @@ export const PlaylistsView: React.FC<Props> = ({
       setView("list");
       setActiveId(null);
       setActiveSmartId(null);
+      setActiveGroup(null);
+      setGroupPick(null);
       setMenuSong(null);
       setReordering(false);
       setOrdering(false);
     }
   }, [resetToListSignal]);
   const [creating,        setCreating]       = useState(false);
+  // New playlist going away: the card sinks and fades with the keyboard
+  // instead of vanishing while the keys are still on their way down, which
+  // was not smooth (Caelan, 17 Dec). Gone for real once that is over.
+  const [createOut,       setCreateOut]      = useState(false);
+  const createOutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeCreate = () => {
+    if (createOutTimer.current) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setCreateOut(true);
+    createOutTimer.current = setTimeout(() => {
+      createOutTimer.current = null;
+      setCreating(false); setNewName(""); setCreateOut(false);
+    }, 260);
+  };
   const [newName,         setNewName]        = useState("");
   const [renamingId,      setRenamingId]     = useState<string | null>(null);
   const [renameDraft,     setRenameDraft]    = useState("");
@@ -340,31 +350,6 @@ export const PlaylistsView: React.FC<Props> = ({
   // Moving playlists: on from "Reorder", or by holding a playlist. Each row
   // then has a handle; dragging it moves the playlist, and the order is kept.
   const [reordering,      setReordering]     = useState(false);
-  // My playlists in the same four layouts as the songs: rows, compact rows,
-  // big tiles like the auto playlists, or small ones three to a line. Kept
-  // across restarts, and with the other settings in sync and backups.
-  const [plLayout, setPlLayoutRaw] = useState<ListLayout>("list");
-  useEffect(() => {
-    (async () => {
-      const now = (await Preferences.get({ key: PL_LAYOUT_KEY })).value;
-      if (isListLayout(now)) { setPlLayoutRaw(now); return; }
-      if ((await Preferences.get({ key: PL_TILES_KEY })).value === "1") setPlLayoutRaw("grid");
-    })().catch(() => {});
-  }, []);
-  const setPlLayout = (l: ListLayout) => {
-    onHaptic?.();
-    setPlLayoutRaw(l);
-    Preferences.set({ key: PL_LAYOUT_KEY, value: l }).catch(() => {});
-  };
-  // Rows and tiles were free before Pro had layouts; compact and small tiles
-  // are Pro. Without it the button steps between the two free ones.
-  const pro = usePro();
-  const PL_ORDER: ListLayout[] = pro ? ["list", "compact", "grid", "grid3"] : ["list", "grid"];
-  const plShown: ListLayout = PL_ORDER.includes(plLayout) ? plLayout : "list";
-  const stepPlLayout = () => setPlLayout(PL_ORDER[(PL_ORDER.indexOf(plShown) + 1) % PL_ORDER.length]);
-  const tiles = plShown === "grid" || plShown === "grid3";
-  const small = plShown === "grid3";
-  const compact = plShown === "compact";
   // Looked up per playlist on every render: a Map, not a search through every song.
   const songById = useMemo(() => indexById(songs), [songs]);
   const songsOf = (pl: Playlist) => pl.songIds.map(id => songById.get(id)).filter((s): s is Song => !!s);
@@ -443,7 +428,7 @@ export const PlaylistsView: React.FC<Props> = ({
   const exitSelect = useCallback(() => { setSelectMode(false); setSelectedIds(new Set()); }, [setSelectMode, setSelectedIds]);
   // Picking songs and moving them both have App's header card and the player
   // make way, so the page is the list and a plain bar.
-  useEffect(() => { onSelectingChange?.(selectMode || ordering); }, [selectMode, ordering, onSelectingChange]);
+  useEffect(() => { onSelectingChange?.(selectMode || ordering || !!groupPick); }, [selectMode, ordering, groupPick, onSelectingChange]);
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -460,9 +445,9 @@ export const PlaylistsView: React.FC<Props> = ({
   // detail view opens on the song that is already playing). Small delay so the
   // row has mounted first.
   useEffect(() => {
-    if (view !== "detail" && view !== "smartDetail") return;
+    if (view !== "detail" && view !== "smartDetail" && view !== "group") return;
     if (!currentSongId) return;
-    const open = view === "detail" ? `pl:${activeId}` : `smart:${activeSmartId}`;
+    const open = view === "detail" ? `pl:${activeId}` : view === "group" ? groupSource : `smart:${activeSmartId}`;
     if (playingFrom !== open) return;
     // The app's own scroll: App must not fold the header for it. Folding
     // moved the list under the scroll and stopped it short of the song.
@@ -478,7 +463,8 @@ export const PlaylistsView: React.FC<Props> = ({
       el.scrollTo({ top, behavior: "smooth" });
     }, 120);
     return () => clearTimeout(t);
-  }, [currentSongId, view, playingFrom, activeId, activeSmartId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSongId, view, playingFrom, activeId, activeSmartId, activeGroup]);
   useEffect(() => { if (resetToListSignal) exitSelect(); }, [resetToListSignal, exitSelect]);
 
   // ── Depth reporting ───────────────────────────────────────────────────────
@@ -486,8 +472,8 @@ export const PlaylistsView: React.FC<Props> = ({
   // twice: to disable the horizontal page swipe (swiping inside a playlist
   // should not jump back to Songs), and to decide whether Android's Back
   // belongs to us or should leave the tab.
-  const canPop = view !== "list" || selectMode || !!menuSong
-    || creating || !!renamingId || !!confirmDeleteId || confirmRemovePhoto || reordering || ordering;
+  const canPop = view !== "list" || selectMode || !!menuSong || !!groupPick
+    || creating || !!renamingId || !!confirmDeleteId || confirmRemovePhoto || reordering || ordering || albumEdit;
   useEffect(() => { onDetailChange?.(canPop); }, [canPop, onDetailChange]);
 
   // ── Android Back, delegated from App ──────────────────────────────────────
@@ -500,13 +486,15 @@ export const PlaylistsView: React.FC<Props> = ({
     if (menuSong)         { setMenuSong(null); return; }
     if (ordering)         { endOrdering(); return; }
     if (reordering)       { setReordering(false); return; }
+    if (albumEdit)        { setAlbumEdit(false); return; }
     if (confirmDeleteId)  { setConfirmDeleteId(null); return; }
     if (confirmRemovePhoto) { setConfirmRemovePhoto(false); return; }
     if (renamingId)       { setRenamingId(null); return; }
-    if (creating)         { setCreating(false); return; }
+    if (creating)         { closeCreate(); return; }
     if (selectMode)       { exitSelect(); return; }
+    if (groupPick)        { setGroupPick(null); return; }
     if (view === "addSongs") { setView("detail"); return; }
-    if (view !== "list")  { setView("list"); setActiveId(null); setActiveSmartId(null); return; }
+    if (view !== "list")  { setView("list"); setActiveId(null); setActiveSmartId(null); setActiveGroup(null); return; }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backSignal]);
 
@@ -531,12 +519,12 @@ export const PlaylistsView: React.FC<Props> = ({
   const plDragMove = (e: React.TouchEvent) => {
     if (!plDrag) return;
     e.stopPropagation();
-    const y = e.touches[0].clientY;
+    const x = e.touches[0].clientX, y = e.touches[0].clientY;
     for (let j = 0; j < playlists.length; j++) {
       const el = plRowRefs.current[j];
       if (!el) continue;
       const r = el.getBoundingClientRect();
-      if (y >= r.top && y <= r.bottom) { if (j !== plDrag.over) setPlDrag({ ...plDrag, over: j }); break; }
+      if (y >= r.top && y <= r.bottom && x >= r.left && x <= r.right) { if (j !== plDrag.over) setPlDrag({ ...plDrag, over: j }); break; }
     }
   };
   const plDragEnd = (e: React.TouchEvent) => {
@@ -550,6 +538,82 @@ export const PlaylistsView: React.FC<Props> = ({
     next.splice(over, 0, moved);
     onPlaylistsChange(next);
   };
+
+  // ── Moving albums ─────────────────────────────────────────────────────────
+  // As with playlists: hold one and the list turns to moving, each album with
+  // a handle to drag it by and a cross to remove it. Removing an album moves
+  // its songs to the bin, after a question, so it can be undone from Settings.
+  const alPress = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; held: boolean }>({ timer: null, x: 0, y: 0, held: false });
+  const alPressStart = (x: number, y: number) => {
+    if (albumEdit) return;
+    const p = alPress.current;
+    p.x = x; p.y = y; p.held = false;
+    if (p.timer) clearTimeout(p.timer);
+    p.timer = setTimeout(() => { p.timer = null; p.held = true; onHaptic?.(); setAlbumEdit(true); }, 500);
+  };
+  const alPressMove = (x: number, y: number) => {
+    const p = alPress.current;
+    if (p.timer && (Math.abs(x - p.x) > 8 || Math.abs(y - p.y) > 8)) { clearTimeout(p.timer); p.timer = null; }
+  };
+  const alPressEnd = () => {
+    const p = alPress.current;
+    if (p.timer) { clearTimeout(p.timer); p.timer = null; }
+  };
+  const alDragMove = (e: React.TouchEvent) => {
+    if (!alDrag) return;
+    e.stopPropagation();
+    const y = e.touches[0].clientY;
+    for (let j = 0; j < albums.length; j++) {
+      const el = alRowRefs.current[j];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (y >= r.top && y <= r.bottom) { if (j !== alDrag.over) setAlDrag({ ...alDrag, over: j }); break; }
+    }
+  };
+  const alDragEnd = (e: React.TouchEvent) => {
+    if (!alDrag) return;
+    e.stopPropagation();
+    const { from, over } = alDrag;
+    setAlDrag(null);
+    if (from === over) return;
+    const keys = albums.map(g => g.key);
+    const [moved] = keys.splice(from, 1);
+    keys.splice(over, 0, moved);
+    setAlbumOrderState(keys);
+    Preferences.set({ key: ALBUM_ORDER_KEY, value: JSON.stringify(keys) }).catch(() => {});
+  };
+  /** The six dots to drag a row by, and the round cross, as on playlists. */
+  const dragHandle = (start: () => void) => (
+    <div
+      onTouchStart={e => { e.stopPropagation(); start(); }}
+      onMouseDown={e => e.stopPropagation()}
+      onClick={e => e.stopPropagation()}
+      aria-label={tr("Drag to move")}
+      style={{ color: t.text, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: 36, alignSelf: "stretch", margin: "-10px -4px -10px -6px", touchAction: "none", cursor: "grab" }}
+    >
+      <svg width="18" height="26" viewBox="0 0 14 18" fill="currentColor" aria-hidden="true">
+        <circle cx="3.5" cy="3" r="1.7"/><circle cx="10.5" cy="3" r="1.7"/>
+        <circle cx="3.5" cy="9" r="1.7"/><circle cx="10.5" cy="9" r="1.7"/>
+        <circle cx="3.5" cy="15" r="1.7"/><circle cx="10.5" cy="15" r="1.7"/>
+      </svg>
+    </div>
+  );
+
+  /** The red bin, as on a playlist's own page: deleting an album there and
+   *  while moving albums (Caelan, 17 Dec). */
+  const trashBtn = (label: string, onClick: () => void) => (
+    <button
+      aria-label={label}
+      onTouchStart={e => e.stopPropagation()}
+      onMouseDown={e => e.stopPropagation()}
+      onClick={e => { e.stopPropagation(); onClick(); }}
+      style={{ ...roundBtn, color: "#e8445a", flexShrink: 0 }}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
+      </svg>
+    </button>
+  );
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   const dispName   = (s: Song) => meta[s.id]?.customName   || s.title;
@@ -569,8 +633,8 @@ export const PlaylistsView: React.FC<Props> = ({
   //
   // Called as a function, the JSX it returns simply becomes part of this
   // component's tree and reconciles by key like any other element.
-  const renderSongRow = ({ song, list, inPlaylist }: { song: Song; idx: number; list: Song[]; inPlaylist: boolean }) => {
-    const source = inPlaylist ? `pl:${activeId}` : `smart:${activeSmartId}`;
+  const renderSongRow = ({ song, list, inPlaylist, from }: { song: Song; idx: number; list: Song[]; inPlaylist: boolean; from?: string }) => {
+    const source = from ?? (inPlaylist ? `pl:${activeId}` : `smart:${activeSmartId}`);
     // Marked only in the list it is playing from.
     const isCurrent = currentSongId === song.id && playingFrom === source;
     const isSelected = selectedIds.has(song.id);
@@ -581,7 +645,7 @@ export const PlaylistsView: React.FC<Props> = ({
       // Long-press starts multi-select, matching the Songs page. Per-song
       // actions live on the "⋮" button now. Smart playlists are read-only, so
       // there is nothing to select there and the press does nothing.
-      if (!inPlaylist) return;
+      if (!inPlaylist && !from) return;
       pressTimer.current = setTimeout(() => {
         longPressed.current = true;
         onHaptic?.();
@@ -601,7 +665,7 @@ export const PlaylistsView: React.FC<Props> = ({
     const handleClick = () => {
       if (longPressed.current) return;
       // While selecting, a tap toggles the row instead of playing it.
-      if (selectMode && inPlaylist) { toggleSelect(song.id); return; }
+      if (selectMode && (inPlaylist || from)) { toggleSelect(song.id); return; }
       onPlaySong(song, list, source);
     };
 
@@ -664,7 +728,7 @@ export const PlaylistsView: React.FC<Props> = ({
             <IC.Dots />
           </button>
         )}
-        {selectMode && inPlaylist && <span style={{ display: "flex", padding: "0 4px 0 6px" }}><SelectCheck on={isSelected} T={t} /></span>}
+        {selectMode && (inPlaylist || !!from) && <span style={{ display: "flex", padding: "0 4px 0 6px" }}><SelectCheck on={isSelected} T={t} /></span>}
       </div>
     );
   };
@@ -835,12 +899,14 @@ export const PlaylistsView: React.FC<Props> = ({
   // What App's tabs say inside a playlist.
   const openName = view === "smartDetail" ? activeSmartPlaylist?.name ?? null
     : view === "detail" || view === "addSongs" ? activePlaylist?.name ?? null
+    : view === "group" ? openGroup?.name ?? null
+    : view === "hidden" ? tr("Excluded folders")
     : null;
   useEffect(() => { onOpenName?.(openName); }, [openName, onOpenName]);
 
   const selectableIds = useMemo(
-    () => (activePlaylist ? playlistSongs : smartPlaylistSongs).map(s => s.id),
-    [activePlaylist, playlistSongs, smartPlaylistSongs],
+    () => (view === "group" ? groupSongs : activePlaylist ? playlistSongs : smartPlaylistSongs).map(s => s.id),
+    [view, groupSongs, activePlaylist, playlistSongs, smartPlaylistSongs],
   );
 
   const filteredAddSongs = useMemo(() => {
@@ -892,6 +958,9 @@ export const PlaylistsView: React.FC<Props> = ({
     } else if (view === "smartDetail") {
       setActiveSmartId(null);
       setView("list");
+    } else if (view === "group" || view === "hidden") {
+      setActiveGroup(null);
+      setView("list");
     } else {
       onClose();
     }
@@ -902,8 +971,21 @@ export const PlaylistsView: React.FC<Props> = ({
   const leaveToList = () => {
     exitSelect(); endOrdering(); setMenuSong(null); setRenamingId(null); setCreating(false);
     setSelectedAdd(new Set()); setAddSearch("");
-    setActiveId(null); setActiveSmartId(null); setView("list");
+    setActiveId(null); setActiveSmartId(null); setActiveGroup(null); setGroupPick(null); setAlbumEdit(false); setView("list");
   };
+  // An open album whose songs went to the bin is gone: back to the list.
+  useEffect(() => {
+    if (view === "group" && activeGroup && !openGroup) leaveToList();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, activeGroup, openGroup]);
+  // Another face picked on App's tab: back to its list, nothing left picked.
+  const lastMode = useRef(mode);
+  useEffect(() => {
+    if (lastMode.current === mode) return;
+    lastMode.current = mode;
+    leaveToList();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
   const lastListSignal = useRef(listSignal);
   useEffect(() => {
     if (listSignal === lastListSignal.current) return;
@@ -946,19 +1028,6 @@ export const PlaylistsView: React.FC<Props> = ({
     if (activeId === id) { setView("list"); setActiveId(null); }
     setConfirmDeleteId(null);
   }, [playlists, activeId, onPlaylistsChange]);
-
-  // The X on a row while moving: gone at once, with Undo in the toast instead
-  // of a question. Undo puts it back where it was in the list as it is then.
-  const playlistsRef = useRef(playlists);
-  useEffect(() => { playlistsRef.current = playlists; }, [playlists]);
-  const deleteWithUndo = (pl: Playlist, index: number) => {
-    onHaptic?.();
-    deletePlaylist(pl.id);
-    onToast?.(tr("Playlist deleted"), { label: tr("Undo"), onClick: () => {
-      const now = playlistsRef.current.filter(p => p.id !== pl.id);
-      onPlaylistsChange([...now.slice(0, index), pl, ...now.slice(index)]);
-    } });
-  };
 
   /** "Add to playlist" from a row's ⋮ menu. Silently ignores duplicates. */
   const addSongToPlaylist = useCallback((playlistId: string, songId: string) => {
@@ -1114,7 +1183,7 @@ export const PlaylistsView: React.FC<Props> = ({
     openFromRef.current = null;
     openFreshRef.current = false;
     const card = cardRef.current;
-    if ((!from && !fresh) || !card || (view !== "detail" && view !== "smartDetail")) return;
+    if ((!from && !fresh) || !card || (view !== "detail" && view !== "smartDetail" && view !== "group")) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
     if (!from) {
@@ -1168,10 +1237,12 @@ export const PlaylistsView: React.FC<Props> = ({
     width: 38, height: 38, borderRadius: "50%", border: "none", background: t.dim, color: t.text,
     display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, padding: 0,
   };
-  const renderCard = ({ source, name, photo, icon, list, own }: {
+  const renderCard = ({ source, name, photo, icon, list, own, onDelete }: {
     source: string; name: string; photo?: string; icon: React.ReactNode; list: Song[];
     /** A playlist of your own: a photo to pick, a name to change, songs to add, and delete. */
     own: boolean;
+    /** Not your own, yet it can go: an album (its songs to the bin). */
+    onDelete?: () => void;
   }) => {
     const here = playingFrom === source;
     const empty = list.length === 0;
@@ -1221,6 +1292,7 @@ export const PlaylistsView: React.FC<Props> = ({
               </button>
             </>
           )}
+          {!own && onDelete && trashBtn(tr("Delete album"), onDelete)}
         </div>
 
         <div style={{ marginTop: 8 }}>
@@ -1282,7 +1354,147 @@ export const PlaylistsView: React.FC<Props> = ({
 
   // The list of playlists. A function so it can also be drawn, still and
   // untouchable, behind a playlist being swiped away (`ghost`).
-  const renderList = (ghost: boolean) => (
+  // ── Folders and albums ────────────────────────────────────────────────────
+  // The same big card as a playlist (BigRow). A hold on a folder starts picking
+  // folders, with Add to playlist, Play next and Hide (Caelan, 17 Dec).
+  const lineOf = (s: Song) => { const a = dispArtist(s); return a ? `${a} - ${dispName(s)}` : dispName(s); };
+  const playingAt = (src: string): "on" | "paused" | undefined =>
+    playingFrom === src ? (isPlaying ? "on" : "paused") : undefined;
+  const gPress = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; held: boolean }>({ timer: null, x: 0, y: 0, held: false });
+  const gStart = (key: string, x: number, y: number) => {
+    if (groupPick) return;
+    const p = gPress.current;
+    p.x = x; p.y = y; p.held = false;
+    if (p.timer) clearTimeout(p.timer);
+    p.timer = setTimeout(() => { p.timer = null; p.held = true; onHaptic?.(); setGroupPick(new Set([key])); }, 500);
+  };
+  const gMove = (x: number, y: number) => {
+    const p = gPress.current;
+    if (p.timer && (Math.abs(x - p.x) > 8 || Math.abs(y - p.y) > 8)) { clearTimeout(p.timer); p.timer = null; }
+  };
+  const gEnd = () => { const p = gPress.current; if (p.timer) { clearTimeout(p.timer); p.timer = null; } };
+  const groupPress = (key: string) => ({
+    onTouchStart: (e: React.TouchEvent) => { lastTouchAt.current = Date.now(); gStart(key, e.touches[0].clientX, e.touches[0].clientY); },
+    onTouchMove: (e: React.TouchEvent) => gMove(e.touches[0].clientX, e.touches[0].clientY),
+    onTouchEnd: gEnd,
+    onMouseDown: (e: React.MouseEvent) => { if (Date.now() - lastTouchAt.current > 1500) gStart(key, e.clientX, e.clientY); },
+    onMouseMove: (e: React.MouseEvent) => gMove(e.clientX, e.clientY),
+    onMouseUp: gEnd,
+    onMouseLeave: gEnd,
+  });
+  const togglePick = (key: string) => setGroupPick(prev => {
+    const next = new Set(prev ?? []);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const openGroupFrom = (e: React.MouseEvent<HTMLDivElement>, kind: "folder" | "album", key: string) => {
+    openFrom(e.currentTarget, e.currentTarget.querySelector(":scope > div"));
+    setActiveGroup({ kind, key });
+    setView("group");
+  };
+  const pickedIds = () => folders.filter(g => groupPick?.has(g.key)).flatMap(g => g.songs.map(s => s.id));
+
+  const emptyNote = (title: string, sub?: string) => (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "48px 20px 40px", color: t.muted, textAlign: "center" }}>
+      <div style={{ fontSize: 14, fontWeight: 600 }}>{title}</div>
+      {sub && <div style={{ fontSize: 13, marginTop: 6, opacity: 0.6 }}>{sub}</div>}
+    </div>
+  );
+
+  const renderFolders = (ghost: boolean) => (
+    <>
+      <div style={{ padding: "16px 22px 10px", fontSize: 15, fontWeight: 700, color: t.muted }}>{tr("Internal storage")}</div>
+      {folders.length === 0 && emptyNote(tr("No folders with music"))}
+      {folders.map(g => (
+        <BigRow
+          key={g.key}
+          art={<FolderArt T={t} />}
+          title={g.name}
+          count={g.songs.length}
+          lines={g.songs.slice(0, 2).map(lineOf)}
+          playing={playingAt(`folder:${g.key}`)}
+          picked={groupPick ? groupPick.has(g.key) : undefined}
+          onClick={e => {
+            if (gPress.current.held) { gPress.current.held = false; return; }
+            if (groupPick) { togglePick(g.key); return; }
+            openGroupFrom(e, "folder", g.key);
+          }}
+          press={ghost ? undefined : groupPress(g.key)}
+          T={t}
+        />
+      ))}
+      {!groupPick && (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "18px 20px 8px" }}>
+          <div style={{ fontSize: 14, color: t.muted }}>{tr("Song not found?")}</div>
+          <button
+            onClick={() => setView("hidden")}
+            style={{
+              marginTop: 12, background: "transparent", color: t.text, border: `1.5px solid ${t.border}`, borderRadius: 22,
+              padding: "10px 20px", fontSize: 14.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
+            }}
+          >
+            {hiddenGroups.length > 0 ? tr("View excluded folders ({n})", { n: hiddenGroups.length }) : tr("View excluded folders")}
+          </button>
+        </div>
+      )}
+      <div style={{ height: groupPick ? 130 : bottomInset, transition: insetTransition }} aria-hidden="true" />
+    </>
+  );
+
+  const renderAlbums = (ghost: boolean) => (
+    <>
+      {albumEdit ? (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px 10px 22px" }}>
+          <span style={{ fontSize: 13.5, color: t.muted }}>{tr("Drag to move")}</span>
+          <button
+            onClick={() => { onHaptic?.(); setAlbumEdit(false); }}
+            style={{ background: t.accent, color: t.playBtnFg, border: "none", borderRadius: 16, padding: "6px 14px", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}
+          >
+            {tr("Done")}
+          </button>
+        </div>
+      ) : <div style={{ height: 14 }} aria-hidden="true" />}
+      {albums.length === 0 && emptyNote(tr("No albums yet"))}
+      <div onTouchMove={alDrag ? alDragMove : undefined} onTouchEnd={alDrag ? alDragEnd : undefined} onTouchCancel={alDrag ? alDragEnd : undefined}>
+      {albums.map((g, i) => (
+        <BigRow
+          key={g.key || "-"}
+          rowRef={ghost ? undefined : el => { alRowRefs.current[i] = el; }}
+          art={<AlbumDisc path={g.key ? g.songs[0]?.uri : undefined} albumId={g.key ? g.songs[0]?.albumId : undefined} photo={g.key ? meta[g.songs[0]?.id]?.customPhoto : undefined} T={t} />}
+          title={g.name}
+          count={g.songs.length}
+          lines={g.songs.slice(0, 2).map(lineOf)}
+          playing={albumEdit ? undefined : playingAt(`album:${g.key}`)}
+          dim={alDrag?.from === i}
+          lead={albumEdit && !ghost ? dragHandle(() => { alPressEnd(); setAlDrag({ from: i, over: i }); }) : undefined}
+          trail={albumEdit && !ghost ? trashBtn(tr("Delete album"), () => onBinMany(g.songs.map(s => s.id))) : undefined}
+          onClick={e => {
+            if (alPress.current.held) { alPress.current.held = false; return; }
+            if (albumEdit) return;
+            openGroupFrom(e, "album", g.key);
+          }}
+          press={ghost || albumEdit ? undefined : {
+            onTouchStart: e => alPressStart(e.touches[0].clientX, e.touches[0].clientY),
+            onTouchMove: e => alPressMove(e.touches[0].clientX, e.touches[0].clientY),
+            onTouchEnd: alPressEnd,
+            onMouseDown: e => alPressStart(e.clientX, e.clientY),
+            onMouseMove: e => alPressMove(e.clientX, e.clientY),
+            onMouseUp: alPressEnd,
+            onMouseLeave: alPressEnd,
+          }}
+          over={alDrag && alDrag.over === i && alDrag.from !== i ? (alDrag.from < i ? "below" : "above") : undefined}
+          T={t}
+        />
+      ))}
+      </div>
+      <div style={{ height: bottomInset, transition: insetTransition }} aria-hidden="true" />
+    </>
+  );
+
+  const renderList = (ghost: boolean) =>
+    mode === "folders" ? renderFolders(ghost) : mode === "albums" ? renderAlbums(ghost) : renderPlaylists(ghost);
+
+  const renderPlaylists = (ghost: boolean) => (
     <>
             {/* Auto playlists: always there, read-only, a 2×2 grid of cards.
                 No heading and no row of buttons above them any more: the
@@ -1336,22 +1548,18 @@ export const PlaylistsView: React.FC<Props> = ({
               <span style={{ fontSize: 11, color: t.muted, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" }}>
                 {tr("My playlists ({n})", { n: playlists.length })}
               </span>
-              {/* Making a playlist, where Reorder used to be. Moving them is
-                  still a hold on a playlist; while that is on, this is Done. */}
+              {/* Reorder where the layout button was (Caelan, 17 Dec); while
+                  moving, Done takes the place of both. */}
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-              {/* The layout, as for the songs. Gone while moving playlists,
-                  which always happens in rows. */}
-              {playlists.length > 0 && !reordering && (
+              {playlists.length > 1 && !reordering && (
                 <button
-                  onClick={stepPlLayout}
-                  aria-label={`${tr("Layout")}: ${layoutName(plShown)}`}
+                  onClick={() => { onHaptic?.(); setReordering(true); }}
                   style={{
                     background: "transparent", color: t.text, border: `1px solid ${t.border}`, borderRadius: 16,
-                    height: 30, width: 38, display: "flex", alignItems: "center", justifyContent: "center",
-                    cursor: "pointer", flexShrink: 0, padding: 0,
+                    padding: "5px 13px", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", flexShrink: 0,
                   }}
                 >
-                  <LayoutIcon kind={plShown} />
+                  {tr("Reorder")}
                 </button>
               )}
               <button
@@ -1373,60 +1581,93 @@ export const PlaylistsView: React.FC<Props> = ({
                 <div style={{ fontSize: 14, fontWeight: 600 }}>{tr("No playlists yet")}</div>
                 <div style={{ fontSize: 13, marginTop: 6, opacity: 0.6 }}>{tr("Tap \"+ New playlist\" to make your first one")}</div>
               </div>
-            ) : tiles && !reordering ? (
-              /* Big tiles, the auto playlists' cards for your own. A hold
-                 still starts moving them, which switches back to rows. */
-              <div style={{ display: "grid", gridTemplateColumns: small ? "1fr 1fr 1fr" : "1fr 1fr", gap: small ? 10 : 12, padding: "10px 16px 8px" }}>
-                {playlists.map(pl => {
+            ) : (
+              /* One layout (Caelan, 17 Dec): the auto playlists' cards, two to a
+                 line. Reorder, or a hold on a card, turns on moving: drag a card
+                 onto the place it should go. Deleting is in the playlist itself. */
+              <div
+                onTouchMove={plDrag ? plDragMove : undefined}
+                onTouchEnd={plDrag ? plDragEnd : undefined}
+                onTouchCancel={plDrag ? plDragEnd : undefined}
+                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, padding: "10px 16px 8px" }}
+              >
+                {playlists.map((pl, i) => {
                   const count = pl.songIds.filter(id => songById.has(id)).length;
                   const playingHere = playingFrom === `pl:${pl.id}`;
                   const photo = pl.coverPhoto;
+                  const isDragging = plDrag?.from === i;
+                  const isOver = !!plDrag && plDrag.over === i && plDrag.from !== i;
                   return (
                     <div
                       key={pl.id}
+                      ref={ghost ? undefined : el => { plRowRefs.current[i] = el; }}
                       onClick={e => {
                         if (plPress.current.held) { plPress.current.held = false; return; }
+                        if (reordering) return;
                         openFrom(e.currentTarget); setActiveId(pl.id); setView("detail");
                       }}
-                      onTouchStart={e => plPressStart(e.touches[0].clientX, e.touches[0].clientY)}
-                      onTouchMove={e => plPressMove(e.touches[0].clientX, e.touches[0].clientY)}
-                      onTouchEnd={plPressEnd}
+                      onTouchStart={e => { if (!reordering) plPressStart(e.touches[0].clientX, e.touches[0].clientY); }}
+                      onTouchMove={reordering ? undefined : e => plPressMove(e.touches[0].clientX, e.touches[0].clientY)}
+                      onTouchEnd={reordering ? undefined : plPressEnd}
                       onMouseDown={e => plPressStart(e.clientX, e.clientY)}
                       onMouseMove={e => plPressMove(e.clientX, e.clientY)}
                       onMouseUp={plPressEnd}
                       onMouseLeave={plPressEnd}
                       style={{
-                        position: "relative", height: small ? 112 : 160, borderRadius: small ? 12 : 16, padding: small ? 10 : 16,
+                        position: "relative", height: 160, borderRadius: 16, padding: 16,
                         background: photo ? `center/cover no-repeat url(${photo})` : t.card,
-                        border: `1px solid ${playingHere ? t.accent : t.border}`,
+                        border: `1px solid ${isOver || (playingHere && !reordering) ? t.accent : t.border}`,
+                        boxShadow: isOver ? `0 0 0 1px ${t.accent}` : "none",
+                        opacity: isDragging ? 0.4 : 1,
                         color: photo ? "#ffffff" : t.text,
                         display: "flex", flexDirection: "column", justifyContent: "space-between",
-                        cursor: "pointer", overflow: "hidden", userSelect: "none",
+                        cursor: reordering ? "default" : "pointer", overflow: "hidden", userSelect: "none",
                       }}
                     >
                       {photo ? (
                         // Dark at the top and bottom, so the name and the count read on any photo.
                         <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0) 42%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.6))" }} />
                       ) : (
-                        <div aria-hidden="true" style={{ position: "absolute", top: small ? 8 : 14, right: small ? 8 : 14, opacity: 0.16, lineHeight: 0, transform: small ? "scale(0.55)" : undefined, transformOrigin: "top right" }}>
+                        <div aria-hidden="true" style={{ position: "absolute", top: 14, right: 14, opacity: 0.16, lineHeight: 0 }}>
                           <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke={t.text} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
                         </div>
                       )}
                       <div style={{
-                        position: "relative", fontSize: small ? 13 : 16, fontWeight: 700, lineHeight: 1.25, paddingRight: photo || small ? 0 : 46,
+                        position: "relative", fontSize: 16, fontWeight: 700, lineHeight: 1.25, paddingRight: photo ? 0 : 46,
                         overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", wordBreak: "break-word",
                       }}>
                         {pl.name}
                       </div>
-                      <div style={{ position: "relative", fontSize: small ? 11 : 12, fontWeight: 500, color: photo ? "rgba(255,255,255,0.82)" : t.muted, paddingRight: small ? 32 : 44 }}>
+                      <div style={{ position: "relative", fontSize: 12, fontWeight: 500, color: photo ? "rgba(255,255,255,0.82)" : t.muted, paddingRight: 44 }}>
                         {tn(count, "{n} song", "{n} songs")}
                       </div>
-                      {playingHere ? (
+                      {reordering ? (
+                        // Moving is only by this handle (Caelan, 17 Dec): big
+                        // enough for a thumb, and the rest of the card still
+                        // scrolls the page.
+                        <div
+                          aria-label={tr("Drag to move")}
+                          onTouchStart={e => { e.stopPropagation(); if (!ghost) { plPressEnd(); setPlDrag({ from: i, over: i }); } }}
+                          onMouseDown={e => e.stopPropagation()}
+                          onClick={e => e.stopPropagation()}
+                          style={{
+                            position: "absolute", right: 8, bottom: 8, width: 52, height: 52, borderRadius: 26,
+                            background: photo ? "rgba(0,0,0,0.45)" : t.dim, color: photo ? "#ffffff" : t.text,
+                            display: "flex", alignItems: "center", justifyContent: "center", touchAction: "none", cursor: "grab",
+                          }}
+                        >
+                          <svg width="20" height="28" viewBox="0 0 14 18" fill="currentColor" aria-hidden="true">
+                            <circle cx="3.5" cy="3" r="1.7"/><circle cx="10.5" cy="3" r="1.7"/>
+                            <circle cx="3.5" cy="9" r="1.7"/><circle cx="10.5" cy="9" r="1.7"/>
+                            <circle cx="3.5" cy="15" r="1.7"/><circle cx="10.5" cy="15" r="1.7"/>
+                          </svg>
+                        </div>
+                      ) : playingHere ? (
                         <div aria-label={tr("Playing from this playlist")} style={{
-                          position: "absolute", right: small ? 8 : 12, bottom: small ? 8 : 12, width: small ? 28 : 34, height: small ? 28 : 34, borderRadius: 17,
+                          position: "absolute", right: 12, bottom: 12, width: 34, height: 34, borderRadius: 17,
                           background: t.accent, display: "flex", alignItems: "center", justifyContent: "center",
                         }}>
-                          <PlayingBars size={small ? 28 : 34} color={t.playBtnFg} still={!isPlaying} />
+                          <PlayingBars size={34} color={t.playBtnFg} still={!isPlaying} />
                         </div>
                       ) : count > 0 && (
                         <button
@@ -1435,7 +1676,7 @@ export const PlaylistsView: React.FC<Props> = ({
                           onMouseDown={e => e.stopPropagation()}
                           onClick={e => { e.stopPropagation(); onPlayPlaylist(songsOf(pl), false, `pl:${pl.id}`); }}
                           style={{
-                            position: "absolute", right: small ? 8 : 12, bottom: small ? 8 : 12, width: small ? 28 : 34, height: small ? 28 : 34, borderRadius: 17,
+                            position: "absolute", right: 12, bottom: 12, width: 34, height: 34, borderRadius: 17,
                             background: t.accent, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0,
                           }}
                         >
@@ -1445,94 +1686,6 @@ export const PlaylistsView: React.FC<Props> = ({
                     </div>
                   );
                 })}
-              </div>
-            ) : (
-              <div
-                onTouchMove={plDrag ? plDragMove : undefined}
-                onTouchEnd={plDrag ? plDragEnd : undefined}
-                onTouchCancel={plDrag ? plDragEnd : undefined}
-              >
-              {playlists.map((pl, i) => {
-                const count = pl.songIds.filter(id => songById.has(id)).length;
-                const isDragging = plDrag?.from === i;
-                const isOver = !!plDrag && plDrag.over === i && plDrag.from !== i;
-                return (
-                  <div
-                    key={pl.id}
-                    ref={ghost ? undefined : el => { plRowRefs.current[i] = el; }}
-                    onClick={e => {
-                      if (plPress.current.held) { plPress.current.held = false; return; }
-                      if (reordering) return;
-                      openFrom(e.currentTarget, e.currentTarget.querySelector(":scope > div"));
-                      setActiveId(pl.id); setView("detail");
-                    }}
-                    onTouchStart={e => plPressStart(e.touches[0].clientX, e.touches[0].clientY)}
-                    onTouchMove={e => plPressMove(e.touches[0].clientX, e.touches[0].clientY)}
-                    onTouchEnd={plPressEnd}
-                    onMouseDown={e => plPressStart(e.clientX, e.clientY)}
-                    onMouseMove={e => plPressMove(e.clientX, e.clientY)}
-                    onMouseUp={plPressEnd}
-                    onMouseLeave={plPressEnd}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 12,
-                      padding: reordering ? "12px 16px 12px 4px" : compact ? "9px 16px" : "12px 16px",
-                      borderBottom: `1px solid ${t.border}60`,
-                      cursor: reordering ? "default" : "pointer",
-                      opacity: isDragging ? 0.4 : 1,
-                      boxShadow: isOver ? `inset 0 ${plDrag!.from < i ? -2 : 2}px 0 ${t.accent}` : "none",
-                      userSelect: "none",
-                    }}
-                  >
-                    {reordering && (
-                      <div
-                        onTouchStart={e => { e.stopPropagation(); plPressEnd(); setPlDrag({ from: i, over: i }); }}
-                        aria-label={tr("Drag to move")}
-                        style={{ color: t.muted, display: "flex", flexShrink: 0, padding: "12px 4px 12px 12px", touchAction: "none", cursor: "grab" }}
-                      >
-                        <svg width="14" height="18" viewBox="0 0 14 18" fill="currentColor" aria-hidden="true">
-                          <circle cx="3.5" cy="3" r="1.7"/><circle cx="10.5" cy="3" r="1.7"/>
-                          <circle cx="3.5" cy="9" r="1.7"/><circle cx="10.5" cy="9" r="1.7"/>
-                          <circle cx="3.5" cy="15" r="1.7"/><circle cx="10.5" cy="15" r="1.7"/>
-                        </svg>
-                      </div>
-                    )}
-                    {(!compact || reordering) && <PlaylistArt photo={pl.coverPhoto} size={rowH - 16} playing={playingFrom === `pl:${pl.id}` ? (isPlaying ? "on" : "paused") : undefined} T={t} />}
-
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pl.name}</div>
-                      <div style={{ fontSize: 12, color: t.muted, marginTop: 2 }}>
-                        {tn(count, "{n} song", "{n} songs")}
-                      </div>
-                    </div>
-
-                    {/* Quick-play button */}
-                    {count > 0 && !reordering && (
-                      <button
-                        onClick={e => {
-                          e.stopPropagation();
-                          onPlayPlaylist(songsOf(pl), false, `pl:${pl.id}`);
-                        }}
-                        style={{ background: t.accent, border: "none", width: compact ? 30 : 36, height: compact ? 30 : 36, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
-                      >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill={t.playBtnFg}><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                      </button>
-                    )}
-
-                    {!reordering && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={t.muted} strokeWidth="2.5" strokeLinecap="round"><polyline points="9 18 15 12 9 6"/></svg>}
-
-                    {reordering && !ghost && (
-                      <button
-                        aria-label={tr("Delete playlist")}
-                        onTouchStart={e => e.stopPropagation()}
-                        onClick={e => { e.stopPropagation(); deleteWithUndo(pl, i); }}
-                        style={{ background: t.accent, border: "none", width: 32, height: 32, margin: -6, boxSizing: "content-box", backgroundClip: "content-box", padding: 6, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
-                      >
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={t.playBtnFg} strokeWidth="3.2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
               </div>
             )}
             {/* The floating mini-player sits over the bottom of this list. The
@@ -1754,6 +1907,59 @@ export const PlaylistsView: React.FC<Props> = ({
           </>
         )}
 
+        {/* ════ FOLDER OR ALBUM (read-only) ════════════════════════════════ */}
+        {view === "group" && activeGroup && (
+          <>
+            {renderCard({
+              source: groupSource, name: openGroup?.name ?? "",
+              icon: activeGroup.kind === "folder"
+                ? <svg width="52" height="52" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.5 6.5A2 2 0 0 1 4.5 4.5h4.2l2 2.2h8.8a2 2 0 0 1 2 2v9.8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" /></svg>
+                : <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.6" /></svg>,
+              list: groupSongs, own: false,
+              onDelete: activeGroup.kind === "album" && groupSongs.length ? () => onBinMany(groupSongs.map(x => x.id)) : undefined,
+            })}
+            {groupSongs.length === 0
+              ? emptyNote(tr("Nothing here yet"))
+              : groupSongs.map((song, idx) => (
+                <React.Fragment key={song.id}>{renderSongRow({ song, idx, list: groupSongs, inPlaylist: false, from: groupSource })}</React.Fragment>
+              ))}
+            <div style={{ height: bottomInset, transition: insetTransition }} aria-hidden="true" />
+          </>
+        )}
+
+        {/* ════ HIDDEN FOLDERS ════════════════════════════════════════════ */}
+        {view === "hidden" && (
+          <>
+            <div style={{ margin: "4px 12px 12px", padding: "12px 14px 16px", borderRadius: 26, background: t.card, border: `1px solid ${t.border}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <button onClick={goBack} aria-label={tr("Back")} style={roundBtn}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <span style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.01em" }}>{tr("Excluded folders")}</span>
+              </div>
+              <div style={{ fontSize: 13.5, color: t.muted, lineHeight: 1.45, marginTop: 12 }}>
+                {tr("These folders stay on your phone, but MPTree leaves their songs out. Tap Include to bring a folder back.")}
+              </div>
+            </div>
+            {hiddenGroups.length === 0 && emptyNote(tr("Nothing is excluded"), tr("Hold a folder to exclude it"))}
+            {hiddenGroups.map(g => (
+              <div key={g.key} style={{ position: "relative" }}>
+                <BigRow art={<FolderArt T={t} />} title={g.name} count={g.songs.length} lines={g.songs.slice(0, 2).map(lineOf)} onClick={() => {}} T={t} />
+                <button
+                  onClick={() => onShowFolder?.(g.key)}
+                  style={{
+                    position: "absolute", right: 24, bottom: 22, background: t.accent, color: t.playBtnFg, border: "none", borderRadius: 16,
+                    padding: "7px 14px", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
+                  }}
+                >
+                  {tr("Include")}
+                </button>
+              </div>
+            ))}
+            <div style={{ height: bottomInset, transition: insetTransition }} aria-hidden="true" />
+          </>
+        )}
+
         {/* ════ ADD SONGS VIEW ═══════════════════════════════════════════ */}
         {view === "addSongs" && <>
           {filteredAddSongs.length === 0 && (
@@ -1841,6 +2047,21 @@ export const PlaylistsView: React.FC<Props> = ({
         document.body,
       )}
 
+      {groupPick && view === "list" && mode === "folders" && createPortal(
+        <GroupSelectBar
+          count={groupPick.size}
+          total={folders.length}
+          onAdd={() => { const ids = pickedIds(); setGroupPick(null); onAddManyToPlaylist(ids); }}
+          onPlayNext={() => { const ids = pickedIds(); setGroupPick(null); onPlayManyNext(ids); }}
+          onHide={() => { const keys = [...groupPick]; setGroupPick(null); onHideFolders?.(keys); }}
+          onAll={() => setGroupPick(new Set(folders.map(g => g.key)))}
+          onNone={() => setGroupPick(new Set())}
+          onClose={() => setGroupPick(null)}
+          T={t}
+        />,
+        document.body,
+      )}
+
       {selectMode && createPortal(
         <MultiSelectBar
           count={selectedIds.size}
@@ -1867,8 +2088,8 @@ export const PlaylistsView: React.FC<Props> = ({
             const s = selectedIds.size === 1 ? songs.find(x => selectedIds.has(x.id)) : undefined;
             if (!s) return null;
             const leave = (then: () => void) => () => { exitSelect(); then(); };
-            const list = activePlaylist ? playlistSongs : smartPlaylistSongs;
-            const source = activePlaylist ? `pl:${activeId}` : `smart:${activeSmartId}`;
+            const list = view === "group" ? groupSongs : activePlaylist ? playlistSongs : smartPlaylistSongs;
+            const source = view === "group" ? groupSource : activePlaylist ? `pl:${activeId}` : `smart:${activeSmartId}`;
             return {
               isLiked: isLiked(s),
               isNext: isNext?.(s),
@@ -1942,25 +2163,30 @@ export const PlaylistsView: React.FC<Props> = ({
           edge, as Create and the cross did when all three shared a row. */}
       {creating && createPortal(
         <div
-          onClick={() => { setCreating(false); setNewName(""); }}
-          style={{ position: "fixed", inset: 0, background: t.overlayBg, zIndex: 400, display: "flex", alignItems: "flex-end", padding: "0 12px calc(env(safe-area-inset-bottom, 0px) + 12px)", boxSizing: "border-box" }}
+          onClick={closeCreate}
+          style={{ position: "fixed", inset: 0, background: t.overlayBg, opacity: createOut ? 0 : 1, transition: "opacity 0.26s ease", pointerEvents: createOut ? "none" : undefined, zIndex: 400, display: "flex", alignItems: "flex-end", padding: "0 12px calc(env(safe-area-inset-bottom, 0px) + 12px)", boxSizing: "border-box" }}
         >
-          <div onClick={e => e.stopPropagation()} style={{ ...floatCard(t), width: "100%", padding: 16, animation: "mpCardUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both" }}>
+          <div onClick={e => e.stopPropagation()} style={{
+            ...floatCard(t), width: "100%", padding: 16,
+            animation: createOut ? "none" : "mpCardUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both",
+            transform: createOut ? "translateY(40px)" : "translateY(0)", opacity: createOut ? 0 : 1,
+            transition: "transform 0.26s cubic-bezier(0.4, 0, 1, 1), opacity 0.22s ease",
+          }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <span style={{ minWidth: 0, fontSize: 19, fontWeight: 800, color: t.text, letterSpacing: "-0.01em" }}>{tr("New playlist")}</span>
-              <button onClick={() => { setCreating(false); setNewName(""); }} aria-label={tr("Close")} style={cardCloseBtn(t)}><IC.Close /></button>
+              <button onClick={closeCreate} aria-label={tr("Close")} style={cardCloseBtn(t)}><IC.Close /></button>
             </div>
             <input
               ref={createInputRef}
               value={newName}
               onChange={e => setNewName(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") createPlaylist(); if (e.key === "Escape") { setCreating(false); setNewName(""); } }}
+              onKeyDown={e => { if (e.key === "Enter") createPlaylist(); if (e.key === "Escape") closeCreate(); }}
               placeholder={tr("Playlist name…")}
               style={{ display: "block", width: "100%", minWidth: 0, boxSizing: "border-box", marginTop: 14, background: t.inputBg, border: "none", borderRadius: 14, padding: "14px 16px", color: t.text, fontSize: 16, outline: "none", fontFamily: "inherit" }}
             />
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
               <button
-                onClick={() => { setCreating(false); setNewName(""); }}
+                onClick={closeCreate}
                 style={{ flex: "1 1 120px", minHeight: 48, padding: "12px 10px", border: "none", borderRadius: 16, background: t.dim, color: t.text, fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}
               >
                 {tr("Cancel")}

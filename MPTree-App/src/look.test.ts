@@ -91,3 +91,17 @@ describe("ready-made ways worn together", () => {
     expect(m.hatOnMark(l)).toBe(false);
   });
 });
+
+describe("Aviela's flowers stack (16 Dec)", () => {
+  it("reads one way from before as the one worn", async () => {
+    const l = await load({ ...base, env: "aviela", aviela: { record: "lily", flowers: "garland", card: "light:classic", stickers: null } });
+    expect(l.aviela.worn).toEqual(["garland"]);
+    expect(l.aviela.own).toBe(false);
+  });
+  it("keeps several ways and writes the first for older builds", async () => {
+    const l = await load({ ...base, env: "aviela", aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null, worn: ["meadow", "vine"], own: false } });
+    expect(l.aviela.worn).toEqual(["meadow", "vine"]);
+    expect(l.aviela.flowers).toBe("meadow");
+  });
+});
+

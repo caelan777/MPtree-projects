@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -24,6 +25,8 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
+import java.util.List;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
@@ -258,10 +261,85 @@ public class MainActivity extends BridgeActivity {
         View content = findViewById(android.R.id.content);
         if (content == null) return;
         final int ime = WindowInsetsCompat.Type.ime();
-        ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) ->
-                insets.isVisible(ime) && strayKeyboard()
-                        ? new WindowInsetsCompat.Builder(insets).setInsets(ime, Insets.NONE).setVisible(ime, false).build()
-                        : insets);
+        // The keyboard and the page (Caelan, 16 and 17 Dec): the page used to
+        // be made shorter in one go when Android said where the keyboard would
+        // end, so everything on it jumped while the keyboard was still on its
+        // way, and the page's own bottom inset followed a frame later. Going
+        // away it left a white flash, the page drawn anew at its old size.
+        // Now the page never changes size for the keyboard. Android's word of
+        // it stops here, before Capacitor's SystemBars and the WebView hear of
+        // it, and the page is told instead, frame by frame as the keyboard
+        // moves, how much of the screen it covers (--mp-kb, index.css). The
+        // page makes room for it itself, in step with the keyboard.
+        ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
+            if (!keyboardMoving) tellKeyboard(insets.isVisible(ime) && !strayKeyboard() ? insets : null, false);
+            return insets.isVisible(ime)
+                    ? new WindowInsetsCompat.Builder(insets).setInsets(ime, Insets.NONE).setVisible(ime, false).build()
+                    : insets;
+        });
+        ViewCompat.setWindowInsetsAnimationCallback(content, new WindowInsetsAnimationCompat.Callback(
+                WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            @Override
+            public void onPrepare(WindowInsetsAnimationCompat a) {
+                if ((a.getTypeMask() & ime) == 0) return;
+                keyboardMoving = true;
+                // Before its first frame: going down, the page lets go of the
+                // room it made, so no strip of its ground shows above the
+                // falling keys while word of them is on its way (keyboard.ts).
+                if (keyboardTold > 0 && bridge != null && bridge.getWebView() != null) {
+                    bridge.getWebView().evaluateJavascript("window.mpKeyboardStart&&window.mpKeyboardStart()", null);
+                }
+            }
+
+            @Override
+            public WindowInsetsCompat onProgress(WindowInsetsCompat insets, List<WindowInsetsAnimationCompat> running) {
+                boolean mine = false;
+                for (WindowInsetsAnimationCompat a : running) mine |= (a.getTypeMask() & ime) != 0;
+                if (mine && !strayKeyboard()) tellKeyboard(insets, false);
+                return insets;
+            }
+
+            @Override
+            public void onEnd(WindowInsetsAnimationCompat a) {
+                if ((a.getTypeMask() & ime) == 0) return;
+                keyboardMoving = false;
+                WindowInsetsCompat now = ViewCompat.getRootWindowInsets(content);
+                tellKeyboard(now != null && now.isVisible(ime) && !strayKeyboard() ? now : null, true);
+            }
+        });
+    }
+
+    /** The keyboard is moving: its place is told frame by frame. */
+    private boolean keyboardMoving = false;
+    private int keyboardTold = -1;
+
+    /** How much of the screen the keyboard covers, in CSS pixels; null insets for none. `settled`: it stopped moving, and
+     *  the page brings the field being typed in into view. */
+    private void tellKeyboard(WindowInsetsCompat insets, boolean settled) {
+        if (bridge == null || bridge.getWebView() == null) return;
+        WebView web = bridge.getWebView();
+        int px = 0;
+        if (insets != null) {
+            // How much of the page itself the keyboard covers, measured from
+            // where the page really ends. On some phones the page ends above
+            // the navigation bar (SystemBars pads the WebView), on others it
+            // runs under it. 178 left the bar out and 179 counted it in; on a
+            // phone where the page ends above the bar, 179 made the page end a
+            // bar's height above the keys, and the page's ground showed there
+            // as a white line in Playlists and Discover (Caelan, 17 Dec).
+            int ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            int[] at = new int[2];
+            web.getLocationInWindow(at);
+            int pageBottom = at[1] + web.getHeight();
+            int keysTop = web.getRootView().getHeight() - ime;
+            px = Math.max(0, pageBottom - keysTop);
+        }
+        // In CSS pixels, not rounded: a rounded value could leave a hairline.
+        int hundredths = Math.round(px * 100f / getResources().getDisplayMetrics().density);
+        if (hundredths == keyboardTold && !settled) return;
+        keyboardTold = hundredths;
+        String css = String.format(java.util.Locale.US, "%.2f", hundredths / 100f);
+        web.evaluateJavascript("window.mpKeyboard&&window.mpKeyboard(" + css + "," + settled + ")", null);
     }
 
     private void askInsets() {
@@ -405,6 +483,27 @@ public class MainActivity extends BridgeActivity {
             }
         }
         return super.onSearchRequested();
+    }
+
+    // ── MPTree's own volume ─────────────────────────────────────────────────
+    // While MPTree is on screen its volume keys work MPTree's bar (VolumeHud
+    // in the page) instead of Android's panel: up to 100% the phone's media
+    // volume, past it MPTree's own boost to 300% (Loudness.java). In the
+    // background, and on a TV, the keys are Android's as always.
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if ((k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && bridge != null && !SystemPlugin.isTv(this) && Loudness.usable(this)) {
+            PluginHandle h = bridge.getPlugin("System");
+            if (h != null && h.getInstance() instanceof SystemPlugin) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                    ((SystemPlugin) h.getInstance()).volumeShown(Loudness.step(this, k == KeyEvent.KEYCODE_VOLUME_UP));
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     // The navigation bar used to be hidden (immersive mode). It stays now:

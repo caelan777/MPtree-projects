@@ -58,8 +58,10 @@ export const AppPreview = memo(function AppPreview({ theme, width, height, rows,
       )}
       {stickers && <StickerLayer items={stickers.items} place="page" tone={pageTone} />}
 
-      {/* The header card. */}
-      <div style={{ position: "absolute", top: cardTop, left: 12, right: 12, borderRadius: 22, overflow: "hidden", boxSizing: "border-box", ...cardSkin }}>
+      {/* The header card. Its own layer, as the real one is (zIndex 60 in
+          App.tsx): the flowers and stickers lie at -1 inside it, which without
+          one fell behind the card's own colour and were not seen. */}
+      <div style={{ position: "absolute", top: cardTop, left: 12, right: 12, borderRadius: 22, overflow: "hidden", boxSizing: "border-box", isolation: "isolate", ...cardSkin }}>
         {wornFlowers(look).flatMap(k => [[k, cardFlowers(k, flowerTone)], [`${k}-corner`, cornerFlowers(k, flowerTone)]] as const).map(([key, layer]) => layer && (
           <div key={key} style={layer} />
         ))}
@@ -154,7 +156,7 @@ export function CardPreview({ theme, width }: { theme: Theme; width: number }) {
   const { CT, flowerTone, cardSkin } = lookColours(look, theme);
   const stickers = setupById(look.stickers, look.stickerSetups);
   return (
-    <div style={{ position: "relative", width, borderRadius: 22, overflow: "hidden", boxSizing: "border-box", color: CT.text, fontFamily: FONT, ...cardSkin }}>
+    <div style={{ position: "relative", width, borderRadius: 22, overflow: "hidden", boxSizing: "border-box", isolation: "isolate", color: CT.text, fontFamily: FONT, ...cardSkin }}>
       {wornFlowers(look).flatMap(k => [[k, cardFlowers(k, flowerTone)], [`${k}-corner`, cornerFlowers(k, flowerTone)]] as const).map(([key, layer]) => layer && (
         <div key={key} style={layer} />
       ))}

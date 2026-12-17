@@ -18,6 +18,7 @@ import { IC } from "./components/Icons";
 import { AlbumArt } from "./components/AlbumArt";
 import { LayoutIcon, LIST_LAYOUTS, layoutName, isListLayout, type ListLayout } from "./components/LayoutIcon";
 import { Toast, type ToastAction } from "./components/Toast";
+import { VolumeHud } from "./components/VolumeHud";
 import { EditSheet } from "./components/EditSheet";
 import { SongMenuSheet } from "./components/SongMenuSheet";
 import { AddToPlaylistSheet } from "./components/AddToPlaylistSheet";
@@ -60,6 +61,8 @@ import {
 import { findSuspects, findTwins } from "./cleanup";
 import { loadXmas, usePresentWaiting, markXmasOpened, claimLimited, XMAS } from "./xmas";
 import { PresentUnwrap, AppSnow } from "./components/Xmas";
+import { LibMenu, menuCard, menuRow, MenuTick, MENU_KEYFRAMES } from "./components/LibraryRows";
+import { LIB_MODES, LIB_MODE_KEY, HIDDEN_FOLDERS_KEY, isLibMode, parseHidden, withoutHidden, folderName, type LibMode } from "./library";
 import { HeaderHat } from "./components/XmasArt";
 import { startReview, reviewSongPlayed } from "./review";
 import { useBackground, loadBackground, STRENGTH_MAX } from "./background";
@@ -69,7 +72,7 @@ import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { isMissingArtist, extractDominantColor, indexById, whenQuiet }  from "./utils";
 import { planPlayNext, mergePins } from "./queue";
 import { PlaylistsView }    from "./components/PlaylistsView";
-import { DiscoverView, DiscoverIcon, NewBadge, WALL_MS } from "./components/DiscoverView";
+import { DiscoverView, DiscoverIcon, NewBadge, WALL_MS, WALL_ON } from "./components/DiscoverView";
 import { artDataUrl, forgetSaved, baseName, type FreeTrack } from "./discover";
 import { Capacitor } from "@capacitor/core";
 import { BackupPage } from "./components/BackupPage";
@@ -82,7 +85,7 @@ import {
   loadCutTracks, saveCutTracksToStorage,
   loadRemovedTracks, saveRemovedTracksToStorage,
   loadSession, saveSession,
-  loadMeta, saveMeta, saveMetaNow, metaHeld,
+  loadMeta, saveMeta, saveMetaNow, metaHeld, metaRestored,
   loadPlaylists, savePlaylists,
   parseBackup, importBackup, scanBackupFolder, collectSettings,
 } from "./storage";
@@ -200,6 +203,8 @@ const WIDE_ROW_EXTRA = 10;
 
 // Discover needs the native download, which the iPhone version does not have yet.
 const HAS_DISCOVER = Capacitor.getPlatform() !== "ios";
+/** What the Playlists tab says for each of its faces. */
+const LIB_LABEL: Record<LibMode, string> = { playlists: "Playlists", folders: "Folders", albums: "Albums" };
 
 
 /** The same songs, in the same order, with nothing about them changed. */
@@ -630,6 +635,8 @@ export default function App() {
       runLibraryScanRef.current?.();
   };
   const [welcome, setWelcome] = useState<null | "open" | "entering">(null);
+  // The welcome page's own Back, so the phone's Back steps through it.
+  const welcomeBackRef = useRef<(() => boolean) | null>(null);
   const [musicAsked, setMusicAsked] = useState(false);
   const musicAccess: MusicAccess = !musicAsked ? "unasked"
     : permissionDenied ? "denied"
@@ -881,7 +888,7 @@ export default function App() {
     // Discover lies over Songs. From Playlists, the switch to Songs waits
     // until the wall covers the screen, so you never see Songs on the way.
     if (page !== "songs") {
-      const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const still = !WALL_ON || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       if (still) setPage("songs");
       else window.setTimeout(() => { if (discoverOpenRef.current) setPage("songs"); }, WALL_MS / 2);
     }
@@ -894,25 +901,13 @@ export default function App() {
   // Discover's own small player is up: the app's one makes way.
   const [discoverActive, setDiscoverActive] = useState(false);
   const songsTabRef = useRef<HTMLButtonElement | null>(null);
+  const libTabRef = useRef<HTMLButtonElement | null>(null);
   // Songs saved from Discover since you last looked at Songs: the "+1" above
   // the Songs tab.
   const [newSongs, setNewSongs] = useState(0);
   useEffect(() => { if (page === "songs" && !discoverOpen) setNewSongs(0); }, [page, discoverOpen]);
   // The anonymous counter (counter.ts): which tabs are used, once a day each.
   useEffect(() => { countDaily(page === "songs" ? "tab-songs" : "tab-playlists"); }, [page]);
-  // The tour points at the Songs page: its header, search box, a song row, the
-  // shuffle button. Started from Playlists it spotlit things that were not on
-  // screen, so it always goes to Songs with the header open first, and waits
-  // for that to have finished moving before measuring anything.
-  // From Discover, Discover closes first (it lies over Songs), and the tour
-  // waits for the wall that takes it away.
-  const startTutorial = (delayMs: number) => {
-    const fromDiscover = discoverOpenRef.current;
-    if (fromDiscover) leaveDiscover();
-    setPage("songs");
-    openChrome();
-    window.setTimeout(() => setShowOnboarding(true), fromDiscover ? Math.max(delayMs, WALL_MS + 100) : delayMs);
-  };
   // The search field used to unmount when you left the Songs tab, which took the
   // Android keyboard with it. It stays mounted now (see the header card), so the
   // keyboard has to be dismissed by hand or it sits over the playlists.
@@ -941,6 +936,26 @@ export default function App() {
   const [playSource, setPlaySourceState] = useState<string | null>(null);
   const playSourceRef = useRef<string | null>(null);
   const setPlaySource = (key: string | null) => { playSourceRef.current = key; setPlaySourceState(key); };
+
+  // ── Playlists, Folders, Albums ────────────────────────────────────────────
+  // The Playlists tab has three faces, picked from a menu that opens on a tap
+  // of the tab while it is already showing (Caelan, 17 Dec). Folders someone
+  // hid leave Songs, the auto playlists, Folders and Albums (src/library.ts).
+  const [libMode, setLibModeState] = useState<LibMode>("playlists");
+  const [libMenu, setLibMenu] = useState(false);
+  const [hiddenFolders, setHiddenFoldersState] = useState<string[]>([]);
+  // Leaving the tab closes its menu, so it is not still open on the way back.
+  if (libMenu && page !== "playlists") setLibMenu(false);
+  useEffect(() => {
+    Preferences.get({ key: LIB_MODE_KEY }).then(r => { if (isLibMode(r.value)) setLibModeState(r.value); }).catch(() => {});
+    Preferences.get({ key: HIDDEN_FOLDERS_KEY }).then(r => setHiddenFoldersState(parseHidden(r.value))).catch(() => {});
+  }, []);
+  const setLibMode = (m: LibMode) => { setLibModeState(m); Preferences.set({ key: LIB_MODE_KEY, value: m }).catch(() => {}); };
+  const setHiddenFolders = (list: string[]) => {
+    setHiddenFoldersState(list);
+    Preferences.set({ key: HIDDEN_FOLDERS_KEY, value: JSON.stringify(list) }).catch(() => {});
+  };
+  const hiddenSet = useMemo(() => new Set(hiddenFolders), [hiddenFolders]);
   const curRef       = useRef<Song | null>(null);
   const playModeRef  = useRef<PlayMode>("off");
   const repeatOnRef  = useRef(false);
@@ -1298,6 +1313,13 @@ export default function App() {
     const dark = theme === "dark" || discoverOpen;
     System.setNavBar({ light: !dark, color: discoverOpen ? "#000000" : statusBarColor, ground: discoverOpen ? "#000000" : statusBarColor }).catch(() => {});
   }, [theme, statusBarColor, discoverOpen]);
+  // The page's own ground (index.css) is the colour of what is on screen: on
+  // a light theme it was white under Discover's black, and showed as a white
+  // strip wherever the page let it through, as above the keyboard (17 Dec).
+  // Before the frame is drawn, so it changes with the page.
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--mp-ground", discoverOpen ? discoverTH.bg : TH.bg);
+  }, [discoverOpen, discoverTH.bg, TH.bg]);
 
   // What Clean up would offer. Counted even without Pro, for the Settings row.
   const cleanupSuspects = React.useMemo(() => findSuspects(songs), [songs]);
@@ -1535,6 +1557,8 @@ export default function App() {
         metaRef.current = storedMeta; setMeta(storedMeta);
         // Not read: they are still stored, and nothing writes over them.
         if (metaHeld()) showToast(t("Your song names and covers could not be read. Close MPTree and open it again."));
+        // Lost since the last start and taken back from a day kept (storage.ts).
+        else if (metaRestored()) showToast(t("Your song names and covers were put back."));
 
         const storedPlaylists = await loadPlaylists();
         storedPlaylistsRef.current = storedPlaylists;
@@ -2108,9 +2132,11 @@ export default function App() {
   // ── Display list ──────────────────────────────────────────────────────────
   // Every artist actually present, counted. Built from dispArtist, so an artist
   // typed into Edit shows up here exactly like one that came from the file.
+  // The library as the lists show it: without the folders someone hid.
+  const libSongs = useMemo(() => withoutHidden(songs, hiddenSet), [songs, hiddenSet]);
   const artistList = React.useMemo(() => {
     const counts = new Map<string, number>();
-    for (const s of songs) {
+    for (const s of libSongs) {
       const a = dispArtist(s);
       if (!a || isMissingArtist(a)) continue;
       counts.set(a, (counts.get(a) ?? 0) + 1);
@@ -2119,7 +2145,7 @@ export default function App() {
       .map(([name, count]) => ({ name, count }))
       .sort((x, y) => x.name.localeCompare(y.name));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [songs, meta]);
+  }, [libSongs, meta]);
 
   // An artist can vanish underneath the filter: renamed in Edit, or its last
   // song removed. Derived rather than corrected in an effect, so the list can
@@ -2130,7 +2156,7 @@ export default function App() {
 
   const isFavFilter = filter === "favorites";
   const displayList: Song[] = React.useMemo(() => {
-    const processed = songs.filter(s =>
+    const processed = libSongs.filter(s =>
       (dispName(s).toLowerCase().includes(search.toLowerCase()) || dispArtist(s).toLowerCase().includes(search.toLowerCase())) &&
       (!isFavFilter || isLiked(s)) &&
       (!activeArtist || dispArtist(s) === activeArtist)
@@ -2143,7 +2169,7 @@ export default function App() {
     });
     return isFavFilter ? [...processed.filter(isLiked), ...processed.filter(s => !isLiked(s))] : processed;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [songs, search, filter, meta, activeArtist]);
+  }, [libSongs, search, filter, meta, activeArtist]);
   displayListRef.current = displayList;
 
 
@@ -3906,16 +3932,16 @@ export default function App() {
   );
 
   const smartPlaylists: SmartPlaylist[] = React.useMemo(() => {
-    const favoriteIds = songs.filter(s => !!meta[s.id]?.liked).map(s => s.id);
-    const recentlyPlayedIds = songs
+    const favoriteIds = libSongs.filter(s => !!meta[s.id]?.liked).map(s => s.id);
+    const recentlyPlayedIds = libSongs
       .filter(s => (meta[s.id]?.lastPlayedAt ?? 0) > 0)
       .sort((a, b) => (meta[b.id]?.lastPlayedAt ?? 0) - (meta[a.id]?.lastPlayedAt ?? 0))
       .slice(0, 50).map(s => s.id);
-    const mostPlayedIds = songs
+    const mostPlayedIds = libSongs
       .filter(s => (meta[s.id]?.playCount ?? 0) > 0)
       .sort((a, b) => (meta[b.id]?.playCount ?? 0) - (meta[a.id]?.playCount ?? 0))
       .slice(0, 50).map(s => s.id);
-    const lastAddedIds = [...songs]
+    const lastAddedIds = [...libSongs]
       .sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0))
       .slice(0, 50).map(s => s.id);
     return [
@@ -3925,13 +3951,26 @@ export default function App() {
       { id: "lastAdded",      name: t("Last Added"),      songIds: lastAddedIds },
     ];
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [songs, likedKey, lastPlayedKey, playCountKey, langPref]);
+  }, [libSongs, likedKey, lastPlayedKey, playCountKey, langPref]);
 
   /** What the player's "Next up" says the music comes from. */
   const playSourceLabel =
     playSource === null ? (isFavFilter ? t("Favorites") : t("All songs"))
     : playSource.startsWith("smart:") ? smartPlaylists.find(p => `smart:${p.id}` === playSource)?.name
+    : playSource.startsWith("folder:") ? folderName(playSource.slice(7))
+    : playSource.startsWith("album:") ? (playSource.slice(6) || t("Unknown album"))
     : playlists.find(p => `pl:${p.id}` === playSource)?.name;
+
+  /** Excluding folders, with Undo; and one back from "View excluded folders". */
+  const hideFolders = (paths: string[]) => {
+    const before = hiddenFolders;
+    setHiddenFolders([...new Set([...before, ...paths])]);
+    showToast(tn(paths.length, "Folder excluded", "{n} folders excluded"), { label: t("Undo"), onClick: () => setHiddenFolders(before) });
+  };
+  const showFolder = (path: string) => {
+    setHiddenFolders(hiddenFolders.filter(p => p !== path));
+    showToast(t("\"{name}\" is back", { name: folderName(path) }));
+  };
 
   // Not over the splash, the welcome or the tour, and out of the way while the
   // Pro page it opens with "Buy Pro" is up.
@@ -3949,10 +3988,18 @@ export default function App() {
   const setTvBack = useCallback((fn: (() => boolean) | null) => { tvBackRef.current = fn; }, []);
   useEffect(() => {
     backHandlerRef.current = () => {
+      // The first-run welcome sits over everything: it gets Back first, and
+      // only its first page lets Back close the app.
+      if (welcome) {
+        if (welcomeBackRef.current?.() ?? true) return;
+        CapApp.exitApp().catch(() => {});
+        return;
+      }
       // The Christmas present: back is Later while it is still wrapped; once
       // it is being opened, it ends by itself.
       if (unwrapping) { if (presentIdleRef.current) { setUnwrapping(false); setPresentLater(true); } return; }
       // Topmost layers first. Each branch returns after handling one level.
+      if (libMenu) { setLibMenu(false); return; }
       if (backupStep) {
         // A step back, as the page's own arrow goes. Never out of a backup or
         // restore under way: that drives a long native job.
@@ -4027,6 +4074,17 @@ export default function App() {
   // The small player also slides away on Discover (Caelan, 11 Dec): only the
   // card, so the Songs list behind Discover keeps its padding and does not move.
   const miniGone        = playerHidden || discoverOpen;
+  // Into or out of Discover the small player goes or comes at once, with no
+  // slide (Caelan, 17 Dec). True only in the render where Discover changed.
+  const lastDiscover = useRef(discoverOpen);
+  const discoverFlip = lastDiscover.current !== discoverOpen;
+  useEffect(() => { lastDiscover.current = discoverOpen; }, [discoverOpen]);
+  // What the search row under the tabs shows. From Discover to Playlists it
+  // keeps Discover's face while it fades and the card shrinks, instead of
+  // flashing the Songs search and count on the way (Caelan, 17 Dec).
+  const [discoverFace, setDiscoverFace] = useState(false);
+  const wantFace = discoverOpen ? true : page === "songs" ? false : discoverFace;
+  if (wantFace !== discoverFace) setDiscoverFace(wantFace);
 
   // ONE definition of how the fold moves, used by every piece that moves with
   // it: the header card, the mini-player, the list paddings, the two floating
@@ -4621,6 +4679,8 @@ export default function App() {
             // for the bar that says how many.
             opacity:       selecting ? 0 : 1,
             pointerEvents: selecting ? "none" : "auto",
+            // It glides to its new size, also into and out of Discover (Caelan,
+            // 17 Dec: at once was not smooth); only the page under it jumps.
             transition: move("width", "height", "border-radius"),
           }}
         >
@@ -4699,11 +4759,27 @@ export default function App() {
                 {newSongs > 0 && !inPl && <NewBadge n={newSongs} T={CT} />}
                 </span>
                 <button
+                  ref={libTabRef}
                   data-tour="playlists"
-                  onClick={() => { leaveDiscover(); if (inPl) setPlaylistListSignal(n => n + 1); else setPage("playlists"); }}
-                  style={{ ...seg(page === "playlists" && !inPl && !discoverOpen), ...(inPl ? { paddingLeft: 12, paddingRight: 2 } : null) }}
+                  aria-haspopup="menu"
+                  aria-expanded={libMenu}
+                  onClick={() => {
+                    // Already showing: the menu of its three faces. Otherwise there first.
+                    if (inPl) { leaveDiscover(); setPlaylistListSignal(n => n + 1); return; }
+                    if (page === "playlists" && !discoverOpen) { hapticImpact("light"); setLibMenu(o => !o); return; }
+                    leaveDiscover(); setPage("playlists");
+                  }}
+                  style={{ ...seg(page === "playlists" && !inPl && !discoverOpen), display: "flex", alignItems: "center", gap: 3, ...(inPl ? { paddingLeft: 12, paddingRight: 2 } : null) }}
                 >
-                  {t("Playlists")}
+                  {t(LIB_LABEL[libMode])}
+                  {/* Always there, on every tab (Caelan, 17 Dec), so it is plain
+                      the tab has more in it; it opens the menu once on the tab. */}
+                  {!inPl && (
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                      style={{ flexShrink: 0, marginRight: -2, transform: libMenu ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}>
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  )}
                 </button>
                 <span aria-hidden="true" style={{ display: "flex", flexShrink: 0, overflow: "hidden", color: CT.muted, maxWidth: inPl ? 18 : 0, opacity: inPl ? 1 : 0, transition: `max-width ${fold}, opacity ${fold}` }}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}><polyline points="9 18 15 12 9 6"/></svg>
@@ -4725,7 +4801,7 @@ export default function App() {
                   aria-pressed={discoverOpen}
                   tabIndex={inPl ? -1 : 0}
                   aria-hidden={inPl}
-                  style={{ width: inPl ? 0 : 36, height: 36, marginLeft: inPl ? 0 : 6, opacity: inPl ? 0 : 1, overflow: "hidden", borderRadius: 18, border: discoverOpen ? `1px solid ${CT.accent}` : `1px solid ${CT.border}`, background: discoverOpen ? CT.accent : CT.surface, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0, transition: `background 0.2s, border-color 0.2s, width ${fold}, margin ${fold}, opacity ${fold}` }}
+                  style={{ width: inPl ? 0 : 36, height: 36, marginLeft: inPl ? 0 : 6, opacity: inPl ? 0 : 1, overflow: "hidden", borderRadius: 18, border: discoverOpen ? `1px solid ${CT.accent}` : `1px solid ${CT.border}`, background: discoverOpen ? CT.accent : CT.surface, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0, transition: `width ${fold}, margin ${fold}, opacity ${fold}` }}
                 >
                   {DiscoverIcon(discoverOpen ? CT.playBtnFg : CT.text)}
                 </button>
@@ -4768,16 +4844,16 @@ export default function App() {
                     ran out of the card. */}
                 <div data-tour="search" style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", background: CT.surface, borderRadius: 10, padding: "0 12px", height: 40, gap: 8, border: `1px solid ${CT.border}` }}>
                   {IC.Search(CT.muted)}
-                  {discoverOpen ? (
+                  {discoverFace ? (
                     <form onSubmit={e => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); setDqSignal(n => n + 1); }} style={{ flex: 1, minWidth: 0, display: "flex" }}>
                       <input value={dq} onChange={e => setDq(e.target.value)} enterKeyHint="search" placeholder={t("Search free music")} style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: CT.text, fontSize: 15, minWidth: 0 }} />
                     </form>
                   ) : (
                   <input ref={searchInputRef} tabIndex={page === "songs" ? undefined : -1} value={search} onChange={e => setSearch(e.target.value)} placeholder={t("Search songs or artists…")} style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: CT.text, fontSize: 15, minWidth: 0 }} />
                   )}
-                  {(discoverOpen ? dq.length > 0 : search.length > 0) && (
+                  {(discoverFace ? dq.length > 0 : search.length > 0) && (
                     <button
-                      onClick={() => { if (discoverOpen) { setDq(""); setDqSignal(n => n + 1); } else setSearch(""); hapticImpact("light"); }}
+                      onClick={() => { if (discoverFace) { setDq(""); setDqSignal(n => n + 1); } else setSearch(""); hapticImpact("light"); }}
                       aria-label={t("Clear search")}
                       tabIndex={page === "songs" ? undefined : -1}
                       style={{ background: "transparent", border: "none", cursor: "pointer", padding: 2, display: "flex", flexShrink: 0, color: CT.muted }}>
@@ -4787,9 +4863,9 @@ export default function App() {
                 </div>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: discoverOpen ? 1 : undefined }}>
-                  <span style={{ fontSize: 12, color: CT.muted, flexShrink: discoverOpen ? 1 : 0, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{discoverOpen ? t("Free music from Audius and the Internet Archive") : tn(displayList.length, "{n} song", "{n} songs")}</span>
-                  {!discoverOpen && newSince > 0 && (() => {
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: discoverFace ? 1 : undefined }}>
+                  <span style={{ fontSize: 12, color: CT.muted, flexShrink: discoverFace ? 1 : 0, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{discoverFace ? t("Free music from Audius and the Internet Archive") : tn(displayList.length, "{n} song", "{n} songs")}</span>
+                  {!discoverFace && newSince > 0 && (() => {
                     const n = songs.filter(x => x.dateAdded > newSince).length;
                     return n > 0 && (
                       <button onClick={() => { setFilter("newest"); setNewSince(0); }}
@@ -4801,7 +4877,7 @@ export default function App() {
                   {/* An active artist filter has to be visible and undoable from
                       here. Buried in the sort menu it reads as "my songs are
                       missing" rather than "you filtered them out". */}
-                  {activeArtist && !discoverOpen && (
+                  {activeArtist && !discoverFace && (
                     <button
                       onClick={() => setArtistFilter(null)}
                       aria-label={t("Show all artists, currently showing {artist}", { artist: activeArtist })}
@@ -4819,7 +4895,7 @@ export default function App() {
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                 {/* How the list is laid out: each tap the next of the four.
                     Free for everyone. */}
-                {!discoverOpen && (
+                {!discoverFace && (
                   <button onClick={() => {
                       setFilterOpen(false);
                       hapticImpact("light");
@@ -4832,8 +4908,9 @@ export default function App() {
                     <LayoutIcon kind={layoutNow} />
                   </button>
                 )}
-                <button onClick={() => setFilterOpen(v => !v)} tabIndex={page === "songs" && !discoverOpen ? undefined : -1} style={{ visibility: discoverOpen ? "hidden" : "visible", maxWidth: discoverOpen ? 0 : "none", overflow: "hidden", whiteSpace: "nowrap", flexShrink: 0, display: "flex", alignItems: "center", gap: 5, padding: discoverOpen ? "5px 0" : "5px 11px 5px 13px", borderRadius: 16, border: `1px solid ${isFavFilter ? CT.accent : CT.border}`, background: CT.surface, color: isFavFilter ? CT.accent : CT.chipColor, cursor: "pointer", fontSize: 13, fontWeight: "600", fontFamily: "inherit" }}>
-                  <span>{filterText}</span><IC.Chevron />
+                <button onClick={() => setFilterOpen(v => !v)} tabIndex={page === "songs" && !discoverFace ? undefined : -1} style={{ visibility: discoverFace ? "hidden" : "visible", maxWidth: discoverFace ? 0 : "none", overflow: "hidden", whiteSpace: "nowrap", flexShrink: 0, display: "flex", alignItems: "center", gap: 5, padding: discoverFace ? "5px 0" : "5px 11px 5px 13px", borderRadius: 16, border: `1px solid ${isFavFilter ? CT.accent : CT.border}`, background: CT.surface, color: isFavFilter ? CT.accent : CT.chipColor, cursor: "pointer", fontSize: 13, fontWeight: "600", fontFamily: "inherit" }}>
+                  <span>{filterText}</span>
+                  <span style={{ display: "flex", transform: filterOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}><IC.Chevron /></span>
                 </button>
                 </div>
               </div>
@@ -4964,10 +5041,12 @@ export default function App() {
         {filterOpen && page === "songs" && !discoverOpen && !chromeCollapsed && !selecting && (
           <>
             <div style={{ position: "fixed", inset: 0, zIndex: 199 }} onClick={() => setFilterOpen(false)} />
-            <div style={{ position: "absolute", right: 18, top: cardBottom - 8, background: TH.sheetBg, borderRadius: 14, border: `1px solid ${TH.border}`, minWidth: 205, maxWidth: 280, maxHeight: "60vh", overflowY: "auto", zIndex: 200, boxShadow: "0 10px 36px rgba(0,0,0,0.3)" }}>
+            {/* The same look and way in as the Playlists tab's menu (Caelan, 17 Dec). */}
+            <div role="menu" style={{ ...menuCard(TH, "top right"), position: "absolute", right: 18, top: cardBottom - 8, minWidth: 210, maxWidth: 280, maxHeight: "60vh", overflowY: "auto", zIndex: 200 }}>
+              <style>{MENU_KEYFRAMES}</style>
               {FILTER_OPTIONS.map((opt: { id: FilterId; label: string }) => (
-                <button key={opt.id} onClick={() => { setFilter(opt.id); setFilterOpen(false); }} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", padding: "13px 16px", background: "transparent", border: "none", borderBottom: `1px solid ${TH.dim}`, color: filter === opt.id ? TH.text : TH.muted, fontSize: 14, cursor: "pointer", fontFamily: "inherit", fontWeight: filter === opt.id ? "700" : "400" }}>
-                  <span>{t(opt.label)}</span>{filter === opt.id && IC.Check(TH.accent)}
+                <button key={opt.id} role="menuitemradio" aria-checked={filter === opt.id} onClick={() => { setFilter(opt.id); setFilterOpen(false); }} style={menuRow(TH, filter === opt.id)}>
+                  <span style={{ flex: 1 }}>{t(opt.label)}</span>{filter === opt.id && <MenuTick />}
                 </button>
               ))}
 
@@ -4978,19 +5057,19 @@ export default function App() {
                   including ones typed in by hand, so it grows on its own. */}
               {artistList.length > 0 && (
                 <>
-                  <div style={{ padding: "10px 16px 6px", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: TH.muted, fontWeight: 700, borderBottom: `1px solid ${TH.dim}`, background: TH.dim }}>
+                  <div style={{ padding: "14px 14px 6px", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: TH.muted, fontWeight: 700 }}>
                     {t("Artists")}
                   </div>
                   {activeArtist && (
-                    <button onClick={() => { setArtistFilter(null); setFilterOpen(false); }} style={{ display: "flex", alignItems: "center", gap: 7, width: "100%", padding: "11px 16px", background: "transparent", border: "none", borderBottom: `1px solid ${TH.dim}`, color: TH.violet, fontSize: 13, cursor: "pointer", fontFamily: "inherit", fontWeight: 700 }}>
+                    <button onClick={() => { setArtistFilter(null); setFilterOpen(false); }} style={{ ...menuRow(TH, false), gap: 7, color: TH.violet, fontSize: 14 }}>
                       <IC.Close />All artists
                     </button>
                   )}
                   {artistList.map(a => (
-                    <button key={a.name} onClick={() => { setArtistFilter(a.name === activeArtist ? null : a.name); setFilterOpen(false); }} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, width: "100%", padding: "11px 16px", background: "transparent", border: "none", borderBottom: `1px solid ${TH.dim}`, color: a.name === activeArtist ? TH.text : TH.muted, fontSize: 13, cursor: "pointer", fontFamily: "inherit", fontWeight: a.name === activeArtist ? "700" : "400", textAlign: "left" }}>
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{a.name}</span>
+                    <button key={a.name} role="menuitemradio" aria-checked={a.name === activeArtist} onClick={() => { setArtistFilter(a.name === activeArtist ? null : a.name); setFilterOpen(false); }} style={{ ...menuRow(TH, a.name === activeArtist), fontSize: 14 }}>
+                      <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{a.name}</span>
                       {a.name === activeArtist
-                        ? IC.Check(TH.accent)
+                        ? <MenuTick />
                         : <span style={{ fontSize: 11, color: TH.muted, flexShrink: 0 }}>{a.count}</span>}
                     </button>
                   ))}
@@ -5246,7 +5325,7 @@ export default function App() {
                 position: "absolute", left: "50%", bottom: bottomH + 10, zIndex: 90,
                 // The .stt class animates the show/hide; `bottom` is added here
                 // so the button rides the mini-player down as it folds away.
-                transition: chromeAnimate
+                transition: discoverFlip ? "none" : chromeAnimate
                   ? `opacity 0.25s ease, transform 0.25s ease, bottom ${CHROME_MOTION}`
                   : "opacity 0.25s ease, transform 0.25s ease",
               }}
@@ -5289,7 +5368,7 @@ export default function App() {
                   position: "absolute", right: 18, bottom: playerH + safeB + 10, zIndex: 90,
                   // As above: .fabw owns the page-swipe fade, `bottom` is added
                   // so the button tracks the folding player.
-                  transition: chromeAnimate
+                  transition: discoverFlip ? "none" : chromeAnimate
                     ? `opacity 0.2s ease, transform 0.2s ease, bottom ${CHROME_MOTION}`
                     : "opacity 0.2s ease, transform 0.2s ease",
                 }}>
@@ -5311,7 +5390,7 @@ export default function App() {
             style={{
               position: "absolute", inset: 0,
               transform: panelTransform,
-              transition: panelTransition,
+              transition: discoverFlip ? "none" : panelTransition,
               willChange: "transform",
               zIndex: 10,
               boxShadow: page === "playlists" || pageDragging ? "-8px 0 24px rgba(0,0,0,0.25)" : "none",
@@ -5370,7 +5449,11 @@ export default function App() {
               onInsetJump={markInsetJump}
               onOpenName={onOpenPlaylistName}
               listSignal={playlistListSignal}
-              animateInsets={chromeAnimate && !discoverOpen}
+              animateInsets={chromeAnimate && !discoverOpen && !discoverFlip}
+              mode={libMode}
+              hiddenFolders={hiddenFolders}
+              onHideFolders={hideFolders}
+              onShowFolder={showFolder}
               onClose={() => setPage("songs")}
               T={TH}
             />
@@ -5387,6 +5470,7 @@ export default function App() {
               bottomInset={bottomH}
               playerBottom={playerBottom}
               songsTabRef={songsTabRef}
+              headerCardRef={headerCardRef}
               query={dq}
               searchSignal={dqSignal}
               libraryNames={libraryNames}
@@ -5450,6 +5534,7 @@ export default function App() {
           return (
             <div
               ref={playerCardRef}
+              data-kb-lift=""
               onTransitionEnd={e => { if (miniPhase === "in" && !playerExpanded && e.propertyName === "opacity" && e.target === e.currentTarget) setMiniMorph(null); }}
               style={{
                 position: "fixed", bottom: playerBottom, left: 12, right: 12, background: miniPlayerBg,
@@ -5484,6 +5569,7 @@ export default function App() {
                   : miniPhase === "out" ? `transform ${TAB_MOTION}, opacity ${Math.round(TAB_MS * 0.6)}ms linear, background 0.4s ease`
                   : miniJumpBack ? `opacity ${TAB_MS}ms linear, background 0.4s ease`
                   : miniPhase === "in" ? `transform ${TAB_MOTION}, translate ${TAB_MOTION}, opacity ${Math.round(TAB_MS * 0.6)}ms linear ${Math.round(TAB_MS * 0.4)}ms, background 0.4s ease`
+                  : discoverFlip ? "none"
                   : chromeAnimate ? `${move("transform", "opacity")}, background 0.4s ease`
                   : "background 0.4s ease",
               }}
@@ -5703,11 +5789,6 @@ export default function App() {
             cleanupCount={cleanupFound}
             onViewBin={() => setBinOpen(true)}
             onOpenAudioEffects={openEQSheet}
-            onShowTutorial={() => {
-              setSettingsOpen(false);
-              // Long enough for the page slide and the header unfolding.
-              startTutorial(page === "songs" && chromeOpen ? 250 : 500);
-            }}
             onBackup={openBackup}
             sleepUntil={sleepUntil}
             sleepEndOfTrack={sleepEndOfTrack}
@@ -5878,12 +5959,12 @@ export default function App() {
             onOpenAppSettings={openAppSettings}
             updateNotices={__DISTRIBUTION__ === "demo" ? null : updateNotices}
             onSetUpdateNotices={changeUpdateNotices}
-            songCount={songs.length}
             onEnter={() => setWelcome("entering")}
-            // A short beat with the library on its own before the tour starts
-            // talking over it. It was 900 ms, long enough to start tapping
-            // around before the tour arrived.
-            onEntered={() => { setWelcome(null); startTutorial(300); }}
+            // No tour any more (Dec 2026): the library opens on Songs with the
+            // header out, and the only pointer is the balloon at Discover,
+            // where new people get their first songs.
+            onEntered={() => { setWelcome(null); setPage("songs"); openChrome(); finishOnboarding(); }}
+            backRef={welcomeBackRef}
             T={TH}
           />
         )}
@@ -6045,6 +6126,16 @@ export default function App() {
         )}</PageExit>
 
         {toast && <Toast msg={toast.msg} action={toast.action} onDone={() => setToast(null)} T={TH} />}
+        {libMenu && page === "playlists" && !discoverOpen && (
+          <LibMenu
+            anchor={libTabRef.current} modes={LIB_MODES} labels={LIB_LABEL} mode={libMode}
+            onPick={m => { hapticImpact("light"); setLibMenu(false); setLibMode(m); }}
+            onClose={() => setLibMenu(false)}
+            T={CT}
+          />
+        )}
+        {/* MPTree's own volume, when a volume key is pressed (VolumeHud). */}
+        <VolumeHud T={TH} />
         {!isInitializing && libraryReady && showOnboarding && !welcome && !isTv && (
           <OnboardingOverlay onDone={finishOnboarding} T={TH} />
         )}
