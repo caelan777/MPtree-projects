@@ -5,11 +5,11 @@
  * same 560 ms step, painted on a canvas in whole screen pixels.
  *
  *   canvas[data-owls="hero"]  the white owl in the middle of the record, on a
- *                             portrait screen, stepping towards you.
+ *                             portrait screen, standing, facing you.
  *   canvas[data-owls="get"]   both owls beside "Get MPTree": when the box
  *                             scrolls in they walk in from the sides in
- *                             profile, hop, turn and step towards you.
- * With reduced motion they stand still, facing you.
+ *                             profile, hop, turn to you and stand.
+ * Facing you they stand still and blink; with reduced motion they do not walk in.
  */
 (function () {
   "use strict";
@@ -51,7 +51,6 @@
   var INK = { body: "#1D1A15", shade: "#5A5348", eye: "#F7F2E8", lid: "#1D1A15", nose: "#E3A63A", beak: "#E3A63A", blinkMs: 5600, blinkAt: 2100, glow: true };
   var SHADOW = "rgba(255,255,255,0.10)";
   var STEP = 560, ROWS = 19, HEAD = 3, WALK = 4 * STEP;
-  var F_BY = [0, 0, 1, 1, 1, 0, 0, 0], F_LEAD = [0, 1, 2, 2, 1, 0, 0, 0], F_TRAIL = [0, 0, 0, -1, -2, -2, -1, 0];
   function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
   function ease(x) { x = clamp01(x); return x * x * (3 - 2 * x); }
 
@@ -60,7 +59,7 @@
   var sprite = document.createElement("canvas"), sx = sprite.getContext("2d");
   function owl(ctx, c, X, Y, D, side, flip, t, alpha) {
     sprite.width = 24 * D; sprite.height = 24 * D;
-    var p = still ? 0 : (t % STEP) / STEP, k = Math.min(7, Math.floor(p * 8));
+    var p = still ? 0 : (t % STEP) / STEP;
     var blink = !still && ((t + c.blinkAt) % c.blinkMs) / c.blinkMs, lids = blink !== false && blink >= 0.93 && blink < 0.965;
     function put(rs, color, dx, dy) {
       sx.fillStyle = color;
@@ -71,12 +70,12 @@
       }
     }
     if (!side) {
-      var by = still ? 0 : F_BY[k];
-      put(F.body, c.body, 0, by); put(F.shade, c.shade, 0, by); put(F.eyes, c.eye, 0, by);
-      if (lids) put(F.lids, c.lid, 0, by);
-      put(F.nose, c.nose, 0, by);
-      if (c.phones) put(F.phones, c.phones, 0, by);
-      put(F.trail, c.shade, still ? 0 : F_TRAIL[k]); put(F.lead, c.shade, still ? 0 : F_LEAD[k]);
+      /* Facing you they stand still and only blink (Caelan, 17 Dec). */
+      put(F.body, c.body); put(F.shade, c.shade); put(F.eyes, c.eye);
+      if (lids) put(F.lids, c.lid);
+      put(F.nose, c.nose);
+      if (c.phones) put(F.phones, c.phones);
+      put(F.trail, c.shade); put(F.lead, c.shade);
     } else {
       var swing = function (a) { return 3 * ease((p - a) / 0.375) - 3 * p; };
       var hx = Math.max(0, 3 * ease(p / 0.4) - 3 * p);
@@ -119,7 +118,8 @@
         left = Math.round((tr.left - b.left) * dpr) - gap - 21 * D;
         right = Math.round((tr.right - b.left) * dpr) + gap - D;
       } else {
-        W = 24 * D; H = (ROWS + HEAD + 3) * D;
+        /* Facing you the art spans sprite columns 1 to 19: 20 units centre it. */
+        W = 20 * D; H = (ROWS + HEAD + 3) * D;
         canvas.style.width = W / dpr + "px"; canvas.style.height = H / dpr + "px";
       }
       canvas.width = W; canvas.height = H;

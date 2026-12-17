@@ -869,7 +869,7 @@ html.reveal [data-reveal]:not(.in) { opacity: 0; transform: translateY(14px); }
    the screen has room. */
 @media (max-width: 900px) and (orientation: portrait) {
   .hero {
-    --disc: min(112vw, 60svh, 600px);
+    --disc: min(118vw, 62svh, 640px);
     min-height: 0;
     padding: calc(var(--disc) / 2 + 74px) 0 8px;
   }
@@ -879,6 +879,8 @@ html.reveal [data-reveal]:not(.in) { opacity: 0; transform: translateY(14px); }
     transform: translateX(-50%);
   }
   .hero-disc .disc { opacity: 0.32; }
+  /* Only the title and the button: the line under the title is gone here (Caelan, 17 Dec). */
+  .hero .lede { display: none; }
   .hero-disc .disc-label { display: none; }
   .hero-owl { --u: 5; display: block; grid-area: 1 / 1; place-self: center; position: relative; z-index: 1; }
   .hero h1, .kicker { text-shadow: 0 0 18px var(--mp-bg), 0 0 6px var(--mp-bg); }
