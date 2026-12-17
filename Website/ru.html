@@ -56,7 +56,7 @@
 <link rel="apple-touch-icon" href="assets/icon/apple-touch-icon-180.png">
 
 <link rel="stylesheet" href="assets/tokens.css?v=45">
-<link rel="stylesheet" href="assets/site.css?v=65">
+<link rel="stylesheet" href="assets/site.css?v=66">
 <!-- The intro (see "The intro" in site.css): on every load, never with
      reduced motion. Decided here, before the first paint, so the page never
      flashes before it. -->
@@ -160,6 +160,8 @@
       <div class="disc-label">
         <img src="assets/img/mptree-mark-black.svg" alt="" width="26" height="26">
       </div>
+      <!-- The white owl of the app, on a portrait screen only (assets/owls.js). -->
+      <canvas class="hero-owl" data-owls="hero" aria-hidden="true"></canvas>
     </div>
 
     <div class="wrap hero-copy">
@@ -179,9 +181,10 @@
           <img src="assets/img/microsoft-store-badge.svg?v=48" alt="Скачать из Microsoft Store" width="161" height="44">
         </a>
       </div>
-      <!-- Real numbers from Play Console (rating 4.29, 2,611 downloads on
-           7 December 2026). Update them by hand; never round up. -->
-      <p class="proof"><span class="star" aria-hidden="true">★</span> 4,3 в Google Play <span class="dot" aria-hidden="true">·</span> более 2 500 загрузок</p>
+      <!-- Real numbers from Play Console (rating 4.29 on 7 December 2026;
+           3,500+ downloads from Caelan on 17 December 2026). Update them by
+           hand; never round up. -->
+      <p class="proof"><span class="star" aria-hidden="true">★</span> 4,3 в Google Play <span class="dot" aria-hidden="true">·</span> более 3 500 загрузок</p>
     </div>
 
   </section>
@@ -266,6 +269,8 @@
   <section id="get" class="section wrap">
     <div class="get" data-reveal>
       <h2>Скачать MPTree</h2>
+      <!-- Both owls beside the title, walking in (assets/owls.js). -->
+      <canvas class="get-owls" data-owls="get" aria-hidden="true"></canvas>
       <div class="cta cta-center">
         <a class="store-badge" href="https://play.google.com/store/apps/details?id=com.caelan.mptree&amp;hl=ru&amp;referrer=utm_source%3Dmp-tree.net%26utm_medium%3Dru"
            target="_blank" rel="noopener">
@@ -315,5 +320,6 @@
 </footer>
 
 <script src="assets/site.js?v=57" defer></script>
+<script src="assets/owls.js?v=1" defer></script>
 </body>
 </html>
