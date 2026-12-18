@@ -24,6 +24,9 @@ html, body {
    bottom rides along by a transform, so nothing is drawn anew. */
 html.mp-kb-ride [data-kb-ride] {
   translate: 0 calc(-1 * var(--mp-kb, 0px));
+  /* A layer of its own while it rides: each frame only moves it, nothing on
+     it or under it is painted again (18 Dec). */
+  will-change: translate;
 }
 /* The small player keeps a gap above the keys, growing in with the keyboard's
    first pixels (Caelan: "no space between the player and it"). */

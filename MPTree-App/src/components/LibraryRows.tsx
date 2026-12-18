@@ -48,6 +48,10 @@ export function BigRow({ art, title, count, lines, playing, picked, onClick, pre
       ref={rowRef}
       onClick={onClick}
       {...press}
+      // Android's Back swipe starts as a touch on the row and ends in a
+      // cancel, not an end: without this the hold ran on and picking started
+      // on Songs a moment later (Caelan, 18 Dec).
+      onTouchCancel={press?.onTouchEnd}
       style={{
         display: "flex", alignItems: "center", gap: 14, margin: "0 12px 10px", padding: 10,
         minHeight: BIG_ART + 20, boxSizing: "border-box", borderRadius: 20,
@@ -92,10 +96,10 @@ export function BigRow({ art, title, count, lines, playing, picked, onClick, pre
 
 /** A folder: the same soft tile and faint mark as an album without a cover
  *  (Caelan, 17 Dec: not black or white, like the albums). */
-export function FolderArt({ T: th }: { T: T }) {
+export function FolderArt({ T: th, mark = 54 }: { T: T; mark?: number }) {
   return (
     <div style={{ width: "100%", height: "100%", background: th.dim, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
+      <svg width={mark} height={mark} viewBox="0 0 64 64" aria-hidden="true">
         <path d="M6 18a6 6 0 0 1 6-6h11.5a5 5 0 0 1 3.6 1.5l3.4 3.5H52a6 6 0 0 1 6 6v20H6z" fill={th.text} opacity="0.1" />
         <rect x="6" y="23" width="52" height="29" rx="6" fill={th.text} opacity="0.14" />
       </svg>
@@ -105,10 +109,10 @@ export function FolderArt({ T: th }: { T: T }) {
 
 /** An album, as in Caelan's photos: its cover as a round disc on a soft tile,
  *  or without a cover a faint record with its hole. */
-export function AlbumDisc({ path, albumId, photo, T: th }: { path?: string; albumId?: number; photo?: string; T: T }) {
-  const found = useAlbumArt(path, albumId, !photo, false);
+export function AlbumDisc({ path, albumId, photo, T: th, mark = 62, big = false }: { path?: string; albumId?: number; photo?: string; T: T; mark?: number; big?: boolean }) {
+  const found = useAlbumArt(path, albumId, !photo, big);
   const cover = photo || found || undefined;
-  const d = 62;
+  const d = mark;
   return (
     <div style={{ width: "100%", height: "100%", background: th.dim, display: "flex", alignItems: "center", justifyContent: "center" }}>
       {cover ? (

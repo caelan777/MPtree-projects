@@ -33,11 +33,20 @@ export function Marquee({ text, align = "left", style }: {
       setRun(r => (r && r.dist === dist && r.gap === gap) ? r : { dist, gap, time: dist / SPEED / (1 - STILL) });
     };
     measure();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    // While the box is being resized (the player folding, growing or moving
+    // over), it is measured once it has come to rest, not on every frame of
+    // the movement: that read the layout again each frame and made the fold
+    // stutter (Caelan, 18 Dec).
+    let rest = 0, first = true;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+      if (first) { first = false; return; }
+      window.clearTimeout(rest);
+      rest = window.setTimeout(measure, 140);
+    }) : null;
     ro?.observe(b);
     // The font may arrive after the first measure, and change the width.
     document.fonts?.ready.then(measure).catch(() => {});
-    return () => ro?.disconnect();
+    return () => { ro?.disconnect(); window.clearTimeout(rest); };
   }, [text]);
 
   return (

@@ -39,6 +39,8 @@ public class MainActivity extends BridgeActivity {
      *  (SystemPlugin.takeAction). The MPTree TV launcher's Shuffle music button
      *  sends "shuffle": shuffle all songs. */
     static volatile String pendingAction = null;
+    /** MPTree is on screen: no note about new music then (NewMusicJob). */
+    static volatile boolean shown = false;
 
     private static void takeActionFrom(Intent intent) {
         if (intent == null) return;
@@ -140,6 +142,7 @@ public class MainActivity extends BridgeActivity {
         if (splash != null) dropSplash();
         splash = p;
         splashLeaving = false;
+        returning = splashSeen;
         if (splashSeen) {
             // The page is under it, as it was left: no mark to fly to.
             markSize = 0;
@@ -153,6 +156,10 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean splashSeen = false;
+    /** Back from the background, the mark stays a moment longer before it
+     *  fades: half a second more than it did (Caelan, 18 Dec). */
+    private static final long RETURN_HOLD_MS = 500;
+    private boolean returning = false;
 
     private void leaveSplash() {
         if (splash == null || splashLeaving) return;
@@ -160,7 +167,7 @@ public class MainActivity extends BridgeActivity {
         final SplashScreenViewProvider p = splash;
         // Never for long, whatever the page answers, or if it does not answer.
         handler.postDelayed(() -> dropSplash(p), PLACE_MAX_MS + 1200);
-        if (!pageIsReady || markSize <= 0) { fadeSplash(p, 0); return; }
+        if (!pageIsReady || markSize <= 0) { fadeSplash(p, returning ? RETURN_HOLD_MS : 0); return; }
         findMark(SystemClock.uptimeMillis() + PLACE_MAX_MS, null, 0, at -> {
             if (splash != p) return;
             long wait = 0;
@@ -283,6 +290,8 @@ public class MainActivity extends BridgeActivity {
             public void onPrepare(WindowInsetsAnimationCompat a) {
                 if ((a.getTypeMask() & ime) == 0) return;
                 keyboardMoving = true;
+                WindowInsetsCompat before = ViewCompat.getRootWindowInsets(content);
+                imeFrom = before != null ? before.getInsets(ime).bottom : 0;
                 // Before its first frame: going down, the page lets go of the
                 // room it made, so no strip of its ground shows above the
                 // falling keys while word of them is on its way (keyboard.ts).
@@ -292,10 +301,28 @@ public class MainActivity extends BridgeActivity {
             }
 
             @Override
+            public WindowInsetsAnimationCompat.BoundsCompat onStart(WindowInsetsAnimationCompat a, WindowInsetsAnimationCompat.BoundsCompat bounds) {
+                if ((a.getTypeMask() & ime) != 0) {
+                    // After onPrepare the root insets already stand where the
+                    // keyboard will end.
+                    WindowInsetsCompat after = ViewCompat.getRootWindowInsets(content);
+                    imeTo = after != null && after.isVisible(ime) ? after.getInsets(ime).bottom : 0;
+                    imeStartAt = SystemClock.uptimeMillis();
+                }
+                return bounds;
+            }
+
+            @Override
             public WindowInsetsCompat onProgress(WindowInsetsCompat insets, List<WindowInsetsAnimationCompat> running) {
                 boolean mine = false;
                 for (WindowInsetsAnimationCompat a : running) mine |= (a.getTypeMask() & ime) != 0;
-                if (mine && !strayKeyboard()) tellKeyboard(insets, false);
+                if (mine && !strayKeyboard()) {
+                    WindowInsetsAnimationCompat a = null;
+                    for (WindowInsetsAnimationCompat r : running) if ((r.getTypeMask() & ime) != 0) a = r;
+                    Integer ahead = a != null ? imeAhead(a) : null;
+                    if (ahead != null) tellKeyboardAt(ahead, false);
+                    else tellKeyboard(insets, false);
+                }
                 return insets;
             }
 
@@ -307,6 +334,41 @@ public class MainActivity extends BridgeActivity {
                 tellKeyboard(now != null && now.isVisible(ime) && !strayKeyboard() ? now : null, true);
             }
         });
+    }
+
+    // One frame ahead (Caelan, 18 Dec: "het moet perfect zijn"). Word of
+    // the keyboard reaches the page a frame after Android draws the keys
+    // there, so what rides along with it trailed the keys by that frame:
+    // going up the keys covered the player's edge, going down a strip of
+    // ground showed. The keyboard's own curve, duration and start are known,
+    // so the page is told where the keys will be when its frame shows.
+    private int imeFrom = 0, imeTo = 0;
+    private long imeStartAt = 0;
+
+    private Integer imeAhead(WindowInsetsAnimationCompat a) {
+        android.view.animation.Interpolator curve = a.getInterpolator();
+        long dur = a.getDurationMillis();
+        // A keyboard that drives its own motion gives no curve: say what is.
+        if (curve == null || dur <= 0 || imeStartAt == 0 || imeFrom == imeTo) return null;
+        float hz = 60f;
+        try {
+            android.view.Display d = getWindow().getDecorView().getDisplay();
+            if (d != null && d.getRefreshRate() > 1) hz = d.getRefreshRate();
+        } catch (Exception ignored) {}
+        float t = (SystemClock.uptimeMillis() - imeStartAt + 1000f / hz) / dur;
+        if (t >= 1f) return imeTo;
+        float f = curve.getInterpolation(Math.max(0f, t));
+        return Math.round(imeFrom + (imeTo - imeFrom) * f);
+    }
+
+    /** As tellKeyboard, for a keyboard height (in device pixels) worked out
+     *  rather than read from insets. */
+    private void tellKeyboardAt(int ime, boolean settled) {
+        WindowInsetsCompat built = new WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, ime))
+                .setVisible(WindowInsetsCompat.Type.ime(), ime > 0)
+                .build();
+        tellKeyboard(ime > 0 ? built : null, settled);
     }
 
     /** The keyboard is moving: its place is told frame by frame. */
@@ -403,6 +465,7 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         away = true;
+        shown = false;
         // While it is still on screen, so the page is whole when it comes back.
         askInsets();
     }
@@ -410,6 +473,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         away = false;
+        shown = true;
         strayUntil = SystemClock.uptimeMillis() + STRAY_MS;
         super.onResume();
         askInsets();

@@ -15,20 +15,20 @@ const HEIGHT = 312;
 
 const hex = (c: string, fallback: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
 
-export function DiscoverAd({ active, topInset, bottomInset, T }: {
+export function DiscoverAd({ active, insets, T }: {
   /** Discover is the page on show, with no list or card over its home. */
   active: boolean;
-  /** Where the header card ends and where the player starts, from the top and bottom. */
-  topInset: number;
-  bottomInset: number;
+  /** Where the header card ends and where the player starts, from the top and
+   *  bottom. A ref, read when it is needed: as numbers they changed on every
+   *  fold, and the whole page around the ad was built again for them, a slow
+   *  frame in the fold (Caelan, 18 Dec). */
+  insets: { readonly current: { topInset: number; bottomInset: number } };
   T: T;
 }) {
   const pro = usePro();
   const can = !pro && NATIVE_UNIT !== "" && Capacitor.getPlatform() === "android";
   const [loaded, setLoaded] = useState(false);
   const gap = useRef<HTMLDivElement | null>(null);
-  const insets = useRef({ topInset, bottomInset });
-  useEffect(() => { insets.current = { topInset, bottomInset }; }, [topInset, bottomInset]);
 
   // Asked for once Discover is first shown, and again after Pro is lost.
   useEffect(() => {
@@ -79,7 +79,7 @@ export function DiscoverAd({ active, topInset, bottomInset, T }: {
     };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); Ads.placeNative({ visible: false }).catch(() => {}); };
-  }, [loaded, active]);
+  }, [loaded, active, insets]);
 
   if (!loaded) return null;
   return <div ref={gap} aria-hidden="true" style={{ height: HEIGHT, margin: "18px 16px 0" }} />;

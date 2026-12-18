@@ -72,6 +72,18 @@ public class MusicScanner {
                 if (artist == null || artist.equals("<unknown>")) artist = "";
                 if (album  == null || album.equals("<unknown>"))  album  = "";
                 if (genre  == null) genre = "";
+                // A file without an album tag gets its folder's name as album
+                // from MediaStore, and every such file in that folder shares one
+                // album id. The lists read covers per album id, so all of them
+                // showed the cover of whichever one had a picture, a cover the
+                // player (which reads the file itself) said was not there and
+                // that could not be removed (Caelan, 18 Dec: eight downloads in
+                // one folder, one photo). Such songs are looked up by file.
+                if (albumId > 0 && uri != null) {
+                    String folder = new java.io.File(uri).getParentFile() != null
+                            ? new java.io.File(uri).getParentFile().getName() : "";
+                    if (album.isEmpty() || album.equalsIgnoreCase(folder)) albumId = 0L;
+                }
 
                 songs.add(new Song(title, artist, uri, dateAdded, duration,
                                    album, albumId, track, year, genre));

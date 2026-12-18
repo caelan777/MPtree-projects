@@ -17,6 +17,16 @@ export class MusicScannerWeb extends WebPlugin {
     // A beat of latency so the loading screen is actually seen, the way it is
     // on a real device rather than flashing past.
     await new Promise(r => setTimeout(r, 400));
+    // localStorage.mptree_dev_songs = "800" blows the library up to that many
+    // songs, the demo ones over and over, to try big lists for speed.
+    let many = 0;
+    try { many = Number(localStorage.getItem("mptree_dev_songs")) || 0; } catch { /* private mode */ }
+    if (many > DEMO_TRACKS.length) {
+      return { songs: Array.from({ length: many }, (_, i) => {
+        const t = DEMO_TRACKS[i % DEMO_TRACKS.length];
+        return { ...t, uri: `${t.uri}-${i}`, title: `${t.title} ${i}`, dateAdded: (t.dateAdded || 0) - i * 1000 };
+      }) };
+    }
     return { songs: DEMO_TRACKS.map(t => ({ ...t })) };
   }
 

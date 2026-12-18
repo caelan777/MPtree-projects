@@ -68,11 +68,29 @@ function notify(key: string) {
   if (subs) subs.forEach(fn => fn());
 }
 
+/** Pictures kept at most. Past it, the ones read longest ago that nothing
+ *  shows are let go (they are read again if they come back), so a long
+ *  session in a big library does not keep growing. */
+const KEEP = 1500;
+function trim() {
+  if (cache.size <= KEEP) return;
+  for (const key of cache.keys()) {
+    if (cache.size <= KEEP * 0.9) break;
+    if (!subscribers.get(key)?.size) cache.delete(key);
+  }
+}
+
 function pump() {
   while (inFlight < MAX_IN_FLIGHT && pending.length) {
     const key = pending.pop()!;
     queued.delete(key);
     if (cache.has(key) || active.has(key)) continue;
+    // Nobody shows it any more: the row scrolled away before its turn. A fast
+    // flick through a big library queued a cover for every row it passed,
+    // and the phone kept reading and handing over pictures nobody would see,
+    // long after the list had stopped: the app felt slow for a while (Caelan,
+    // 18 Dec). A row that comes back asks again.
+    if (!subscribers.get(key)?.size) continue;
     active.add(key);
     inFlight++;
 
@@ -100,6 +118,7 @@ function pump() {
         }
         retries.delete(key);
         cache.set(key, art ? `data:image/jpeg;base64,${art}` : null);
+        trim();
       })
       .catch(() => {
         // A file that cannot be read is treated as having no cover. Retrying

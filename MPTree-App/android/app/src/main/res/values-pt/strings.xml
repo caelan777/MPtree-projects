@@ -16,6 +16,8 @@
     <string name="widget_pro_sub">Toque para abrir o MPTree</string>
     <string name="channel_new_music">Música nova</string>
     <string name="new_songs_sub">Toque para ouvir no MPTree</string>
+    <string name="new_song_sub">Música nova · Toque para ouvir</string>
+    <string name="new_songs_play">Toque para ouvir todas</string>
     <plurals name="new_songs">
         <item quantity="one">Uma música nova</item>
         <item quantity="other">%d músicas novas</item>

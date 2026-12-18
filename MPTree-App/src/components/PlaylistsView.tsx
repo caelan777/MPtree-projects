@@ -316,8 +316,14 @@ export const PlaylistsView: React.FC<Props> = ({
   // When App switches to the Songs tab while a detail view is open, collapse
   // back to the playlist list. Without this the detail stays "open" in the
   // background, keeping the page-swipe disabled even on the Songs page.
+  // On Songs a hold that is still counting is thrown away, and one that fires
+  // anyway does nothing: Android's Back swipe leaves a hold running on the
+  // row under the finger, and picking then came up over Songs (Caelan, 18 Dec).
+  const onSongsRef = useRef(!!resetToListSignal);
+  onSongsRef.current = !!resetToListSignal;
   useEffect(() => {
     if (resetToListSignal) {
+      for (const p of [gPress.current, plPress.current, alPress.current]) { if (p.timer) { clearTimeout(p.timer); p.timer = null; } p.held = false; }
       setView("list");
       setActiveId(null);
       setActiveSmartId(null);
@@ -454,9 +460,19 @@ export const PlaylistsView: React.FC<Props> = ({
     // Only this list scrolls (scrollIntoView could move the page around it).
     const t = setTimeout(() => {
       const el = scrollBodyRef.current, row = currentRowRef.current;
-      if (!el || !row) return;
-      const box = el.getBoundingClientRect(), r = row.getBoundingClientRect();
-      const target = el.scrollTop + r.top - box.top - (el.clientHeight - r.height) / 2;
+      if (!el) return;
+      let target: number;
+      if (row) {
+        const box = el.getBoundingClientRect(), r = row.getBoundingClientRect();
+        target = el.scrollTop + r.top - box.top - (el.clientHeight - r.height) / 2;
+      } else {
+        // Out of the drawn window of a long list: found by its place in it.
+        const list = view === "group" ? groupSongs : view === "detail" ? playlistSongs : smartPlaylistSongs;
+        const idx = list.findIndex(x => x.id === currentSongId);
+        const at = rowsTopAt();
+        if (idx < 0 || at == null) return;
+        target = at + idx * rowH - (el.clientHeight - rowH) / 2;
+      }
       const top = Math.max(0, Math.min(Math.round(target), el.scrollHeight - el.clientHeight));
       if (Math.abs(top - el.scrollTop) < 2) return;
       onAutoScroll?.();
@@ -506,7 +522,7 @@ export const PlaylistsView: React.FC<Props> = ({
     const p = plPress.current;
     p.x = x; p.y = y; p.held = false;
     if (p.timer) clearTimeout(p.timer);
-    p.timer = setTimeout(() => { p.timer = null; p.held = true; onHaptic?.(); setReordering(true); }, 500);
+    p.timer = setTimeout(() => { p.timer = null; if (onSongsRef.current) return; p.held = true; onHaptic?.(); setReordering(true); }, 500);
   };
   const plPressMove = (x: number, y: number) => {
     const p = plPress.current;
@@ -549,7 +565,7 @@ export const PlaylistsView: React.FC<Props> = ({
     const p = alPress.current;
     p.x = x; p.y = y; p.held = false;
     if (p.timer) clearTimeout(p.timer);
-    p.timer = setTimeout(() => { p.timer = null; p.held = true; onHaptic?.(); setAlbumEdit(true); }, 500);
+    p.timer = setTimeout(() => { p.timer = null; if (onSongsRef.current) return; p.held = true; onHaptic?.(); setAlbumEdit(true); }, 500);
   };
   const alPressMove = (x: number, y: number) => {
     const p = alPress.current;
@@ -675,9 +691,9 @@ export const PlaylistsView: React.FC<Props> = ({
         onClick={handleClick}
         onTouchStart={e => { lastTouchAt.current = Date.now(); startPress(e.touches[0].clientX, e.touches[0].clientY); }}
         onTouchMove={e => movePress(e.touches[0].clientX, e.touches[0].clientY)}
-        onTouchEnd={endPress}
-        onTouchCancel={endPress}
-        onMouseDown={e => { if (Date.now() - lastTouchAt.current > 1500) startPress(e.clientX, e.clientY); }}
+        onTouchEnd={() => { lastTouchAt.current = Date.now(); endPress(); }}
+        onTouchCancel={() => { lastTouchAt.current = Date.now(); endPress(); }}
+        onMouseDown={e => { if (Date.now() - lastTouchAt.current > 1000) startPress(e.clientX, e.clientY); }}
         onMouseMove={e => movePress(e.clientX, e.clientY)}
         onMouseUp={endPress}
         onMouseLeave={endPress}
@@ -743,19 +759,78 @@ export const PlaylistsView: React.FC<Props> = ({
     [smartPlaylists, activeSmartId]
   );
 
+  // Looked up by id (songById, above): finding each song in the whole
+  // library made a big playlist in a big library slow to open.
   const playlistSongs = useMemo(() => {
     if (!activePlaylist) return [];
     return activePlaylist.songIds
-      .map(id => songs.find(s => s.id === id))
+      .map(id => songById.get(id))
       .filter((s): s is Song => !!s);
-  }, [activePlaylist, songs]);
+  }, [activePlaylist, songById]);
 
   const smartPlaylistSongs = useMemo(() => {
     if (!activeSmartPlaylist) return [];
     return activeSmartPlaylist.songIds
-      .map(id => songs.find(s => s.id === id))
+      .map(id => songById.get(id))
       .filter((s): s is Song => !!s);
-  }, [activeSmartPlaylist, songs]);
+  }, [activeSmartPlaylist, songById]);
+
+  // ── Long lists: only the rows near the screen ─────────────────────────────
+  // A folder, album or playlist drew every one of its songs the moment it
+  // opened: with hundreds the opening stood still for a while and the
+  // animation was lost (Caelan, 18 Dec, "the bigger ones are slower to
+  // open"). Now a long list draws the rows on screen and a few around them;
+  // spacers above and below keep its full height, so the scrollbar and the
+  // scroll position are as before. Every row is rowH high, which makes this
+  // simple arithmetic.
+  const WIN_MIN = 40, WIN_PAD = 10, WIN_STEP = 8;
+  const openKey = `${view}|${activeId ?? ""}|${activeSmartId ?? ""}|${activeGroup ? activeGroup.kind + ":" + activeGroup.key : ""}`;
+  const screenRows = Math.ceil((typeof window === "undefined" ? 900 : window.innerHeight) / rowH) + 2;
+  const [win, setWin] = useState<{ key: string; from: number; to: number }>({ key: openKey, from: 0, to: screenRows + WIN_PAD });
+  // A new list starts at its top (the scroller is sent there on every view).
+  if (win.key !== openKey) setWin({ key: openKey, from: 0, to: screenRows + WIN_PAD });
+  const rowsTopRef = useRef<HTMLDivElement | null>(null);
+  /** Where the first row is in the scroller's content, or null. */
+  const rowsTopAt = () => {
+    const el = scrollBodyRef.current, mark = rowsTopRef.current;
+    if (!el || !mark) return null;
+    return mark.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+  };
+  const measureWin = useCallback(() => {
+    const el = scrollBodyRef.current;
+    const at = rowsTopAt();
+    if (!el || at == null) return;
+    const first = Math.floor((el.scrollTop - at) / rowH) - WIN_PAD;
+    const last = Math.ceil((el.scrollTop + el.clientHeight - at) / rowH) + WIN_PAD;
+    const from = Math.max(0, Math.floor(first / WIN_STEP) * WIN_STEP);
+    const to = Math.max(from + screenRows, Math.ceil(last / WIN_STEP) * WIN_STEP);
+    setWin(w => (w.key === openKey && w.from === from && w.to === to) ? w : { key: openKey, from, to });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey, rowH, screenRows]);
+  const winRaf = useRef(0);
+  const onWinScroll = () => {
+    if (winRaf.current) return;
+    winRaf.current = requestAnimationFrame(() => { winRaf.current = 0; measureWin(); });
+  };
+  useEffect(() => () => cancelAnimationFrame(winRaf.current), []);
+  // The card going away for picking moves every row: the window follows.
+  useLayoutEffect(() => { measureWin(); }, [measureWin, selectMode]);
+  useEffect(() => {
+    window.addEventListener("resize", measureWin);
+    return () => window.removeEventListener("resize", measureWin);
+  }, [measureWin]);
+  /** A list's rows: all of a short one, the window of a long one. */
+  const windowed = (list: Song[], row: (song: Song, idx: number) => React.ReactNode) => {
+    if (list.length <= WIN_MIN) return list.map(row);
+    const from = Math.min(win.from, list.length), to = Math.min(Math.max(win.to, from), list.length);
+    return (
+      <>
+        <div ref={rowsTopRef} data-rows-gap="" aria-hidden="true" style={{ height: from * rowH }} />
+        {list.slice(from, to).map((song, i) => row(song, from + i))}
+        <div data-rows-gap="" aria-hidden="true" style={{ height: (list.length - to) * rowH }} />
+      </>
+    );
+  };
 
   // ── Moving songs: the drag ────────────────────────────────────────────────
   /** The song at `from` (in the list as shown) goes to `to`. Songs of the
@@ -1158,9 +1233,31 @@ export const PlaylistsView: React.FC<Props> = ({
   }, [insetInside, sticky, onInsetJump]);
   // Each view starts at its top. They share one scroller, so a playlist
   // opened from far down the list used to open scrolled down as far.
+  const lastViewRef = useRef(view);
   useLayoutEffect(() => {
     const el = scrollBodyRef.current;
-    if (el && el.scrollTop > 0) el.scrollTop = 0;
+    const was = lastViewRef.current;
+    lastViewRef.current = view;
+    const back = view === "list" && (was === "detail" || was === "smartDetail" || was === "group");
+    if (el && back && listScrollRef.current > 0) {
+      const top = Math.min(listScrollRef.current, el.scrollHeight - el.clientHeight);
+      listScrollRef.current = 0;
+      if (Math.abs(el.scrollTop - top) > 1) { onAutoScroll?.(); el.scrollTop = top; }
+    } else if (el && el.scrollTop > 0) el.scrollTop = 0;
+    // Back from a playlist, folder or album: the list comes up the way the
+    // songs came up when it opened, instead of being there all at once.
+    if (el && back && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const box = el.getBoundingClientRect();
+      const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
+      let i = 0;
+      for (const item of Array.from(el.querySelectorAll<HTMLElement>(":scope > *, :scope > [data-list-body] > *"))) {
+        const r = item.getBoundingClientRect();
+        if (!r.height || r.bottom < box.top || r.top > box.bottom || item.getAttribute("aria-hidden") === "true") continue;
+        item.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 200, delay: i * 18, easing: ease, fill: "backwards" });
+        if (++i >= 10) break;
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, activeId, activeSmartId]);
   const rootTransition  = animateInsets ? `padding-top ${FOLD_MOTION}` : "none";
 
@@ -1176,7 +1273,11 @@ export const PlaylistsView: React.FC<Props> = ({
   const openFreshRef = useRef(false);
   const openFrom = (row: Element, thumb?: Element | null) => {
     openFromRef.current = { box: row.getBoundingClientRect(), thumb: thumb?.getBoundingClientRect() ?? null };
+    listScrollRef.current = scrollBodyRef.current?.scrollTop ?? 0;
   };
+  // Where the list was scrolled to when something in it was opened: back
+  // from it, you land there again instead of at the top (Caelan, 18 Dec).
+  const listScrollRef = useRef(0);
   useLayoutEffect(() => {
     const from = openFromRef.current;
     const fresh = openFreshRef.current;
@@ -1222,7 +1323,9 @@ export const PlaylistsView: React.FC<Props> = ({
       { duration: 250, delay: 180, easing: ease, fill: "backwards" },
     );
     let row = card.nextElementSibling as HTMLElement | null;
+    if (row?.hasAttribute("data-rows-gap")) row = row.nextElementSibling as HTMLElement | null;
     for (let i = 0; row && i < 10; i++, row = row.nextElementSibling as HTMLElement | null) {
+      if (row.hasAttribute("data-rows-gap")) break;
       row.animate([{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], { duration: 200, delay: 110 + i * 21, easing: ease, fill: "backwards" });
     }
   }, [view, activeId, activeSmartId]);
@@ -1362,11 +1465,15 @@ export const PlaylistsView: React.FC<Props> = ({
     playingFrom === src ? (isPlaying ? "on" : "paused") : undefined;
   const gPress = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; held: boolean }>({ timer: null, x: 0, y: 0, held: false });
   const gStart = (key: string, x: number, y: number) => {
-    if (groupPick) return;
+    // A new finger: the tap of the press before is no longer coming. Cleared
+    // while picking too, or the first tap after a hold was swallowed when
+    // the phone sent no tap for the hold itself (Caelan, 18 Dec).
     const p = gPress.current;
-    p.x = x; p.y = y; p.held = false;
+    p.held = false;
+    if (groupPick) return;
+    p.x = x; p.y = y;
     if (p.timer) clearTimeout(p.timer);
-    p.timer = setTimeout(() => { p.timer = null; p.held = true; onHaptic?.(); setGroupPick(new Set([key])); }, 500);
+    p.timer = setTimeout(() => { p.timer = null; if (onSongsRef.current) return; p.held = true; onHaptic?.(); setGroupPick(new Set([key])); }, 500);
   };
   const gMove = (x: number, y: number) => {
     const p = gPress.current;
@@ -1376,8 +1483,8 @@ export const PlaylistsView: React.FC<Props> = ({
   const groupPress = (key: string) => ({
     onTouchStart: (e: React.TouchEvent) => { lastTouchAt.current = Date.now(); gStart(key, e.touches[0].clientX, e.touches[0].clientY); },
     onTouchMove: (e: React.TouchEvent) => gMove(e.touches[0].clientX, e.touches[0].clientY),
-    onTouchEnd: gEnd,
-    onMouseDown: (e: React.MouseEvent) => { if (Date.now() - lastTouchAt.current > 1500) gStart(key, e.clientX, e.clientY); },
+    onTouchEnd: () => { lastTouchAt.current = Date.now(); gEnd(); },
+    onMouseDown: (e: React.MouseEvent) => { if (Date.now() - lastTouchAt.current > 1000) gStart(key, e.clientX, e.clientY); },
     onMouseMove: (e: React.MouseEvent) => gMove(e.clientX, e.clientY),
     onMouseUp: gEnd,
     onMouseLeave: gEnd,
@@ -1609,6 +1716,7 @@ export const PlaylistsView: React.FC<Props> = ({
                       onTouchStart={e => { if (!reordering) plPressStart(e.touches[0].clientX, e.touches[0].clientY); }}
                       onTouchMove={reordering ? undefined : e => plPressMove(e.touches[0].clientX, e.touches[0].clientY)}
                       onTouchEnd={reordering ? undefined : plPressEnd}
+                      onTouchCancel={reordering ? undefined : plPressEnd}
                       onMouseDown={e => plPressStart(e.clientX, e.clientY)}
                       onMouseMove={e => plPressMove(e.clientX, e.clientY)}
                       onMouseUp={plPressEnd}
@@ -1836,6 +1944,7 @@ export const PlaylistsView: React.FC<Props> = ({
           const top = (e.target as HTMLDivElement).scrollTop;
           if ((top > 0) !== bodyScrolled) setBodyScrolled(top > 0);
           onBodyScroll?.(top);
+          onWinScroll();
         }}
         style={{
           flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch", touchAction: "pan-y", overflowAnchor: "none",
@@ -1871,7 +1980,7 @@ export const PlaylistsView: React.FC<Props> = ({
             ) : ordering ? (
               playlistSongs.map((song, idx) => renderOrderRow(song, idx))
             ) : (
-              playlistSongs.map((song, idx) => (
+              windowed(playlistSongs, (song, idx) => (
                 <React.Fragment key={song.id}>{renderSongRow({ song, idx, list: playlistSongs, inPlaylist: true })}</React.Fragment>
               ))
             )}
@@ -1899,7 +2008,7 @@ export const PlaylistsView: React.FC<Props> = ({
                 </div>
               </div>
             ) : (
-              smartPlaylistSongs.map((song, idx) => (
+              windowed(smartPlaylistSongs, (song, idx) => (
                 <React.Fragment key={song.id}>{renderSongRow({ song, idx, list: smartPlaylistSongs, inPlaylist: false })}</React.Fragment>
               ))
             )}
@@ -1912,15 +2021,21 @@ export const PlaylistsView: React.FC<Props> = ({
           <>
             {renderCard({
               source: groupSource, name: openGroup?.name ?? "",
-              icon: activeGroup.kind === "folder"
-                ? <svg width="52" height="52" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2.5 6.5A2 2 0 0 1 4.5 4.5h4.2l2 2.2h8.8a2 2 0 0 1 2 2v9.8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" /></svg>
-                : <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.6" /></svg>,
+              // The same marks as the rows that open them, only bigger
+              // (Caelan, 18 Dec: inside they were other icons).
+              icon: (
+                <div style={{ position: "absolute", inset: 0, borderRadius: 14, overflow: "hidden" }}>
+                  {activeGroup.kind === "folder"
+                    ? <FolderArt T={t} mark={112} />
+                    : <AlbumDisc path={activeGroup.key ? groupSongs[0]?.uri : undefined} albumId={activeGroup.key ? groupSongs[0]?.albumId : undefined} photo={activeGroup.key && groupSongs[0] ? meta[groupSongs[0].id]?.customPhoto : undefined} T={t} mark={112} big />}
+                </div>
+              ),
               list: groupSongs, own: false,
               onDelete: activeGroup.kind === "album" && groupSongs.length ? () => onBinMany(groupSongs.map(x => x.id)) : undefined,
             })}
             {groupSongs.length === 0
               ? emptyNote(tr("Nothing here yet"))
-              : groupSongs.map((song, idx) => (
+              : windowed(groupSongs, (song, idx) => (
                 <React.Fragment key={song.id}>{renderSongRow({ song, idx, list: groupSongs, inPlaylist: false, from: groupSource })}</React.Fragment>
               ))}
             <div style={{ height: bottomInset, transition: insetTransition }} aria-hidden="true" />

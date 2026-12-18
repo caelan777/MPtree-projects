@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { whenStill } from "../motion";
 import { CHRISTMAS_SLEEVES, xmasWall, prewarmXmasWall, wallSleeve } from "../xmas";
 import { getLook, useLook } from "../look";
 import { DiscoverAd } from "./DiscoverAd";
@@ -209,11 +210,14 @@ function DiscoverViewInner({
     setPopAll(false);
     [POPULAR, ...SHELVES].forEach(s => {
       const load = s === POPULAR
-        ? loadShelf(s).catch(() => loadShelf(POPULAR_ALL).then(tracks => { setPopAll(true); return tracks; }))
+        ? loadShelf(s).catch(() => loadShelf(POPULAR_ALL).then(tracks => { whenStill(() => setPopAll(true)); return tracks; }))
         : loadShelf(s);
-      load
-        .then(tracks => setShelves(prev => ({ ...prev, [s.key]: tracks })))
-        .catch(() => setShelves(prev => ({ ...prev, [s.key]: "error" })));
+      // A shelf that arrives waits for a fold to finish, and is then drawn
+      // as work a tap can interrupt (motion.ts): drawing it redraws the whole
+      // page, and a fold that met it stuttered (Caelan, 18 Dec).
+      const put = (v: FreeTrack[] | "error") =>
+        whenStill(() => startTransition(() => setShelves(prev => ({ ...prev, [s.key]: v }))));
+      load.then(tracks => put(tracks)).catch(() => put("error"));
     });
   }, []);
 
@@ -473,19 +477,31 @@ function DiscoverViewInner({
   // the padding stays and the content moves with the header by a transform,
   // over the same time and curve, so that fold does not lay out the ~2900
   // elements on the page on every frame.
+  //
+  // Scrolled down, the padding is now left as it is (Caelan, 18 Dec: nothing
+  // may make the fold stutter). Changing it and the scroll position together
+  // showed nothing, yet laid the whole page out again: one frame of 50 to 67
+  // ms on every fold, at a phone's speed. The room it leaves is above what is
+  // on screen, and by the time the list is back at its top the header has
+  // opened again and the two agree.
   const baseRef = useRef(topInset);
   const prevInset = useRef(topInset);
   const jumpRef = useRef(0);
+  const heldRef = useRef(false);
   if (topInset !== prevInset.current) {
     const el = rootScrollRef.current;
-    if (el && el.scrollTop > 0) {
-      jumpRef.current += topInset - prevInset.current;
+    if (topInset === baseRef.current) heldRef.current = false;
+    else if (el && el.scrollTop > 0) heldRef.current = true;
+    else if (heldRef.current) {
+      // At the top with the padding still held, and the header not back as
+      // it was: take the room now, as before.
+      heldRef.current = false;
       baseRef.current = topInset;
     }
     prevInset.current = topInset;
   }
   const pad = baseRef.current;
-  const shift = topInset - pad;
+  const shift = heldRef.current ? 0 : topInset - pad;
   const [scrolled, setScrolled] = useState(false);
   useLayoutEffect(() => {
     const el = rootScrollRef.current;
@@ -507,7 +523,7 @@ function DiscoverViewInner({
     offsetRef.current = 1;
     sc?.scrollTo({ top: 0 });
     fetchList(o, 0)
-      .then(tracks => { if (token === listToken.current) setList(l => l && { ...l, tracks, more: tracks.length > 0 && !o.artist, busy: false }); })
+      .then(tracks => whenStill(() => { if (token === listToken.current) startTransition(() => setList(l => l && { ...l, tracks, more: tracks.length > 0 && !o.artist, busy: false })); }))
       .catch(() => { if (token === listToken.current) setList(l => l && { ...l, busy: false, error: true }); });
   };
   const loadMore = () => {
@@ -517,12 +533,12 @@ function DiscoverViewInner({
     offsetRef.current += 1;
     setList({ ...list, busy: true });
     fetchList(list, page)
-      .then(more => { if (token === listToken.current) setList(l => {
+      .then(more => whenStill(() => { if (token === listToken.current) startTransition(() => setList(l => {
         if (!l) return l;
         const have = new Set(l.tracks.map(x => x.id));
         const fresh = more.filter(x => !have.has(x.id));
         return { ...l, tracks: [...l.tracks, ...fresh], more: fresh.length > 0, busy: false };
-      }); })
+      })); }))
       .catch(() => { if (token === listToken.current) setList(l => l && { ...l, busy: false }); });
   };
   const closeList = () => { listToken.current++; setList(null); };
@@ -590,9 +606,16 @@ function DiscoverViewInner({
     );
   };
 
+  // A row's cover is at most 48 px: Audius's 150 px picture is sharp enough
+  // there and a tenth of the 480 px one to decode and hold. The home keeps
+  // well over a hundred covers in memory, and at 480 px that was over 100 MB
+  // of pictures for the phone to decode and shuffle while scrolling (Caelan,
+  // 18 Dec: Discover still lags).
+  const smallArt = (url: string, size: number | string) =>
+    typeof size === "number" && size <= 64 ? url.replace("/480x480.", "/150x150.") : url;
   const cover = (track: FreeTrack, size: number | string, radius: number) => (
     <div data-cover="" style={{ width: size, height: typeof size === "number" ? size : undefined, aspectRatio: "1", borderRadius: radius, overflow: "hidden", background: T.card, border: `1px solid ${T.border}`, flexShrink: 0, position: "relative" }}>
-      {track.art && <img src={track.art} alt="" loading="lazy" decoding="async" draggable={false} onError={e => nextArt(track, e.currentTarget)} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
+      {track.art && <img src={smallArt(track.art, size)} alt="" loading="lazy" decoding="async" draggable={false} onError={e => nextArt(track, e.currentTarget)} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
       {preview?.track.id === track.id && preview.playing && (
         <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" }}>
           {preview.loading ? <Spinner size={typeof size === "number" && size < 60 ? 18 : 28} /> : <Bars size={typeof size === "number" && size < 60 ? 16 : 24} />}
@@ -612,6 +635,33 @@ function DiscoverViewInner({
     : placeOf(track) === "songs"
     ? <span>{t("In your Songs")}</span>
     : <><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{track.artist}</span>{chip(track)}{extra && <span style={{ flexShrink: 0 }}>{extra}</span>}</>;
+
+  // Rows skipped off screen are laid out the first time they scroll into
+  // view, all of them in the frames of that first scroll: the first flick
+  // after opening stopped for a third of a second, just as the header folded
+  // (Caelan, 18 Dec). So they are laid out ahead, two at a time, whenever
+  // nothing moves (motion.ts), and the first scroll only has to draw them.
+  useEffect(() => {
+    if (!shown) return;
+    const root = rootScrollRef.current;
+    if (!root) return;
+    for (const el of root.querySelectorAll<HTMLElement>("[data-warm]")) delete el.dataset.warm;
+    let stop = false;
+    let timer: number | undefined;
+    const step = () => whenStill(() => {
+      if (stop) return;
+      const batch = [...root.querySelectorAll<HTMLElement>('[style*="content-visibility"]:not([data-warm])')].slice(0, 2);
+      if (!batch.length) return;
+      for (const el of batch) { el.dataset.warm = ""; el.style.contentVisibility = "visible"; }
+      void root.offsetHeight;
+      requestAnimationFrame(() => {
+        for (const el of batch) el.style.contentVisibility = "auto";
+        if (!stop) timer = window.setTimeout(step, 40);
+      });
+    });
+    timer = window.setTimeout(step, 400);
+    return () => { stop = true; window.clearTimeout(timer); };
+  }, [shelves, shown]);
 
   const tileW = small ? 132 : 150;
   // A row off screen is not drawn at all (content-visibility). The home is
@@ -781,6 +831,8 @@ function DiscoverViewInner({
   // The ad's gap shows only on the page's home, with nothing over it.
   const adActive = open && !list && !card;
   const adBottom = preview ? playerBottom + 62 : bottomInset;
+  const adInsets = useRef({ topInset, bottomInset: adBottom });
+  adInsets.current = { topInset, bottomInset: adBottom };
   const homeView = useMemo(() => (
           <div>
             {/* More music elsewhere: the sites themselves, never a search on
@@ -791,11 +843,11 @@ function DiscoverViewInner({
             </div>
             <div style={{ padding: "10px 16px 0" }}>{ownCard()}</div>
             {popularSection()}
-            <DiscoverAd active={adActive} topInset={topInset} bottomInset={adBottom} T={T} />
+            <DiscoverAd active={adActive} insets={adInsets} T={T} />
             {artistsSection()}{SHELVES.map(s => shelf(s))}
           </div>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [shelves, saved, dl, libraryNames, binNames, previewKey, small, T, ownLink, adActive, topInset, adBottom]);
+  ), [shelves, saved, dl, libraryNames, binNames, previewKey, small, T, ownLink, adActive]);
   const listView = useMemo(() => !list ? null : (
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 8px 6px" }}>

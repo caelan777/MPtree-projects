@@ -1,4 +1,5 @@
 import React, { Activity, startTransition, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from "react";
+import { holdForMotion } from "./motion";
 import { viewW, sideW, applyColumn, sideOnRight, setSideOnRight } from "./utils";
 import { SidePlayer } from "./components/SidePlayer";
 import { createPortal, flushSync } from "react-dom";
@@ -1286,7 +1287,17 @@ export default function App() {
   const TH = tinted(paletteFor(theme, look.dark, look.light));
   // Discover's palette: the dark one, on pure black. A dark theme keeps its
   // own shade for the rest (Lantern's green), a light one takes the plain dark.
-  const discoverTH = { ...(isDarkPalette(TH) ? TH : { ...TH, ...DARK }), bg: "#000000" };
+  // Kept as the same object while its colours stay: Discover keeps its whole
+  // page drawn for as long as its palette is the same one, and a new object
+  // on every render of the app drew all of it again on every fold (18 Dec).
+  const discoverTHNext = { ...(isDarkPalette(TH) ? TH : { ...TH, ...DARK }), bg: "#000000" };
+  const discoverTHRef = useRef(discoverTHNext);
+  {
+    const a = discoverTHRef.current as unknown as Record<string, unknown>, b = discoverTHNext as unknown as Record<string, unknown>;
+    const ks = Object.keys(b);
+    if (ks.length !== Object.keys(a).length || ks.some(k => a[k] !== b[k])) discoverTHRef.current = discoverTHNext;
+  }
+  const discoverTH = discoverTHRef.current;
   // What the style draws on the ground: Aviela's flowers or Lantern's light.
   const ground = styleTint === LANTERN_GREEN ? lanternBackdrop(theme === "dark") : groundFlowersOf(wornFlowers(look));
   const background = useBackground();
@@ -3091,9 +3102,34 @@ export default function App() {
       showToast(t("Shuffling all songs"));
     };
   });
+  // The note about new music tapped (NewMusicJob): the songs are looked for
+  // again, Songs is shown newest first from the top, and the newest plays in
+  // the small player; with several new, the rest follow it (Caelan, 18 Dec).
+  const playNewestRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    playNewestRef.current = () => {
+      const go = (all: Song[]) => {
+        const list = withoutHidden(all, hiddenSet).slice().sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));
+        if (!list.length) return;
+        if (discoverOpenRef.current) leaveDiscover();
+        setPage("songs"); setFilter("newest"); setSearch(""); setArtistFilter(null); setNewSince(0);
+        setPlayerExpanded(false); openedByDragRef.current = false;
+        openChrome();
+        setPlayMode("off"); setPlaySource(null);
+        playContextRef.current = list;
+        setQueue(list); playSong(list[0], list);
+        window.setTimeout(() => scrollRef.current?.scrollTo({ top: 0 }), 80);
+      };
+      if (holdScanRef.current) { go(songsRef.current); return; }
+      scanMusic().then(go).catch(() => go(songsRef.current));
+    };
+  });
   useEffect(() => {
     if (!libraryReady) return;
-    const take = () => { System.takeAction().then(r => { if (r.action === "shuffle") shuffleAllRef.current(); }).catch(() => {}); };
+    const take = () => { System.takeAction().then(r => {
+      if (r.action === "shuffle") shuffleAllRef.current();
+      else if (r.action === "newsongs") playNewestRef.current();
+    }).catch(() => {}); };
     take();
     const sub = CapApp.addListener("resume", take);
     return () => { sub.then(h => h.remove()); };
@@ -3354,14 +3390,20 @@ export default function App() {
   });
 
   // ── Select mode tap handler ───────────────────────────────────────────────
-  // When the last long press started picking. The lift of that same finger
-  // can arrive as a tap, and by then the list has moved up under it (the
-  // header made way for the selection bar), so it picked the row below too.
-  const longPressAtRef = useRef(0);
-  // `at` is the tap's event time, on the same clock as performance.now().
-  const handleTap = (song: Song, at?: number) => {
+  // The press that started picking. The lift of that same finger can arrive
+  // as a tap, and then it took the song straight back out (or, once the list
+  // had moved up for the selection bar, picked the row below). It was only
+  // swallowed within 700 ms of the long press, so a finger held a little
+  // longer found nothing picked and had to tap again (Caelan, 18 Dec). Now
+  // the tap of that press is swallowed however long it was held, and the
+  // next finger down clears it, whether that tap came or not.
+  const longPressHeldRef = useRef(false);
+  // A finger is followed by mouse events the browser makes up for it. Those
+  // must not start a press of their own.
+  const lastTouchEndRef = useRef(0);
+  const handleTap = (song: Song) => {
+    if (longPressHeldRef.current) { longPressHeldRef.current = false; return; }
     if (selectMode) {
-      if (at != null && at - longPressAtRef.current < 700) return;
       setSelected(prev => { const next = new Set(prev); if (next.has(song.id)) next.delete(song.id); else next.add(song.id); return next; });
       return;
     }
@@ -3390,14 +3432,16 @@ export default function App() {
     setQueue(displayList); playSong(song, displayList);
   };
 
-  const onPressStart = (id: string, clientX: number, clientY: number) => {
+  const onPressStart = (id: string, clientX: number, clientY: number, mouse = false) => {
+    if (mouse && performance.now() - lastTouchEndRef.current < 1000) return;
+    longPressHeldRef.current = false;
     pressStartX.current = clientX;
     pressStartY.current = clientY;
     // Long-press now starts multi-select, the standard Android gesture. The
     // per-song actions moved to the "⋮" button, so this no longer has to
     // double as a hidden menu trigger.
     pressTimer.current = setTimeout(() => {
-      longPressAtRef.current = performance.now();
+      longPressHeldRef.current = true;
       hapticImpact("medium");
       setSelectMode(true);
       setSelected(prev => { const next = new Set(prev); next.add(id); return next; });
@@ -3412,6 +3456,13 @@ export default function App() {
     }
   };
   const onPressEnd  = () => { if (pressTimer.current) clearTimeout(pressTimer.current); };
+  const onTouchPressEnd = () => { lastTouchEndRef.current = performance.now(); onPressEnd(); };
+  // A hold on a song that is still counting when the page changes is dropped,
+  // or picking could start by itself on the Songs page a moment after you got
+  // there (Caelan, 18 Dec).
+  useEffect(() => {
+    if (pressTimer.current) { clearTimeout(pressTimer.current); pressTimer.current = null; }
+  }, [page, discoverOpen]);
 
   // ── Edit ──────────────────────────────────────────────────────────────────
   const applyEdit = (s: Song, u: { customName?: string; customArtist?: string; customPhoto?: string | null }) => {
@@ -4071,6 +4122,27 @@ export default function App() {
   const selecting = selectMode || playlistSelecting;
   const chromeCollapsed = !selecting && !chromeOpen;
   const playerHidden    = chromeCollapsed && playerFolded;
+  // The card and the player fold over CHROME_MOTION (0.24 s): work that can
+  // wait, such as Discover's shelves coming in, waits until they are done
+  // (motion.ts). A little over, for the last frame.
+  const foldShape = `${chromeCollapsed}|${playerHidden}|${selecting}`;
+  const foldShapeRef = useRef(foldShape);
+  useLayoutEffect(() => {
+    if (foldShapeRef.current === foldShape) return;
+    foldShapeRef.current = foldShape;
+    holdForMotion(300);
+  }, [foldShape]);
+  // A finger on the screen is usually a scroll about to start, and a scroll
+  // is what folds the header: nothing that can wait starts while it is there.
+  useEffect(() => {
+    const down = () => holdForMotion(400);
+    document.addEventListener("touchstart", down, { passive: true, capture: true });
+    document.addEventListener("touchmove", down, { passive: true, capture: true });
+    return () => {
+      document.removeEventListener("touchstart", down, true);
+      document.removeEventListener("touchmove", down, true);
+    };
+  }, []);
   // The small player also slides away on Discover (Caelan, 11 Dec): only the
   // card, so the Songs list behind Discover keeps its padding and does not move.
   const miniGone        = playerHidden || discoverOpen;
@@ -4118,17 +4190,37 @@ export default function App() {
   const SELECT_INSET    = dims.cardTop - 2 + SELECT_TOP_H + 6;
   const songsInset      = selecting ? SELECT_INSET : chromeCollapsed ? COLLAPSED_INSET : dims.cardTop + dims.innerH + 2 + 14;
   const playlistsInset  = selecting ? SELECT_INSET : chromeCollapsed ? COLLAPSED_INSET : dims.cardTop + (dims.innerH - dims.extraH) + 2 + 14;
+  // Discover keeps the top it had while it is scrolled down: a fold there
+  // changes nothing you can see on it (the room is above the screen), and a
+  // new number drew all of Discover again, a slow frame on every fold
+  // (Caelan, 18 Dec). At its top it follows, as the header opens there.
+  const discoverInsetRef = useRef(songsInset);
+  if (!discoverOpen || lastDiscoverScrollTopRef.current <= 0) discoverInsetRef.current = songsInset;
+  const discoverInset = discoverInsetRef.current;
   // Folding or unfolding the card while the list is scrolled: the list's top
   // padding changes at once, and the scroll position moves by the same amount,
   // so the rows on screen do not move at all. At the very top the list moves
   // with the card instead, which is what makes room for it.
+  //
+  // The scroll position makes up for the fold whenever it has room to: when
+  // it is further down than the top moves. Only with less room (it stops at
+  // 0) does the list move with the card, as at the very top; otherwise the
+  // rows would jump the rest of the way in one frame. Measured from the live
+  // scroll position and the real change, not a fixed distance: a margin of a
+  // row there made the list fly up to fill the gap on an ordinary fold while
+  // scrolling (Caelan, 18 Dec: "dat hoeft niet").
   const prevSongsInset = useRef(songsInset);
+  const insetDelta = songsInset - prevSongsInset.current;
+  const liveTop = scrollRef.current?.scrollTop ?? listScrollTop;
+  const listDeep = insetDelta >= 0 ? liveTop > 0 : liveTop >= -insetDelta;
+  const listDeepRef = useRef(listDeep);
+  listDeepRef.current = listDeep;
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const delta = songsInset - prevSongsInset.current;
     prevSongsInset.current = songsInset;
     if (!el || !delta) return;
-    if (el.scrollTop > 0) {
+    if (el.scrollTop > 0 && listDeepRef.current) {
       insetJumpRef.current = true;
       el.scrollTop += delta;
     }
@@ -4202,12 +4294,15 @@ export default function App() {
     close: () => { leaveDiscover(); setPage("songs"); },
     preview: () => { if (isPlayingRef.current) void togglePlay(); },
     saved: discoverSaved,
-    scroll: top => handleChromeScroll(top, lastDiscoverScrollTopRef, "discover"),
+    // While Discover scrolls, what it loads waits too (motion.ts): the fold
+    // a scroll sets off then never meets a page of new covers being laid out.
+    scroll: top => { holdForMotion(250); handleChromeScroll(top, lastDiscoverScrollTopRef, "discover"); },
     unbin: discoverUnbin,
     play: discoverPlay,
   };
 
   const toggleChrome = () => {
+    holdForMotion(300);
     hapticImpact("light");
     setChromeAnimate(true);
     const next = !chromeOpen;
@@ -4509,11 +4604,11 @@ export default function App() {
         data-song-row=""
         onTouchStart={e => onPressStart(song.id, e.touches[0].clientX, e.touches[0].clientY)}
         onTouchMove={e => onPressMove(e.touches[0].clientX, e.touches[0].clientY)}
-        onTouchEnd={onPressEnd} onTouchCancel={onPressEnd}
-        onMouseDown={e => onPressStart(song.id, e.clientX, e.clientY)}
+        onTouchEnd={onTouchPressEnd} onTouchCancel={onTouchPressEnd}
+        onMouseDown={e => onPressStart(song.id, e.clientX, e.clientY, true)}
         onMouseMove={e => onPressMove(e.clientX, e.clientY)}
         onMouseUp={onPressEnd} onMouseLeave={onPressEnd}
-        onClick={e => handleTap(song, e.timeStamp)}
+        onClick={() => handleTap(song)}
         style={{ width: cellW, cursor: "pointer", minWidth: 0 }}>
         <div style={{
           position: "relative", width: cellW, height: cellW, borderRadius: corner,
@@ -4741,7 +4836,10 @@ export default function App() {
               fontSize: 13, fontWeight: 700, fontFamily: "inherit", whiteSpace: "nowrap", overflow: "hidden", flexShrink: 0,
               background: on ? CT.accent : "transparent",
               color: on ? CT.playBtnFg : CT.muted,
-              transition: `background 0.2s, color 0.2s, max-width ${fold}, padding ${fold}, opacity ${fold}`,
+              // The fill moves at once, in both directions. Faded, it started
+              // while the phone was still building the new page, and the tab
+              // flickered black on the way in or out (Caelan, 18 Dec, twice).
+              transition: `max-width ${fold}, padding ${fold}, opacity ${fold}`,
             });
             return (
               <div style={{ display: "flex", alignItems: "center", minWidth: 0 }}>
@@ -5134,7 +5232,7 @@ export default function App() {
                 // Scrolled down, the top is not animated: it changes at once and
                 // the scroll position makes up for it, so the rows stay put.
                 // Under Discover nobody sees it: no animation to lay out per frame.
-                transition: discoverOpen ? "none" : listScrolled ? move("padding-bottom") : move("padding-top", "padding-bottom"),
+                transition: discoverOpen ? "none" : listScrolled && listDeep ? move("padding-bottom") : move("padding-top", "padding-bottom"),
                 overflowAnchor: "none",
               }}
               data-tour="songs"
@@ -5212,11 +5310,11 @@ export default function App() {
                             data-song-row=""
                             onTouchStart={e => onPressStart(song.id, e.touches[0].clientX, e.touches[0].clientY)}
                             onTouchMove={e => onPressMove(e.touches[0].clientX, e.touches[0].clientY)}
-                            onTouchEnd={onPressEnd} onTouchCancel={onPressEnd}
-                            onMouseDown={e => onPressStart(song.id, e.clientX, e.clientY)}
+                            onTouchEnd={onTouchPressEnd} onTouchCancel={onTouchPressEnd}
+                            onMouseDown={e => onPressStart(song.id, e.clientX, e.clientY, true)}
                             onMouseMove={e => onPressMove(e.clientX, e.clientY)}
                             onMouseUp={onPressEnd} onMouseLeave={onPressEnd}
-                            onClick={e => handleTap(song, e.timeStamp)}
+                            onClick={() => handleTap(song)}
                             style={{
                               display: "flex", alignItems: "center", padding: "0 8px", margin: "0 8px", gap: 10, cursor: "pointer",
                               height: LINE_H, boxSizing: "border-box",
@@ -5466,7 +5564,7 @@ export default function App() {
               open={discoverOpen}
               warm={discoverDragging}
               panelRef={discoverPanelRef}
-              topInset={songsInset}
+              topInset={discoverInset}
               bottomInset={bottomH}
               playerBottom={playerBottom}
               songsTabRef={songsTabRef}

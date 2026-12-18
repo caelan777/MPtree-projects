@@ -16,6 +16,8 @@
     <string name="widget_pro_sub">Нажмите, чтобы открыть MPTree</string>
     <string name="channel_new_music">Новая музыка</string>
     <string name="new_songs_sub">Нажмите, чтобы слушать в MPTree</string>
+    <string name="new_song_sub">Новая песня · Нажмите, чтобы слушать</string>
+    <string name="new_songs_play">Нажмите, чтобы слушать их</string>
     <plurals name="new_songs">
         <item quantity="one">%d новая песня</item>
     <item quantity="few">%d новые песни</item>
