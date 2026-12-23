@@ -1,4 +1,4 @@
-import { lazy, Suspense, createElement, type ComponentType, type ComponentProps } from "react";
+import { lazy, Suspense, createElement, useState, type ComponentType, type ComponentProps } from "react";
 
 // ─── SHEETS LOADED WHEN NEEDED ─────────────────────────────────────────────
 // The big sheets that only open now and then (Personalise, Cut, the
@@ -19,7 +19,11 @@ function sheet<C extends ComponentType<any>>(load: () => Promise<C>) {
   const loadAndKeep = () => load().then(c => { ready = c; return c; });
   const Lazy = lazy(async () => ({ default: await loadAndKeep() }));
   const LazySheet = function LazySheet(props: ComponentProps<C>) {
-    if (ready) return createElement(ready as ComponentType<ComponentProps<C>>, props);
+    // Decided once, as it opens. It used to look again on every draw: a sheet
+    // opened while its file was still being read was then built anew a moment
+    // later, which lost what was typed and took the keyboard away (22 Dec).
+    const [here] = useState(() => ready);
+    if (here) return createElement(here as ComponentType<ComponentProps<C>>, props);
     return createElement(Suspense, { fallback: null }, createElement(Lazy as ComponentType<ComponentProps<C>>, props));
   };
   LazySheet.load = loadAndKeep;

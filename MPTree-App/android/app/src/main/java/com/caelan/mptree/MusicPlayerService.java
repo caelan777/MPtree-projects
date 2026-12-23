@@ -158,7 +158,7 @@ public class MusicPlayerService extends Service {
 
     public void setCrossfadeDuration(int ms) {
         crossfadeDurationMs = Math.max(0, ms);
-        if (engine != null) engine.setCrossfadeMs(crossfadeDurationMs);
+        if (engine != null) engine.setCrossfadeMs(sleepAtTrackEnd ? 0 : crossfadeDurationMs);
     }
 
 
@@ -299,6 +299,25 @@ public class MusicPlayerService extends Service {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    // ── The sleep timer ───────────────────────────────────────────────────────
+    // Kept here since 22 Dec 2026. The page counted by itself, and Android
+    // stands the page still once the screen is off: exactly when someone falls
+    // asleep to music, it never stopped. A song that plays keeps the phone
+    // awake (keepAwake), so the time runs on here.
+    private boolean sleepAtTrackEnd = false;
+    private Runnable sleepListener;
+    public void setOnSleepListener(Runnable l) { sleepListener = l; }
+    private final Runnable sleepNow = () -> { pause(); if (sleepListener != null) sleepListener.run(); };
+
+    /** After ms, or at the end of the song that plays; 0 and false: off. */
+    public void setSleepTimer(long ms, boolean atTrackEnd) {
+        mainHandler.removeCallbacks(sleepNow);
+        sleepAtTrackEnd = atTrackEnd;
+        // The last song plays to its end: nothing fades in over it.
+        if (engine != null) engine.setCrossfadeMs(atTrackEnd ? 0 : crossfadeDurationMs);
+        if (ms > 0) mainHandler.postDelayed(sleepNow, ms);
     }
 
     // ── Timers ────────────────────────────────────────────────────────────────
@@ -499,6 +518,8 @@ public class MusicPlayerService extends Service {
             persistNowPlaying();
             if (isPlaying) startTickers();
             notifyStateChange();
+            // Stop at the end of the song: the next one stands ready, paused.
+            if (byItself && sleepAtTrackEnd) { setSleepTimer(0, false); sleepNow.run(); }
         }
 
         @Override public void onEnd(AudioEngine.Item it) {
@@ -511,6 +532,7 @@ public class MusicPlayerService extends Service {
             persistNowPlaying();
             notifyStateChange();
             if (completionListener != null) completionListener.onTrackComplete();
+            if (sleepAtTrackEnd) { setSleepTimer(0, false); sleepNow.run(); }
             // Ended because what was left does not play: say that too.
             if (badInARow > 0) reportBad();
         }
@@ -1263,6 +1285,8 @@ public class MusicPlayerService extends Service {
     // SharedPreferences. It survives the WebView being frozen and the process
     // being killed, so background auto-advance still shows the right cover.
     private static final String ART_PREFS = "mptree_track_art";
+    /** In place of a photo: this song shows no cover at all. */
+    private static final String NO_ART = "none";
 
     private File customArtFile(String trackPath) {
         if (trackPath == null || trackPath.isEmpty()) return null;
@@ -1287,6 +1311,9 @@ public class MusicPlayerService extends Service {
 
             if (dataUrl == null || dataUrl.isEmpty()) {
                 prefs.edit().remove(trackPath).apply();
+            } else if (NO_ART.equals(dataUrl)) {
+                // The photo was taken off: not the file's own either.
+                prefs.edit().putString(trackPath, NO_ART).apply();
             } else {
                 try {
                     if (!dir.exists()) dir.mkdirs();
@@ -1299,8 +1326,8 @@ public class MusicPlayerService extends Service {
                     bounds.inJustDecodeBounds = true;
                     BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
                     int sample = 1;
-                    int longest = Math.max(bounds.outWidth, bounds.outHeight);
-                    while (longest / sample > ART_MAX_PX) sample *= 2;
+                    int shortest = Math.min(bounds.outWidth, bounds.outHeight);
+                    while (shortest / (sample * 2) >= ART_MAX_PX) sample *= 2;
 
                     BitmapFactory.Options opts = new BitmapFactory.Options();
                     opts.inSampleSize = sample;
@@ -1366,7 +1393,8 @@ public class MusicPlayerService extends Service {
             // A cover the user picked wins over whatever is embedded in the file.
             File custom = customArtFile(path);
             Bitmap decoded = custom != null ? decodeCustomArt(custom) : null;
-            if (decoded == null) decoded = decodeEmbeddedArt(path);
+            if (decoded == null && !NO_ART.equals(getSharedPreferences(ART_PREFS, Context.MODE_PRIVATE).getString(path, null)))
+                decoded = smaller(CoverArt.fit(decodeEmbeddedArt(path), true), 720);
             final Bitmap ready = decoded;
             mainHandler.post(() -> {
                 // If the track changed again while we were decoding, drop this result.
@@ -1451,8 +1479,8 @@ public class MusicPlayerService extends Service {
             BitmapFactory.decodeFile(at, bounds);
 
             int sample = 1;
-            int longest = Math.max(bounds.outWidth, bounds.outHeight);
-            while (longest / sample > ART_MAX_PX) sample *= 2;
+            int shortest = Math.min(bounds.outWidth, bounds.outHeight);
+            while (shortest / (sample * 2) >= ART_MAX_PX) sample *= 2;
 
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
@@ -1477,8 +1505,8 @@ public class MusicPlayerService extends Service {
             BitmapFactory.decodeByteArray(picture, 0, picture.length, bounds);
 
             int sample = 1;
-            int longest = Math.max(bounds.outWidth, bounds.outHeight);
-            while (longest / sample > ART_MAX_PX) sample *= 2;
+            int shortest = Math.min(bounds.outWidth, bounds.outHeight);
+            while (shortest / (sample * 2) >= ART_MAX_PX) sample *= 2;
 
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
@@ -1498,7 +1526,7 @@ public class MusicPlayerService extends Service {
      * thread is never blocked.
      */
     public interface ArtBase64Callback { void onResult(String base64); }
-    public void getAlbumArtBase64Async(String path, ArtBase64Callback cb) {
+    public void getAlbumArtBase64Async(String path, boolean square, ArtBase64Callback cb) {
         artExecutor.execute(() -> {
             String result = "";
             if (path != null && !path.isEmpty()) {
@@ -1507,7 +1535,7 @@ public class MusicPlayerService extends Service {
                     retriever.setDataSource(path);
                     byte[] picture = retriever.getEmbeddedPicture();
                     if (picture != null && picture.length > 0) {
-                        result = android.util.Base64.encodeToString(picture, android.util.Base64.NO_WRAP);
+                        result = android.util.Base64.encodeToString(CoverArt.fit(picture, square), android.util.Base64.NO_WRAP);
                     }
                 } catch (Exception ignored) {
                 } finally {
@@ -1539,11 +1567,12 @@ public class MusicPlayerService extends Service {
             // fall back to cracking the file open ourselves.
             byte[] picture = null;
             if (albumId > 0) {
-                Bitmap albumArt = loadAlbumThumb(albumId, maxPx);
+                // Asked for larger than shown: of a wide one only the middle is kept.
+                Bitmap albumArt = smaller(CoverArt.fit(loadAlbumThumb(albumId, Math.round(maxPx * 1.8f)), true), maxPx);
                 if (albumArt != null) {
                     try {
                         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                        albumArt.compress(Bitmap.CompressFormat.JPEG, 80, out);
+                        albumArt.compress(Bitmap.CompressFormat.JPEG, 88, out);
                         result = android.util.Base64.encodeToString(
                                 out.toByteArray(), android.util.Base64.NO_WRAP);
                     } catch (Exception ignored) {
@@ -1568,12 +1597,13 @@ public class MusicPlayerService extends Service {
                         BitmapFactory.decodeByteArray(picture, 0, picture.length, bounds);
 
                         int sample = 1;
-                        int longest = Math.max(bounds.outWidth, bounds.outHeight);
-                        while (longest / sample > maxPx * 2) sample *= 2;
+                        int shortest = Math.min(bounds.outWidth, bounds.outHeight);
+                        // The short side counts: a wide one is cut to its middle.
+                        while (shortest / (sample * 2) >= maxPx) sample *= 2;
 
                         BitmapFactory.Options opts = new BitmapFactory.Options();
                         opts.inSampleSize = sample;
-                        Bitmap decoded = BitmapFactory.decodeByteArray(picture, 0, picture.length, opts);
+                        Bitmap decoded = CoverArt.fit(BitmapFactory.decodeByteArray(picture, 0, picture.length, opts), true);
                         if (decoded != null) {
                             int w = decoded.getWidth(), h = decoded.getHeight();
                             int longEdge = Math.max(w, h);
@@ -1587,7 +1617,7 @@ public class MusicPlayerService extends Service {
                                 scaled = decoded;
                             }
                             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                            scaled.compress(Bitmap.CompressFormat.JPEG, 80, out);
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 88, out);
                             result = android.util.Base64.encodeToString(
                                     out.toByteArray(), android.util.Base64.NO_WRAP);
                         }
@@ -1600,6 +1630,16 @@ public class MusicPlayerService extends Service {
             }
             cb.onResult(result);
         });
+    }
+
+    private static Bitmap smaller(Bitmap b, int maxPx) {
+        if (b == null) return null;
+        int longEdge = Math.max(b.getWidth(), b.getHeight());
+        if (longEdge <= maxPx) return b;
+        float f = (float) maxPx / longEdge;
+        Bitmap out = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * f)), Math.max(1, Math.round(b.getHeight() * f)), true);
+        if (out != b) b.recycle();
+        return out;
     }
 
     private void updateMediaSessionMetadata() {

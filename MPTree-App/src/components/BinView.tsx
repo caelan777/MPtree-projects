@@ -84,7 +84,7 @@ export function BinView({ removedSongs, meta, onRestore, onDeleteForever, onEmpt
       <PageInStyle />
       {/* The app draws edge to edge, so a full-screen page has to step over the
           status bar itself. Without this the close button sat under the clock. */}
-      <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "calc(env(safe-area-inset-top, 0px) + 8px) 16px 8px 10px", borderBottom: deleted ? "none" : `1px solid ${T.border}` }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "calc(env(safe-area-inset-top, 0px) + 8px) 16px 8px 10px" }}>
         <BackButton onClick={onClose} T={T} />
         <span style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.01em", color: T.text }}>{t("Removed Songs")}</span>
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
@@ -101,7 +101,7 @@ export function BinView({ removedSongs, meta, onRestore, onDeleteForever, onEmpt
       </div>
 
       {deleted && (
-        <div style={{ padding: "0 16px 12px", borderBottom: `1px solid ${T.border}` }}>
+        <div style={{ padding: "0 16px 12px" }}>
           <div role="tablist" style={{ display: "flex", gap: 2, background: T.surface, borderRadius: 12, padding: 3, border: `1px solid ${T.border}` }}>
             {tabBtn("bin", t("In the bin"), removedSongs.length)}
             {tabBtn("deleted", t("Deleted here"), deleted.length)}
@@ -127,7 +127,7 @@ export function BinView({ removedSongs, meta, onRestore, onDeleteForever, onEmpt
           {removedSongs.map(song => {
             const isCurrent = currentSongId === song.id;
             return (
-            <div key={song.id} style={{ display: "flex", alignItems: "center", padding: "10px 16px", gap: 10, borderBottom: `1px solid ${T.border}`, background: isCurrent ? T.card : "transparent" }}>
+            <div key={song.id} style={{ display: "flex", alignItems: "center", padding: "10px 16px", gap: 10, background: isCurrent ? T.card : "transparent" }}>
               <div
                 onClick={() => { if (isCurrent) onTogglePlay(); else onPlaySong(song, removedSongs); }}
                 style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, cursor: "pointer" }}
@@ -220,7 +220,7 @@ function DeletedList({ deleted, onRestore, T }: { deleted: Deleted[]; onRestore:
         )}
       </div>
       {deleted.map(d => (
-        <div key={d.fp} style={{ display: "flex", alignItems: "center", padding: "10px 16px", gap: 10, borderBottom: `1px solid ${T.border}`, opacity: d.canRestore ? 1 : 0.45 }}>
+        <div key={d.fp} style={{ display: "flex", alignItems: "center", padding: "10px 16px", gap: 10, opacity: d.canRestore ? 1 : 0.45 }}>
           <div style={{ width: 44, height: 44, borderRadius: 8, background: T.dim, flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 600, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.title}</div>

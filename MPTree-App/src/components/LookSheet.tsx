@@ -1248,7 +1248,7 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
             </div>
           </div>
 
-          <div style={{ paddingBottom: 24 }}>
+          <div style={{ paddingBottom: changed && page === "main" ? 24 : "calc(env(safe-area-inset-bottom, 0px) + 24px)" }}>
             {page === "main" ? (
               <div style={{ padding: "0 16px" }}>
                 <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", margin: "4px 4px 8px" }}>
@@ -1655,7 +1655,7 @@ export function LookSheet({ theme, onSetTheme, onApplyTheme, rows = [], songCoun
             option on show and no Pro, that way is Pro (whose page has the ad
             for a day too). */}
         {changed && page === "main" && (
-          <div style={{ flexShrink: 0, padding: "12px 20px 22px", borderTop: `1px solid ${T.border}` }}>
+          <div style={{ flexShrink: 0, padding: "12px 20px calc(env(safe-area-inset-bottom, 0px) + 22px)", borderTop: `1px solid ${T.border}` }}>
             <button onClick={needsPro ? () => setQuick(true) : apply} style={sh.saveBtn}>{keepLabel}</button>
           </div>
         )}

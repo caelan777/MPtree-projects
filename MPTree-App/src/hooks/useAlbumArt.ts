@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { artKey, peekArt, requestArt, subscribeArt } from "../artCache";
+import { artHidden, artKey, peekArt, requestArt, subscribeArt } from "../artCache";
 
 /**
  * The cover for a song, or null while unknown / when it has none.
@@ -21,6 +21,8 @@ export function useAlbumArt(
   enabled: boolean,
   /** A bigger picture, for the grid layouts. */
   big = false,
+  /** Also when it was taken off: for the screen that can put it back. */
+  evenHidden = false,
 ): string | null {
   const key = enabled && path ? (big ? "big|" : "") + artKey(path, albumId) : undefined;
 
@@ -29,7 +31,7 @@ export function useAlbumArt(
     return subscribeArt(key, onChange);
   }, [key]);
 
-  const getSnapshot = useCallback(() => (key ? peekArt(key) ?? null : null), [key]);
+  const getSnapshot = useCallback(() => (key && (evenHidden || !artHidden(path)) ? peekArt(key) ?? null : null), [key, path, evenHidden]);
 
   const art = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 

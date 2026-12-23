@@ -166,6 +166,76 @@ public class SystemPlugin extends Plugin {
         call.resolve();
     }
 
+    /** What was copied last, as text: for "Paste" on the lyrics page. Only on
+     *  that tap; Android itself says so on screen. */
+    @PluginMethod
+    public void readClipboard(PluginCall call) {
+        String text = "";
+        try {
+            android.content.ClipboardManager cm = getContext().getSystemService(android.content.ClipboardManager.class);
+            ClipData clip = cm == null ? null : cm.getPrimaryClip();
+            if (clip != null && clip.getItemCount() > 0) {
+                CharSequence s = clip.getItemAt(0).coerceToText(getContext());
+                if (s != null) text = s.toString();
+            }
+        } catch (Exception ignored) { /* nothing to paste, then */ }
+        JSObject ret = new JSObject();
+        ret.put("text", text);
+        call.resolve(ret);
+    }
+
+    // ── The Permissions page in Settings (Caelan, 22 Dec) ────────────────────
+    /** What Android allows MPTree now, and whether it tells of new songs.
+     *  Asks nothing. */
+    @PluginMethod
+    public void getPermissions(PluginCall call) {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        ret.put("notifications", androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled());
+        ret.put("ringtone", Build.VERSION.SDK_INT < 23 || android.provider.Settings.System.canWrite(ctx));
+        ret.put("newSongs", ctx.getSharedPreferences(NewMusicJob.PREFS, Context.MODE_PRIVATE).getBoolean("notes", true));
+        call.resolve(ret);
+    }
+
+    /** "notifications": Android's question while it may still be asked, and
+     *  otherwise its page for them. "ringtone": the switch for changing
+     *  system settings. */
+    @PluginMethod
+    public void openPermission(PluginCall call) {
+        Context ctx = getContext();
+        boolean ringtone = "ringtone".equals(call.getString("which"));
+        if (!ringtone && Build.VERSION.SDK_INT >= 33) {
+            String post = "android.permission.POST_NOTIFICATIONS";
+            android.content.SharedPreferences p = ctx.getSharedPreferences(NewMusicJob.PREFS, Context.MODE_PRIVATE);
+            boolean canAsk = !p.getBoolean("askedNotify", false) || getActivity().shouldShowRequestPermissionRationale(post);
+            if (ctx.checkSelfPermission(post) != PackageManager.PERMISSION_GRANTED && canAsk) {
+                p.edit().putBoolean("askedNotify", true).apply();
+                try { getActivity().requestPermissions(new String[] { post }, 7302); call.resolve(); return; } catch (Exception ignored) { /* its page, then */ }
+            }
+        }
+        Uri app = Uri.fromParts("package", ctx.getPackageName(), null);
+        Intent page;
+        if (ringtone) page = new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, app);
+        else if (Build.VERSION.SDK_INT >= 26) page = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+        else page = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app);
+        try {
+            ctx.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            // A phone without that page: the app's own page in Settings.
+            try { ctx.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+        }
+        call.resolve();
+    }
+
+    /** Whether the note about new songs is shown (NewMusicJob). */
+    @PluginMethod
+    public void setNewSongNotes(PluginCall call) {
+        getContext().getSharedPreferences(NewMusicJob.PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("notes", Boolean.TRUE.equals(call.getBoolean("on", true))).apply();
+        call.resolve();
+    }
+
     @PluginMethod
     public void getDeviceInfo(PluginCall call) {
         JSObject ret = new JSObject();

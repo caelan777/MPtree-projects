@@ -830,9 +830,6 @@ function DiscoverViewInner({
   const previewKey = preview ? `${preview.track.id}|${preview.playing}|${preview.loading}` : "";
   // The ad's gap shows only on the page's home, with nothing over it.
   const adActive = open && !list && !card;
-  const adBottom = preview ? playerBottom + 62 : bottomInset;
-  const adInsets = useRef({ topInset, bottomInset: adBottom });
-  adInsets.current = { topInset, bottomInset: adBottom };
   const homeView = useMemo(() => (
           <div>
             {/* More music elsewhere: the sites themselves, never a search on
@@ -843,7 +840,7 @@ function DiscoverViewInner({
             </div>
             <div style={{ padding: "10px 16px 0" }}>{ownCard()}</div>
             {popularSection()}
-            <DiscoverAd active={adActive} insets={adInsets} T={T} />
+            <DiscoverAd active={adActive} T={T} />
             {artistsSection()}{SHELVES.map(s => shelf(s))}
           </div>
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -940,7 +937,7 @@ function DiscoverViewInner({
       {passes.map(p => <Wall key={p.id} up={p.up} />)}
 
       {failNote && (
-        <div role="status" style={{ position: "absolute", left: 12, right: 12, bottom: preview ? playerBottom + 62 + 16 : bottomInset + 8, background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 18, padding: "12px 12px 12px 16px", fontSize: 14, fontWeight: 600, lineHeight: 1.4, boxShadow: "0 10px 36px rgba(0,0,0,0.35)", display: "flex", alignItems: "center", gap: 10 }}>
+        <div role="status" data-over-ad="" style={{ position: "absolute", left: 12, right: 12, bottom: preview ? playerBottom + 62 + 16 : bottomInset + 8, background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 18, padding: "12px 12px 12px 16px", fontSize: 14, fontWeight: 600, lineHeight: 1.4, boxShadow: "0 10px 36px rgba(0,0,0,0.35)", display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ flex: 1, minWidth: 0 }}>{failNote.msg}</span>
           {failNote.retry && (
             <button onClick={() => { const tr = failNote.retry!; setFailNote(null); void download(tr, null, true); }}
@@ -955,6 +952,7 @@ function DiscoverViewInner({
       {preview && (
         <div
           data-fly=""
+          data-over-ad=""
           onClick={() => setCard({ track: preview.track })}
           role="button"
           aria-label={t("Open")}

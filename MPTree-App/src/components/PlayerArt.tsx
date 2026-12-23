@@ -69,9 +69,9 @@ function Cover({ size, photo, title, onPhoto, T }: { size: number; photo?: strin
         <img src={photo} alt={title} draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", userSelect: "none" }} />
       ) : (
         // No cover: the mark, on the tile a song without a cover has in the
-        // list (white in Black), so the two read as the same thing.
-        <div role="img" aria-label={title} style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", background: T.coverBg ?? T.dim }}>
-          <Logo size={Math.round(size * 0.42)} color={T.coverBg ? "#111111" : T.text} />
+        // list, so the two read as the same thing.
+        <div role="img" aria-label={title} style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", background: T.dim }}>
+          <Logo size={Math.round(size * 0.42)} color={T.text} />
         </div>
       )}
     </div>

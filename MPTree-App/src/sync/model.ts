@@ -486,14 +486,17 @@ export type Applied = {
 };
 
 function recToMeta(rec: SongRec | undefined, current: SongMeta | undefined, coverOf: ApplyInput["coverOf"]): SongMeta | undefined {
-  if (!rec) return undefined;
-  const m: SongMeta = {};
+  // Two things the account does not know, kept as this phone has them.
+  const here: SongMeta = { ...(current?.noCover && !rec?.customPhoto ? { noCover: true } : {}) };
+  if (!rec) return clean(here);
+  const m: SongMeta = { ...here };
   for (const f of META_FIELDS) if (rec[f] !== undefined) (m as Record<string, unknown>)[f] = rec[f];
   const h = coverHash(rec.customPhoto);
   if (h) {
     const pic = coverOf(h);
     // A cover whose picture has not come down yet: keep what is here.
     if (pic) m.customPhoto = pic; else if (current?.customPhoto) m.customPhoto = current.customPhoto; else delete m.customPhoto;
+    if (current?.photoFromFile && m.customPhoto === current.customPhoto) m.photoFromFile = true;
   }
   return clean(m);
 }

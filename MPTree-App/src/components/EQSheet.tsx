@@ -28,6 +28,8 @@ interface Props {
   /** The sleep timer, here since 3 Dec (Caelan): a deadline, or the end of the song. */
   sleepUntil:        number | null;
   sleepEndOfTrack:   boolean;
+  /** The minutes picked for the one that runs. */
+  sleepMinutes:      number | null;
   hasCurrentSong:    boolean;
   onSetSleepTimer:   (minutes: number | "endOfTrack" | null) => void;
   onClose:           () => void;
@@ -108,7 +110,7 @@ function indexFromMs(ms: number): number {
 export function EQSheet({
   eqInfo, eqEnabled, bandLevels, crossfadeMs,
   onToggleEnabled, onLevelsChange, onCrossfadeChange, onClose, T,
-  sleepUntil, sleepEndOfTrack, hasCurrentSong, onSetSleepTimer,
+  sleepUntil, sleepEndOfTrack, sleepMinutes, hasCurrentSong, onSetSleepTimer,
 }: Props) {
 
   // What was changed here; until then the levels the app has, also when the
@@ -219,7 +221,7 @@ export function EQSheet({
             </button>
           )}
 
-          <SleepCard until={sleepUntil} endOfTrack={sleepEndOfTrack} hasSong={hasCurrentSong} onSet={onSetSleepTimer} card={card} head={head} T={T} />
+          <SleepCard until={sleepUntil} endOfTrack={sleepEndOfTrack} minutes={sleepMinutes} hasSong={hasCurrentSong} onSet={onSetSleepTimer} card={card} head={head} T={T} />
         </div>
       </div>
     </div>
@@ -228,11 +230,13 @@ export function EQSheet({
 
 // ─── the sleep timer ─────────────────────────────────────────────────────────
 // Pauses after 15 to 60 minutes, or at the end of the song that plays. While
-// one runs, the time left counts down in its corner.
+// one runs, the time left counts down in its corner. A tap on the one that
+// runs, or Cancel, turns it off. Nothing moves or comes up: Cancel is always
+// there, grey while there is nothing to cancel.
 const SLEEP_PRESETS = [15, 30, 45, 60];
 
-function SleepCard({ until, endOfTrack, hasSong, onSet, card, head, T }: {
-  until: number | null; endOfTrack: boolean; hasSong: boolean;
+function SleepCard({ until, endOfTrack, minutes, hasSong, onSet, card, head, T }: {
+  until: number | null; endOfTrack: boolean; minutes: number | null; hasSong: boolean;
   onSet: (minutes: number | "endOfTrack" | null) => void;
   card: React.CSSProperties; head: React.CSSProperties; T: T;
 }) {
@@ -246,31 +250,33 @@ function SleepCard({ until, endOfTrack, hasSong, onSet, card, head, T }: {
   const left = (() => {
     if (endOfTrack) return t("End of track");
     if (until == null) return t("Off");
-    const sec = Math.round(Math.max(0, until - now) / 1000);
+    // `now` stood still while no timer ran: right after the tap more than the
+    // whole time seemed left ("15:40"), and the 30 lit up instead of the 15.
+    const sec = Math.min((minutes ?? 60) * 60, Math.round(Math.max(0, until - now) / 1000));
     return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
   })();
   const chip = (on: boolean): React.CSSProperties => ({
     flex: "1 1 0", minWidth: 0, height: 36, borderRadius: 18, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer",
     border: `1px solid ${on ? T.accent : T.border}`, background: on ? T.accent : "transparent", color: on ? T.playBtnFg : T.text,
   });
-  // Which preset is running: the one closest to what is left, rounded up.
-  const runningMin = until != null ? SLEEP_PRESETS.find(m => (until - now) / 60000 <= m) : undefined;
+  // The one that was tapped, until it is over. It was worked out from the time
+  // left, so 30 turned into 15 half way.
+  const runningMin = until != null ? minutes : null;
   return (
     <div style={card}>
       <div style={head}><span>{t("Sleep Timer")}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{left}</span></div>
       <div style={{ display: "flex", gap: 6, marginTop: 14 }}>
         {SLEEP_PRESETS.map(min => (
-          <button key={min} className="mp-au-chip" onClick={() => onSet(min)} style={chip(runningMin === min)}>{t("{n}m", { n: min })}</button>
+          <button key={min} className="mp-au-chip" onClick={() => onSet(runningMin === min ? null : min)} aria-pressed={runningMin === min} style={chip(runningMin === min)}>{t("{n}m", { n: min })}</button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-        <button className="mp-au-chip" onClick={() => onSet("endOfTrack")} disabled={!hasSong}
+        <button className="mp-au-chip" onClick={() => onSet(endOfTrack ? null : "endOfTrack")} disabled={!hasSong} aria-pressed={endOfTrack}
           style={{ ...chip(endOfTrack), flex: "2 1 0", opacity: hasSong ? 1 : 0.5, cursor: hasSong ? "pointer" : "default" }}>
           {t("Stop at end of track")}
         </button>
-        {active && (
-          <button className="mp-au-chip" onClick={() => onSet(null)} style={{ ...chip(false), color: T.textSub }}>{t("Cancel")}</button>
-        )}
+        <button className="mp-au-chip" onClick={() => onSet(null)} disabled={!active}
+          style={{ ...chip(false), color: T.textSub, opacity: active ? 1 : 0.45, cursor: active ? "pointer" : "default" }}>{t("Cancel")}</button>
       </div>
     </div>
   );

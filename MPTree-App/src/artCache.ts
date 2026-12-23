@@ -31,10 +31,12 @@
 
 import { AudioPlayer } from "./plugins";
 
-const THUMB_PX = 96;
+// As sharp as the phone's screen: a row's cover is 48 to 56 wide, at up to
+// three pixels each (Caelan, 23 Dec: "a little bit better quality").
+const THUMB_PX = 160;
 // The grid layouts show covers four times as wide as a row's; they ask for a
 // bigger picture under a key of their own ("big|" in front).
-const BIG_PX = 256;
+const BIG_PX = 480;
 const MAX_IN_FLIGHT = 3;
 // The playback service binds a moment after launch, and until it does the plugin
 // cannot read anything. Those answers come back ready:false and must be retried
@@ -72,11 +74,22 @@ function notify(key: string) {
  *  shows are let go (they are read again if they come back), so a long
  *  session in a big library does not keep growing. */
 const KEEP = 1500;
+/** And at most this many characters of them together, about 24 MB. */
+const KEEP_CHARS = 24_000_000;
+let chars = 0;
+function put(key: string, art: string | null) {
+  chars += (art?.length ?? 0) - (cache.get(key)?.length ?? 0);
+  cache.set(key, art);
+}
+function drop(key: string) {
+  chars -= cache.get(key)?.length ?? 0;
+  cache.delete(key);
+}
 function trim() {
-  if (cache.size <= KEEP) return;
+  if (cache.size <= KEEP && chars <= KEEP_CHARS) return;
   for (const key of cache.keys()) {
-    if (cache.size <= KEEP * 0.9) break;
-    if (!subscribers.get(key)?.size) cache.delete(key);
+    if (cache.size <= KEEP * 0.9 && chars <= KEEP_CHARS * 0.9) break;
+    if (!subscribers.get(key)?.size) drop(key);
   }
 }
 
@@ -117,13 +130,13 @@ function pump() {
           }
         }
         retries.delete(key);
-        cache.set(key, art ? `data:image/jpeg;base64,${art}` : null);
+        put(key, art ? `data:image/jpeg;base64,${art}` : null);
         trim();
       })
       .catch(() => {
         // A file that cannot be read is treated as having no cover. Retrying
         // would just fail again on every scroll past the same row.
-        cache.set(key, null);
+        put(key, null);
       })
       .finally(() => {
         active.delete(key);
@@ -132,6 +145,18 @@ function pump() {
         pump();
       });
   }
+}
+
+/** Files whose cover was taken off by hand (SongMeta.noCover): their own cover
+ *  is not shown anywhere either. Kept here, where every list asks. */
+let hiddenPaths = new Set<string>();
+export function setHiddenArt(paths: Set<string>): void {
+  if (paths.size === hiddenPaths.size && [...paths].every(p => hiddenPaths.has(p))) return;
+  hiddenPaths = paths;
+  for (const key of [...subscribers.keys()]) notify(key);
+}
+export function artHidden(path: string | undefined): boolean {
+  return !!path && hiddenPaths.has(path);
 }
 
 /** The cover if we already have it, undefined if we have not looked yet. */
@@ -161,6 +186,6 @@ export function subscribeArt(key: string, fn: () => void): () => void {
 /** Forget one entry, so the next request re-reads it. Used when a song's own
  *  bytes change under it, i.e. after a cut is saved. */
 export function invalidateArt(key: string): void {
-  cache.delete(key);
+  drop(key);
   notify(key);
 }

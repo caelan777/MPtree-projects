@@ -66,6 +66,8 @@ export type SongMetaStore = Record<string, {
   customGenre?:  string;
   customLyrics?: string;
   customPhoto?:  string;
+  noCover?:      boolean;
+  photoFromFile?: boolean;
   liked?:        boolean;
   lastPlayedAt?: number;
   playCount?:    number;

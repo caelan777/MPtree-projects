@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type ReactNode, type MutableRefObject } from "react";
-import { BackButton, PAGE_IN, PageExit, PageInStyle } from "./FullPage";
+import { BackButton, FullPage, PAGE_IN, PageExit, PageInStyle } from "./FullPage";
 import { Browser } from "@capacitor/browser";
 import { TAB_MS, TAB_MOTION, makeSH, pageGround, type T } from "../themes";
 import { IC } from "./Icons";
@@ -13,7 +13,7 @@ import { useWidget } from "../widget";
 import { t, tn, phoneLang, LANG_NAMES, type LangPref } from "../i18n";
 import { useAdDay, useOwnsPro, adDayTimeLeft, ADS_ON, useProPrice } from "../pro";
 import { CyclingDisc } from "./ProArt";
-import { Ads } from "../plugins";
+import { Ads, MusicScanner, System } from "../plugins";
 import { useSync } from "../sync/engine";
 import { CloudIcon } from "./AccountSheet";
 import { syncStatus, syncSummary } from "../sync/status";
@@ -38,6 +38,9 @@ const MailIcon     = () => <Svg><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 
 const StarIcon     = () => <Svg><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></Svg>;
 const ShieldIcon   = () => <Svg><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></Svg>;
 const FileIcon     = () => <Svg><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></Svg>;
+const NoteIcon     = () => <Svg><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></Svg>;
+const PhoneIcon    = () => <Svg><rect x="6" y="2" width="12" height="20" rx="3"/><line x1="11" y1="18" x2="13" y2="18"/></Svg>;
+const PlusIcon     = () => <Svg><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></Svg>;
 const BrushIcon    = () => <Svg><path d="M9.06 11.9l8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></Svg>;
 const WidgetIcon   = () => <Svg><rect x="3" y="6" width="18" height="12" rx="4"/><circle cx="8" cy="12" r="2"/><path d="M13 11h5M13 14h3"/></Svg>;
 const BroomIcon    = () => <Svg><path d="M19 3l-7 7"/><path d="M12 10l-6 2-3 9 9-3 2-6z"/><path d="M8 15l-2 2"/></Svg>;
@@ -189,7 +192,7 @@ export function SettingsSheet({
   }, []);
   // Sheets opened from here stack on top of this one, so closing them lands
   // you back where you were in Settings rather than on the song list.
-  const [sub, setSub] = useState<null | "language" | "about" | "widget">(null);
+  const [sub, setSub] = useState<null | "language" | "about" | "widget" | "permissions">(null);
   // About's own pages (Questions, licences), held here so back can close them.
   const [aboutSub, setAboutSub] = useState<null | "faq" | "licences">(null);
   const widget = useWidget();
@@ -460,11 +463,10 @@ export function SettingsSheet({
           />
           {updateNotices !== null && (
             <Row T={T}
-              onClick={() => onSetUpdateNotices(!updateNotices)}
+              onClick={() => setSub("permissions")}
               icon={<BellIcon />}
-              label={t("Update notices")}
-              sub={t("Tell me when a new version of MPTree is out.")}
-              right={<Switch on={updateNotices} T={T} />}
+              label={t("Permissions & notices")}
+              sub={t("Your music, notifications and updates.")}
             />
           )}
         </Section>
@@ -528,6 +530,9 @@ export function SettingsSheet({
         <PageExit open={sub === "widget"}>
           <WidgetSheet T={T} pro={pro} onNeedPro={onOpenPro} onClose={() => setSub(null)} />
         </PageExit>
+        <PageExit open={sub === "permissions"}>
+          <PermissionsPage updateNotices={!!updateNotices} onSetUpdateNotices={onSetUpdateNotices} onClose={() => setSub(null)} T={T} />
+        </PageExit>
         <PageExit open={sub === "language"}>
           <LanguageSheet value={lang} onPick={v => { onSetLang(v); setSub(null); }} onClose={() => setSub(null)} T={T} />
         </PageExit>
@@ -539,6 +544,69 @@ export function SettingsSheet({
         </PageExit>
       </div>
     </div>
+  );
+}
+
+// ─── PERMISSIONS & NOTICES ───────────────────────────────────────────────────
+// Everything MPTree may do on this phone and everything it may tell you, on
+// one page (Caelan, 22 Dec). Android keeps the permissions: a tap opens its
+// question or its own page, and this page follows the answer. The notices are
+// MPTree's own switches.
+
+function PermissionsPage({ updateNotices, onSetUpdateNotices, onClose, T }: {
+  updateNotices: boolean;
+  onSetUpdateNotices: (on: boolean) => void;
+  onClose: () => void;
+  T: T;
+}) {
+  const [may, setMay] = useState<{ music: boolean; notifications: boolean; ringtone: boolean; newSongs: boolean } | null>(null);
+  // Looked at again every second: Android's question and its pages lie over
+  // MPTree and do not tell the page when they were answered.
+  const look = useRef(() => {});
+  useEffect(() => {
+    let off = false;
+    look.current = () => {
+      Promise.all([MusicScanner.hasAccess(), System.getPermissions()])
+        .then(([m, p]) => { if (!off) setMay({ music: m.granted, ...p }); }).catch(() => {});
+    };
+    look.current();
+    const id = window.setInterval(() => look.current(), 1000);
+    return () => { off = true; clearInterval(id); };
+  }, []);
+  const open = (which: "notifications" | "ringtone") => { System.openPermission({ which }).then(() => look.current()).catch(() => {}); };
+  const state = (on?: boolean) => on === undefined ? null : on
+    ? <span style={{ display: "flex", alignItems: "center", gap: 6, color: T.muted, fontSize: 14 }}>{t("Allowed")}<IC.ChevronR /></span>
+    : <span style={{ fontSize: 13.5, fontWeight: 700, color: T.playBtnFg, background: T.accent, borderRadius: 18, padding: "8px 14px", whiteSpace: "nowrap" }}>{t("Allow")}</span>;
+  const newSongs = !!may?.notifications && may.newSongs;
+  const column = { width: "100%", maxWidth: 560, margin: "0 auto", boxSizing: "border-box" } as const;
+  return (
+    <FullPage title={t("Permissions & notices")} onBack={onClose} T={T} z={450}>
+      <div style={{ ...column, paddingBottom: 28 }}>
+        <Section T={T} title={t("Permissions")}>
+          <Row T={T} first onClick={() => { MusicScanner.openAppSettings().catch(() => {}); }} icon={<NoteIcon />}
+            label={t("Your music")} sub={t("To find and play the songs on your phone.")} right={state(may?.music)} />
+          <Row T={T} onClick={() => open("notifications")} icon={<BellIcon />}
+            label={t("Notifications")} sub={t("To tell you about new songs.")} right={state(may?.notifications)} />
+          <Row T={T} onClick={() => open("ringtone")} icon={<PhoneIcon />}
+            label={t("Phone settings")} sub={t("Only to set a song as your ringtone.")} right={state(may?.ringtone)} />
+        </Section>
+        <Section T={T} title={t("Tell me about")}>
+          <Row T={T} first
+            onClick={() => {
+              if (!may) return;
+              // Off because Android does not allow notifications: that first.
+              if (!may.notifications) { open("notifications"); return; }
+              setMay({ ...may, newSongs: !may.newSongs });
+              System.setNewSongNotes({ on: !may.newSongs }).catch(() => {});
+            }}
+            icon={<PlusIcon />} label={t("New songs")}
+            sub={may && !may.notifications ? t("Needs notifications to be allowed.") : t("When music is added to your phone.")}
+            right={<Switch on={newSongs} T={T} />} />
+          <Row T={T} onClick={() => onSetUpdateNotices(!updateNotices)} icon={<DownloadIcon />}
+            label={t("Updates")} sub={t("Tell me when a new version of MPTree is out.")} right={<Switch on={updateNotices} T={T} />} />
+        </Section>
+      </div>
+    </FullPage>
   );
 }
 

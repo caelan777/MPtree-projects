@@ -13,6 +13,7 @@ import { SpinningDisc } from "./SpinningDisc";
 import { IC } from "./Icons";
 import type { T } from "../themes";
 import { useVinyl } from "../look";
+import { useDragSort } from "../hooks/useDragSort";
 import { t as tr, tn } from "../i18n";
 import { Preferences } from "@capacitor/preferences";
 import { groupFolders, groupAlbums, withoutHidden, folderOf, orderGroups, parseKeys, ALBUM_ORDER_KEY, type LibMode } from "../library";
@@ -86,6 +87,8 @@ interface Props {
   isRingtone?:        (song: Song) => boolean;
   /** Optional light haptic on long-press. */
   onHaptic?:          () => void;
+  /** A lighter tick: each place something passes while it is moved. */
+  onHapticStep?:      () => void;
   /** Reports whether a playlist/smart-playlist DETAIL view is open, so App can
    *  block the horizontal page swipe there (it shouldn't jump back to Songs). */
   onDetailChange?:    (isDetail: boolean) => void;
@@ -279,7 +282,7 @@ export const PlaylistsView: React.FC<Props> = ({
   onEditSong, onChangePhoto, onSetRingtone, onEditLyrics, onCutSong, onShareSong, onRemoveSong, onBinMany,
   onLikeMany, onShuffleMany, onPlayManyNext, onShareMany, onSharePlaylist, onSelectingChange, onAddManyToPlaylist, onBulkEditMany,
   isLiked, isNext, isRingtone, onHaptic, onDetailChange, bottomInset = 0, resetToListSignal, backSignal = 0,
-  onBodyScroll, onInsetJump, onAutoScroll, animateInsets = true, onOpenName, onSongsMoved, listSignal = 0,
+  onBodyScroll, onInsetJump, onAutoScroll, animateInsets = true, onOpenName, onSongsMoved, onHapticStep, listSignal = 0,
   mode = "playlists", hiddenFolders, onHideFolders, onShowFolder, onClose, T,
 }) => {
   const [view,            setView]           = useState<View>("list");
@@ -300,9 +303,6 @@ export const PlaylistsView: React.FC<Props> = ({
   const [albumOrder, setAlbumOrderState] = useState<string[]>([]);
   useEffect(() => { Preferences.get({ key: ALBUM_ORDER_KEY }).then(r => setAlbumOrderState(parseKeys(r.value))).catch(() => {}); }, []);
   const albums       = useMemo(() => orderGroups(groupAlbums(shownSongs, tr("Unknown album")), albumOrder), [shownSongs, albumOrder]);
-  const [albumEdit, setAlbumEdit] = useState(false);
-  const [alDrag, setAlDrag] = useState<{ from: number; over: number } | null>(null);
-  const alRowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const hiddenGroups = useMemo(
     () => hiddenSet.size ? groupFolders(songs.filter(s => hiddenSet.has(folderOf(s.uri)))) : [],
     [songs, hiddenSet],
@@ -323,7 +323,7 @@ export const PlaylistsView: React.FC<Props> = ({
   onSongsRef.current = !!resetToListSignal;
   useEffect(() => {
     if (resetToListSignal) {
-      for (const p of [gPress.current, plPress.current, alPress.current]) { if (p.timer) { clearTimeout(p.timer); p.timer = null; } p.held = false; }
+      for (const p of [gPress.current, plPress.current]) { if (p.timer) { clearTimeout(p.timer); p.timer = null; } p.held = false; }
       setView("list");
       setActiveId(null);
       setActiveSmartId(null);
@@ -359,8 +359,6 @@ export const PlaylistsView: React.FC<Props> = ({
   // Looked up per playlist on every render: a Map, not a search through every song.
   const songById = useMemo(() => indexById(songs), [songs]);
   const songsOf = (pl: Playlist) => pl.songIds.map(id => songById.get(id)).filter((s): s is Song => !!s);
-  const [plDrag,          setPlDrag]         = useState<{ from: number; over: number } | null>(null);
-  const plRowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const plPress   = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; held: boolean }>({ timer: null, x: 0, y: 0, held: false });
   const [selectedAdd,     setSelectedAdd]    = useState<Set<string>>(new Set());
   const [addSearch,       setAddSearch]      = useState("");
@@ -416,15 +414,9 @@ export const PlaylistsView: React.FC<Props> = ({
 
   // ── Moving songs inside a playlist ────────────────────────────────────────
   // "Reorder songs" on a playlist's card (Caelan, 27 Nov). Every song then has a
-  // handle on the right; dragging it moves the song, the songs it passes make
-  // room, and near the top or bottom of the screen the list scrolls along. The
-  // new order is kept the moment the song is let go.
+  // handle on the right to move it by (useDragSort). The new order is kept the
+  // moment the song is let go.
   const [ordering, setOrdering] = useState(false);
-  const [songDrag, setSongDrag] = useState<{ from: number; over: number; dy: number } | null>(null);
-  // The frame right after a drop: the rows take their new places without
-  // sliding there from their old ones a second time.
-  const [settling, setSettling] = useState(false);
-  const songDragRef = useRef<{ from: number; over: number; n: number; startY: number; startTop: number; y: number; raf: number | null } | null>(null);
 
   // ── Multi-select (playlist detail only) ─────────────────────────────────────
   // Long-pressing a row enters select mode; tapping rows toggles them; a bottom
@@ -489,7 +481,7 @@ export const PlaylistsView: React.FC<Props> = ({
   // should not jump back to Songs), and to decide whether Android's Back
   // belongs to us or should leave the tab.
   const canPop = view !== "list" || selectMode || !!menuSong || !!groupPick
-    || creating || !!renamingId || !!confirmDeleteId || confirmRemovePhoto || reordering || ordering || albumEdit;
+    || creating || !!renamingId || !!confirmDeleteId || confirmRemovePhoto || reordering || ordering;
   useEffect(() => { onDetailChange?.(canPop); }, [canPop, onDetailChange]);
 
   // ── Android Back, delegated from App ──────────────────────────────────────
@@ -502,7 +494,6 @@ export const PlaylistsView: React.FC<Props> = ({
     if (menuSong)         { setMenuSong(null); return; }
     if (ordering)         { endOrdering(); return; }
     if (reordering)       { setReordering(false); return; }
-    if (albumEdit)        { setAlbumEdit(false); return; }
     if (confirmDeleteId)  { setConfirmDeleteId(null); return; }
     if (confirmRemovePhoto) { setConfirmRemovePhoto(false); return; }
     if (renamingId)       { setRenamingId(null); return; }
@@ -515,14 +506,24 @@ export const PlaylistsView: React.FC<Props> = ({
   }, [backSignal]);
 
   // ── Moving playlists ──────────────────────────────────────────────────────
-  // Holding a playlist turns moving on, the same as the Reorder button. Any
+  // Holding a playlist turns moving on, the same as the Reorder button, and it
+  // is in your hand at once: the same finger can carry it on (22 Dec). Any
   // movement first cancels the hold, so a scroll or a page swipe never does.
-  const plPressStart = (x: number, y: number) => {
+  const plSort = useDragSort({
+    scroller: () => scrollBodyRef.current, topInset, bottomInset, onPick: onHaptic, onStep: onHapticStep,
+    onMove: (from, to) => {
+      const next = [...playlists];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      onPlaylistsChange(next);
+    },
+  });
+  const plPressStart = (x: number, y: number, i: number) => {
     if (reordering) return;
     const p = plPress.current;
     p.x = x; p.y = y; p.held = false;
     if (p.timer) clearTimeout(p.timer);
-    p.timer = setTimeout(() => { p.timer = null; if (onSongsRef.current) return; p.held = true; onHaptic?.(); setReordering(true); }, 500);
+    p.timer = setTimeout(() => { p.timer = null; if (onSongsRef.current) return; p.held = true; setReordering(true); if (playlists.length > 1) plSort.start(i, p.x, p.y); else onHaptic?.(); }, 500);
   };
   const plPressMove = (x: number, y: number) => {
     const p = plPress.current;
@@ -532,76 +533,24 @@ export const PlaylistsView: React.FC<Props> = ({
     const p = plPress.current;
     if (p.timer) { clearTimeout(p.timer); p.timer = null; }
   };
-  const plDragMove = (e: React.TouchEvent) => {
-    if (!plDrag) return;
-    e.stopPropagation();
-    const x = e.touches[0].clientX, y = e.touches[0].clientY;
-    for (let j = 0; j < playlists.length; j++) {
-      const el = plRowRefs.current[j];
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      if (y >= r.top && y <= r.bottom && x >= r.left && x <= r.right) { if (j !== plDrag.over) setPlDrag({ ...plDrag, over: j }); break; }
-    }
-  };
-  const plDragEnd = (e: React.TouchEvent) => {
-    if (!plDrag) return;
-    e.stopPropagation();
-    const { from, over } = plDrag;
-    setPlDrag(null);
-    if (from === over) return;
-    const next = [...playlists];
-    const [moved] = next.splice(from, 1);
-    next.splice(over, 0, moved);
-    onPlaylistsChange(next);
-  };
-
   // ── Moving albums ─────────────────────────────────────────────────────────
-  // As with playlists: hold one and the list turns to moving, each album with
-  // a handle to drag it by and a cross to remove it. Removing an album moves
-  // its songs to the bin, after a question, so it can be undone from Settings.
-  const alPress = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; held: boolean }>({ timer: null, x: 0, y: 0, held: false });
-  const alPressStart = (x: number, y: number) => {
-    if (albumEdit) return;
-    const p = alPress.current;
-    p.x = x; p.y = y; p.held = false;
-    if (p.timer) clearTimeout(p.timer);
-    p.timer = setTimeout(() => { p.timer = null; if (onSongsRef.current) return; p.held = true; onHaptic?.(); setAlbumEdit(true); }, 500);
-  };
-  const alPressMove = (x: number, y: number) => {
-    const p = alPress.current;
-    if (p.timer && (Math.abs(x - p.x) > 8 || Math.abs(y - p.y) > 8)) { clearTimeout(p.timer); p.timer = null; }
-  };
-  const alPressEnd = () => {
-    const p = alPress.current;
-    if (p.timer) { clearTimeout(p.timer); p.timer = null; }
-  };
-  const alDragMove = (e: React.TouchEvent) => {
-    if (!alDrag) return;
-    e.stopPropagation();
-    const y = e.touches[0].clientY;
-    for (let j = 0; j < albums.length; j++) {
-      const el = alRowRefs.current[j];
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      if (y >= r.top && y <= r.bottom) { if (j !== alDrag.over) setAlDrag({ ...alDrag, over: j }); break; }
-    }
-  };
-  const alDragEnd = (e: React.TouchEvent) => {
-    if (!alDrag) return;
-    e.stopPropagation();
-    const { from, over } = alDrag;
-    setAlDrag(null);
-    if (from === over) return;
-    const keys = albums.map(g => g.key);
-    const [moved] = keys.splice(from, 1);
-    keys.splice(over, 0, moved);
-    setAlbumOrderState(keys);
-    Preferences.set({ key: ALBUM_ORDER_KEY, value: JSON.stringify(keys) }).catch(() => {});
-  };
+  // Holding an album picks it, as holding a song or a folder does (Caelan, 22
+  // Dec). While picking, each album also has a handle to move it by.
+  const alSort = useDragSort({
+    scroller: () => scrollBodyRef.current, topInset, bottomInset: 130, onPick: onHaptic, onStep: onHapticStep,
+    onMove: (from, to) => {
+      const keys = albums.map(g => g.key);
+      const [moved] = keys.splice(from, 1);
+      keys.splice(to, 0, moved);
+      setAlbumOrderState(keys);
+      Preferences.set({ key: ALBUM_ORDER_KEY, value: JSON.stringify(keys) }).catch(() => {});
+    },
+  });
   /** The six dots to drag a row by, and the round cross, as on playlists. */
-  const dragHandle = (start: () => void) => (
+  const dragHandle = (start: (x: number, y: number) => void) => (
     <div
-      onTouchStart={e => { e.stopPropagation(); start(); }}
+      onPointerDown={e => { e.stopPropagation(); start(e.clientX, e.clientY); }}
+      onTouchStart={e => e.stopPropagation()}
       onMouseDown={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()}
       aria-label={tr("Drag to move")}
@@ -712,7 +661,7 @@ export const PlaylistsView: React.FC<Props> = ({
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <span style={{ fontSize: rowTitle, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: isCurrent ? t.accent : t.text }}>{dispName(song)}</span>
-            {song.isCut && <span style={{ fontSize: 10, background: t.dim, color: t.textSub, borderRadius: 4, padding: "1px 5px", fontWeight: 700, flexShrink: 0 }}>CUT</span>}
+            {song.isCut && <span style={{ fontSize: 10, background: t.dim, color: t.textSub, borderRadius: 4, padding: "1px 5px", fontWeight: 700, flexShrink: 0 }}>{tr("CUT")}</span>}
           </div>
           <div style={{ display: "flex", alignItems: "center", marginTop: 2, gap: 6 }}>
             {/* Track number — hidden for now (kept for future use):
@@ -850,95 +799,24 @@ export const PlaylistsView: React.FC<Props> = ({
     onSongsMoved?.(`pl:${activePlaylist.id}`, ordered);
   };
 
-  /** Where the dragged song is now, from the finger and how far the list scrolled. */
-  const followSongDrag = () => {
-    const g = songDragRef.current, body = scrollBodyRef.current;
-    if (!g || !body) return;
-    const dy = g.y - g.startY + (body.scrollTop - g.startTop);
-    const over = Math.max(0, Math.min(g.n - 1, g.from + Math.round(dy / rowH)));
-    g.over = over;
-    setSongDrag(prev => (prev && prev.dy === dy && prev.over === over ? prev : { from: g.from, over, dy }));
-  };
+  const songSort = useDragSort({
+    scroller: () => scrollBodyRef.current, topInset, onPick: onHaptic, onStep: onHapticStep, onMove: moveSong,
+  });
+  const endOrdering = () => { songSort.cancel(); setOrdering(false); };
 
-  /** Near the top or the bottom of the list the list scrolls by itself, faster
-   *  the closer the finger is to the edge, so a song can go anywhere. */
-  const scrollWhileDragging = () => {
-    const g = songDragRef.current, body = scrollBodyRef.current;
-    if (!g || !body) return;
-    const box = body.getBoundingClientRect();
-    const top = box.top + topInset, bottom = box.bottom, zone = 72;
-    let v = 0;
-    if (g.y < top + zone) v = -Math.ceil(14 * Math.min(1, (top + zone - g.y) / zone));
-    else if (g.y > bottom - zone) v = Math.ceil(14 * Math.min(1, (g.y - (bottom - zone)) / zone));
-    if (v) {
-      const before = body.scrollTop;
-      body.scrollTop = before + v;
-      if (body.scrollTop !== before) followSongDrag();
-    }
-    g.raf = requestAnimationFrame(scrollWhileDragging);
-  };
-
-  const startSongDrag = (e: React.PointerEvent<HTMLElement>, i: number) => {
-    const body = scrollBodyRef.current;
-    if (!body || songDragRef.current) return;
-    e.stopPropagation();
-    e.preventDefault();
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the drag still works without */ }
-    onHaptic?.();
-    songDragRef.current = { from: i, over: i, n: playlistSongs.length, startY: e.clientY, startTop: body.scrollTop, y: e.clientY, raf: null };
-    setSongDrag({ from: i, over: i, dy: 0 });
-    songDragRef.current.raf = requestAnimationFrame(scrollWhileDragging);
-  };
-  const moveSongDrag = (e: React.PointerEvent<HTMLElement>) => {
-    const g = songDragRef.current;
-    if (!g) return;
-    e.stopPropagation();
-    g.y = e.clientY;
-    followSongDrag();
-  };
-  const endSongDrag = () => {
-    const g = songDragRef.current;
-    if (!g) return;
-    if (g.raf) cancelAnimationFrame(g.raf);
-    songDragRef.current = null;
-    setSettling(true);
-    setSongDrag(null);
-    if (g.over !== g.from) { onHaptic?.(); moveSong(g.from, g.over); }
-    requestAnimationFrame(() => requestAnimationFrame(() => setSettling(false)));
-  };
-  const endOrdering = () => {
-    const g = songDragRef.current;
-    if (g?.raf) cancelAnimationFrame(g.raf);
-    songDragRef.current = null;
-    setSongDrag(null);
-    setOrdering(false);
-  };
-  // Never a loop left running behind a closed playlist.
-  useEffect(() => () => { const g = songDragRef.current; if (g?.raf) cancelAnimationFrame(g.raf); }, []);
-
-  /** A song while moving songs: no tap, no hold, its handle on the right. The
-   *  one being dragged follows the finger; the ones it passes step aside. */
+  /** A song while moving songs: no tap, no hold, its handle on the right. */
   const renderOrderRow = (song: Song, i: number) => {
-    const d = songDrag;
-    const dragging = d?.from === i;
-    let shift = 0;
-    if (d && !dragging) {
-      if (d.from < d.over && i > d.from && i <= d.over) shift = -rowH;
-      else if (d.over < d.from && i >= d.over && i < d.from) shift = rowH;
-    }
     const isCurrent = currentSongId === song.id && playingFrom === `pl:${activeId}`;
     return (
       <div
         key={song.id}
-        data-order-row={i}
+        data-sort={i}
         style={{
           display: "flex", alignItems: "center", gap: 10,
           height: rowH, boxSizing: "border-box", padding: "0 0 0 8px", margin: "0 8px",
-          borderRadius: 14, position: "relative", zIndex: dragging ? 3 : 1,
-          background: dragging || isCurrent ? t.card : "transparent",
-          boxShadow: dragging ? `0 12px 30px rgba(0,0,0,0.28), inset 0 0 0 1px ${t.border}` : isCurrent ? `inset 0 0 0 1px ${t.border}` : "none",
-          transform: dragging ? `translateY(${d!.dy}px) scale(1.02)` : `translateY(${shift}px)`,
-          transition: dragging || settling ? "box-shadow 0.15s" : "transform 0.18s cubic-bezier(.2,.7,.2,1), box-shadow 0.15s",
+          borderRadius: 14,
+          background: isCurrent ? t.card : "transparent",
+          boxShadow: isCurrent ? `inset 0 0 0 1px ${t.border}` : "none",
         }}
       >
         <AlbumArt title={dispName(song)} size={rowH - 20} active={isCurrent} playing={isCurrent && isPlaying} customPhoto={meta[song.id]?.customPhoto} songPath={song.uri} albumId={song.albumId} T={t} />
@@ -947,16 +825,13 @@ export const PlaylistsView: React.FC<Props> = ({
           <span style={{ marginTop: 2, fontSize: rowSub, color: t.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{dispArtist(song)}</span>
         </div>
         <div
-          onPointerDown={e => startSongDrag(e, i)}
-          onPointerMove={moveSongDrag}
-          onPointerUp={endSongDrag}
-          onPointerCancel={endSongDrag}
+          onPointerDown={e => { e.stopPropagation(); songSort.start(i, e.clientX, e.clientY); }}
           onTouchStart={e => e.stopPropagation()}
           onMouseDown={e => e.stopPropagation()}
           onClick={e => e.stopPropagation()}
           aria-label={tr("Drag to move")}
           role="button"
-          style={{ alignSelf: "stretch", display: "flex", alignItems: "center", padding: "0 14px 0 12px", color: dragging ? t.text : t.muted, touchAction: "none", cursor: dragging ? "grabbing" : "grab" }}
+          style={{ alignSelf: "stretch", display: "flex", alignItems: "center", padding: "0 14px 0 12px", color: t.muted, touchAction: "none", cursor: "grab" }}
         >
           <svg width="14" height="18" viewBox="0 0 14 18" fill="currentColor" aria-hidden="true">
             <circle cx="3.5" cy="3" r="1.7"/><circle cx="10.5" cy="3" r="1.7"/>
@@ -1046,7 +921,7 @@ export const PlaylistsView: React.FC<Props> = ({
   const leaveToList = () => {
     exitSelect(); endOrdering(); setMenuSong(null); setRenamingId(null); setCreating(false);
     setSelectedAdd(new Set()); setAddSearch("");
-    setActiveId(null); setActiveSmartId(null); setActiveGroup(null); setGroupPick(null); setAlbumEdit(false); setView("list");
+    setActiveId(null); setActiveSmartId(null); setActiveGroup(null); setGroupPick(null); setView("list");
   };
   // An open album whose songs went to the bin is gone: back to the list.
   useEffect(() => {
@@ -1110,6 +985,13 @@ export const PlaylistsView: React.FC<Props> = ({
       p.id === playlistId && !p.songIds.includes(songId)
         ? { ...p, songIds: [...p.songIds, songId] }
         : p
+    ));
+  }, [playlists, onPlaylistsChange]);
+
+  /** The same row once more: out of that playlist. */
+  const takeSongFromPlaylist = useCallback((playlistId: string, songId: string) => {
+    onPlaylistsChange(playlists.map(p =>
+      p.id === playlistId ? { ...p, songIds: p.songIds.filter(id => id !== songId) } : p
     ));
   }, [playlists, onPlaylistsChange]);
 
@@ -1457,6 +1339,9 @@ export const PlaylistsView: React.FC<Props> = ({
 
   // The list of playlists. A function so it can also be drawn, still and
   // untouchable, behind a playlist being swiped away (`ghost`).
+  /** How a held item looks: its ground and its edge (index.css). */
+  const liftVars = { "--mp-lift": t.card, "--mp-lift-edge": t.border } as React.CSSProperties;
+
   // ── Folders and albums ────────────────────────────────────────────────────
   // The same big card as a playlist (BigRow). A hold on a folder starts picking
   // folders, with Add to playlist, Play next and Hide (Caelan, 17 Dec).
@@ -1499,7 +1384,8 @@ export const PlaylistsView: React.FC<Props> = ({
     setActiveGroup({ kind, key });
     setView("group");
   };
-  const pickedIds = () => folders.filter(g => groupPick?.has(g.key)).flatMap(g => g.songs.map(s => s.id));
+  const pickGroups = mode === "albums" ? albums : folders;
+  const pickedIds = () => pickGroups.filter(g => groupPick?.has(g.key)).flatMap(g => g.songs.map(s => s.id));
 
   const emptyNote = (title: string, sub?: string) => (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "48px 20px 40px", color: t.muted, textAlign: "center" }}>
@@ -1550,51 +1436,31 @@ export const PlaylistsView: React.FC<Props> = ({
 
   const renderAlbums = (ghost: boolean) => (
     <>
-      {albumEdit ? (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px 10px 22px" }}>
-          <span style={{ fontSize: 13.5, color: t.muted }}>{tr("Drag to move")}</span>
-          <button
-            onClick={() => { onHaptic?.(); setAlbumEdit(false); }}
-            style={{ background: t.accent, color: t.playBtnFg, border: "none", borderRadius: 16, padding: "6px 14px", fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}
-          >
-            {tr("Done")}
-          </button>
-        </div>
-      ) : <div style={{ height: 14 }} aria-hidden="true" />}
+      <div style={{ height: 14 }} aria-hidden="true" />
       {albums.length === 0 && emptyNote(tr("No albums yet"))}
-      <div onTouchMove={alDrag ? alDragMove : undefined} onTouchEnd={alDrag ? alDragEnd : undefined} onTouchCancel={alDrag ? alDragEnd : undefined}>
+      <div ref={ghost ? undefined : alSort.listRef} style={liftVars}>
       {albums.map((g, i) => (
         <BigRow
           key={g.key || "-"}
-          rowRef={ghost ? undefined : el => { alRowRefs.current[i] = el; }}
+          sort={ghost ? undefined : i}
           art={<AlbumDisc path={g.key ? g.songs[0]?.uri : undefined} albumId={g.key ? g.songs[0]?.albumId : undefined} photo={g.key ? meta[g.songs[0]?.id]?.customPhoto : undefined} T={t} />}
           title={g.name}
           count={g.songs.length}
           lines={g.songs.slice(0, 2).map(lineOf)}
-          playing={albumEdit ? undefined : playingAt(`album:${g.key}`)}
-          dim={alDrag?.from === i}
-          lead={albumEdit && !ghost ? dragHandle(() => { alPressEnd(); setAlDrag({ from: i, over: i }); }) : undefined}
-          trail={albumEdit && !ghost ? trashBtn(tr("Delete album"), () => onBinMany(g.songs.map(s => s.id))) : undefined}
+          playing={playingAt(`album:${g.key}`)}
+          picked={groupPick ? groupPick.has(g.key) : undefined}
+          lead={groupPick && !ghost && albums.length > 1 ? dragHandle((x, y) => alSort.start(i, x, y)) : undefined}
           onClick={e => {
-            if (alPress.current.held) { alPress.current.held = false; return; }
-            if (albumEdit) return;
+            if (gPress.current.held) { gPress.current.held = false; return; }
+            if (groupPick) { togglePick(g.key); return; }
             openGroupFrom(e, "album", g.key);
           }}
-          press={ghost || albumEdit ? undefined : {
-            onTouchStart: e => alPressStart(e.touches[0].clientX, e.touches[0].clientY),
-            onTouchMove: e => alPressMove(e.touches[0].clientX, e.touches[0].clientY),
-            onTouchEnd: alPressEnd,
-            onMouseDown: e => alPressStart(e.clientX, e.clientY),
-            onMouseMove: e => alPressMove(e.clientX, e.clientY),
-            onMouseUp: alPressEnd,
-            onMouseLeave: alPressEnd,
-          }}
-          over={alDrag && alDrag.over === i && alDrag.from !== i ? (alDrag.from < i ? "below" : "above") : undefined}
+          press={ghost ? undefined : groupPress(g.key)}
           T={t}
         />
       ))}
       </div>
-      <div style={{ height: bottomInset, transition: insetTransition }} aria-hidden="true" />
+      <div style={{ height: groupPick ? 130 : bottomInset, transition: insetTransition }} aria-hidden="true" />
     </>
   );
 
@@ -1693,40 +1559,34 @@ export const PlaylistsView: React.FC<Props> = ({
                  line. Reorder, or a hold on a card, turns on moving: drag a card
                  onto the place it should go. Deleting is in the playlist itself. */
               <div
-                onTouchMove={plDrag ? plDragMove : undefined}
-                onTouchEnd={plDrag ? plDragEnd : undefined}
-                onTouchCancel={plDrag ? plDragEnd : undefined}
-                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, padding: "10px 16px 8px" }}
+                ref={ghost ? undefined : plSort.listRef}
+                style={{ ...liftVars, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, padding: "10px 16px 8px" }}
               >
                 {playlists.map((pl, i) => {
                   const count = pl.songIds.filter(id => songById.has(id)).length;
                   const playingHere = playingFrom === `pl:${pl.id}`;
                   const photo = pl.coverPhoto;
-                  const isDragging = plDrag?.from === i;
-                  const isOver = !!plDrag && plDrag.over === i && plDrag.from !== i;
                   return (
                     <div
                       key={pl.id}
-                      ref={ghost ? undefined : el => { plRowRefs.current[i] = el; }}
+                      data-sort={ghost ? undefined : i}
                       onClick={e => {
                         if (plPress.current.held) { plPress.current.held = false; return; }
                         if (reordering) return;
                         openFrom(e.currentTarget); setActiveId(pl.id); setView("detail");
                       }}
-                      onTouchStart={e => { if (!reordering) plPressStart(e.touches[0].clientX, e.touches[0].clientY); }}
+                      onTouchStart={e => { lastTouchAt.current = Date.now(); if (!reordering) plPressStart(e.touches[0].clientX, e.touches[0].clientY, i); }}
                       onTouchMove={reordering ? undefined : e => plPressMove(e.touches[0].clientX, e.touches[0].clientY)}
                       onTouchEnd={reordering ? undefined : plPressEnd}
                       onTouchCancel={reordering ? undefined : plPressEnd}
-                      onMouseDown={e => plPressStart(e.clientX, e.clientY)}
+                      onMouseDown={e => { if (Date.now() - lastTouchAt.current > 1000) plPressStart(e.clientX, e.clientY, i); }}
                       onMouseMove={e => plPressMove(e.clientX, e.clientY)}
                       onMouseUp={plPressEnd}
                       onMouseLeave={plPressEnd}
                       style={{
                         position: "relative", height: 160, borderRadius: 16, padding: 16,
                         background: photo ? `center/cover no-repeat url(${photo})` : t.card,
-                        border: `1px solid ${isOver || (playingHere && !reordering) ? t.accent : t.border}`,
-                        boxShadow: isOver ? `0 0 0 1px ${t.accent}` : "none",
-                        opacity: isDragging ? 0.4 : 1,
+                        border: `1px solid ${playingHere && !reordering ? t.accent : t.border}`,
                         color: photo ? "#ffffff" : t.text,
                         display: "flex", flexDirection: "column", justifyContent: "space-between",
                         cursor: reordering ? "default" : "pointer", overflow: "hidden", userSelect: "none",
@@ -1755,7 +1615,8 @@ export const PlaylistsView: React.FC<Props> = ({
                         // scrolls the page.
                         <div
                           aria-label={tr("Drag to move")}
-                          onTouchStart={e => { e.stopPropagation(); if (!ghost) { plPressEnd(); setPlDrag({ from: i, over: i }); } }}
+                          onPointerDown={e => { e.stopPropagation(); if (!ghost) { plPressEnd(); plSort.start(i, e.clientX, e.clientY); } }}
+                          onTouchStart={e => e.stopPropagation()}
                           onMouseDown={e => e.stopPropagation()}
                           onClick={e => e.stopPropagation()}
                           style={{
@@ -1839,7 +1700,6 @@ export const PlaylistsView: React.FC<Props> = ({
         <div style={{
           display: "flex", alignItems: "center",
           padding: "14px 16px",
-          borderBottom: `1px solid ${t.border}`,
           gap: 10, flexShrink: 0,
         }}>
           {/* Back / close */}
@@ -1875,7 +1735,7 @@ export const PlaylistsView: React.FC<Props> = ({
 
       {/* ── Search bar (add-songs view only) ────────────────────────────── */}
       {view === "addSongs" && (
-        <div style={{ padding: "10px 16px", borderBottom: `1px solid ${t.border}`, flexShrink: 0 }}>
+        <div style={{ padding: "0 16px 10px", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", background: t.surface, borderRadius: 10, padding: "0 12px", height: 38, gap: 8, border: `1px solid ${t.border}` }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={t.muted} strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input
@@ -1978,7 +1838,7 @@ export const PlaylistsView: React.FC<Props> = ({
                 <div style={{ fontSize: 12, marginTop: 6, opacity: 0.6 }}>{tr("Tap \"+ Add\" at the top to add songs")}</div>
               </div>
             ) : ordering ? (
-              playlistSongs.map((song, idx) => renderOrderRow(song, idx))
+              <div ref={songSort.listRef} style={liftVars}>{playlistSongs.map((song, idx) => renderOrderRow(song, idx))}</div>
             ) : (
               windowed(playlistSongs, (song, idx) => (
                 <React.Fragment key={song.id}>{renderSongRow({ song, idx, list: playlistSongs, inPlaylist: true })}</React.Fragment>
@@ -2162,14 +2022,15 @@ export const PlaylistsView: React.FC<Props> = ({
         document.body,
       )}
 
-      {groupPick && view === "list" && mode === "folders" && createPortal(
+      {groupPick && view === "list" && mode !== "playlists" && createPortal(
         <GroupSelectBar
           count={groupPick.size}
-          total={folders.length}
+          total={pickGroups.length}
           onAdd={() => { const ids = pickedIds(); setGroupPick(null); onAddManyToPlaylist(ids); }}
           onPlayNext={() => { const ids = pickedIds(); setGroupPick(null); onPlayManyNext(ids); }}
-          onHide={() => { const keys = [...groupPick]; setGroupPick(null); onHideFolders?.(keys); }}
-          onAll={() => setGroupPick(new Set(folders.map(g => g.key)))}
+          onHide={mode === "folders" ? () => { const keys = [...groupPick]; setGroupPick(null); onHideFolders?.(keys); } : undefined}
+          onDelete={mode === "albums" ? () => { const ids = pickedIds(); setGroupPick(null); onBinMany(ids); } : undefined}
+          onAll={() => setGroupPick(new Set(pickGroups.map(g => g.key)))}
           onNone={() => setGroupPick(new Set())}
           onClose={() => setGroupPick(null)}
           T={t}
@@ -2249,9 +2110,12 @@ export const PlaylistsView: React.FC<Props> = ({
           isNext={isNext?.(menuSong.song)}
           isRingtone={isRingtone?.(menuSong.song)}
           playlists={playlists}
+          songs={songs}
+          photoOf={id => meta[id]?.customPhoto}
           onPlay={() => { const m = menuSong; setMenuSong(null); const list = m.inPlaylist ? playlistSongs : smartPlaylistSongs; onPlaySong(m.song, list.length ? list : [m.song], m.inPlaylist ? `pl:${activeId}` : `smart:${activeSmartId}`); }}
           onPlayNext={() => onPlayNext(menuSong.song)}
           onAddToPlaylist={id => addSongToPlaylist(id, menuSong.song.id)}
+          onTakeFromPlaylist={id => takeSongFromPlaylist(id, menuSong.song.id)}
           onCreatePlaylistWithSong={name => createPlaylistWithSong(name, menuSong.song.id)}
           onEdit={() => onEditSong(menuSong.song)}
           onChangePhoto={() => onChangePhoto(menuSong.song)}

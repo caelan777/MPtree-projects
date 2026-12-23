@@ -2,7 +2,9 @@ import type { T } from "../themes";
 import { useAlbumArt } from "../hooks/useAlbumArt";
 
 // ─── ALBUM ART ───────────────────────────────────────────────────────────────
-// A song with no photo of its own gets a grey tile with a music note. It used
+// A song with no photo of its own gets the soft tile of a folder
+// or an album without a cover (Caelan, 22 Dec), with the filled
+// music note. It used
 // to be the song's initials on a coloured square, generated from a hue hash,
 // which broke the black-and-white brand (see Branding/README.md) and turned the
 // list into a patchwork.
@@ -62,7 +64,7 @@ export function AlbumArt({ title, size, active = false, playing = false, customP
   const radius = corner ?? size * 0.22;
   // 0.58 of the tile. The note sat at half the tile and read as small and
   // tentative against the 48px rows.
-  const glyph = Math.round(size * 0.58);
+  const glyph = 2 * Math.round(size * 0.33);
 
   return (
     <div style={{
@@ -70,16 +72,17 @@ export function AlbumArt({ title, size, active = false, playing = false, customP
       overflow: "hidden",
       border: active ? `2px solid ${T.accent}` : "2px solid transparent",
       boxShadow: active ? `0 0 0 1px ${T.accent}33` : "none",
-      background: photo ? "transparent" : (T.coverBg ?? T.dim),
+      background: photo ? "transparent" : T.dim,
       display: "flex", alignItems: "center", justifyContent: "center",
-      transition: "border-color 0.2s", userSelect: "none", color: T.coverFg ?? T.muted,
+      transition: "border-color 0.2s", userSelect: "none", color: T.text,
     }}>
       {photo
         ? <img src={photo} alt={title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         : (
-          <svg width={glyph} height={glyph} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+          // The drawing's own middle is at 12.35 by 12.2. A touch further left
+          // than that, as the beam on the right makes it look off (Caelan).
+          <svg width={glyph} height={glyph} viewBox="1 0.2 24 24" fill="currentColor" opacity="0.2" aria-hidden="true">
+            <path d="M20.1 3.02 9.3 4.85A1.55 1.55 0 0 0 8 6.38v8.2a3.6 3.6 0 1 0 2 3.22V9.6l9.9-1.68v4.86a3.6 3.6 0 1 0 2 3.22V4.55a1.55 1.55 0 0 0-1.8-1.53z" />
           </svg>
         )}
 

@@ -20,35 +20,11 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
-/* The keyboard (src/keyboard.ts). While it moves, what stands against the
-   bottom rides along by a transform, so nothing is drawn anew. */
-html.mp-kb-ride [data-kb-ride] {
-  translate: 0 calc(-1 * var(--mp-kb, 0px));
-  /* A layer of its own while it rides: each frame only moves it, nothing on
-     it or under it is painted again (18 Dec). */
-  will-change: translate;
-}
-/* The small player keeps a gap above the keys, growing in with the keyboard's
-   first pixels (Caelan: "no space between the player and it"). */
-html.mp-kb-ride [data-kb-ride][data-kb-lift] {
-  translate: 0 calc(-1 * var(--mp-kb, 0px) - min(var(--mp-kb, 0px), 16px));
-}
-html.mp-kb [data-kb-lift] {
-  translate: 0 calc(-1 * min(var(--mp-kb, 0px), 16px));
-}
-/* Standing still: the body ends where the keyboard begins, and as layout
-   containment makes the body what fixed things are placed in, everything
-   against the bottom sits on top of the keyboard. Only while a keyboard is
-   there: without one the body is as it always was. */
-html.mp-kb body {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: var(--mp-kb, 0px);
-  contain: layout;
-  overflow: hidden;
-}
+/* The keyboard (src/keyboard.ts). A list on the page gets empty space at its
+   end while the keyboard covers it, so its last row can still be reached. Not
+   inherited, so the rows in it are left alone. */
+@property --kb-room { syntax: "<length>"; inherits: false; initial-value: 0px; }
+[data-kb-room]::after { --kb-room: inherit; content: ""; display: block; flex-shrink: 0; height: var(--kb-room); }
 
 #root {
   width: 100%;
@@ -108,3 +84,16 @@ html.mp-kb body {
 @keyframes mpMqRoll { 0%, 18% { transform: translateY(0); } 82%, 100% { transform: translateY(var(--mp-mq-y)); } }
 .mp-mq-roll { animation: mpMqRoll 10s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .mp-mq-run, .mp-mq-roll { animation: none; } }
+
+/* ── Moving things by hand (hooks/useDragSort.ts) ─────────────────────────────
+   The others slide out of the way; the one that is held stands above them. */
+[data-sorting] [data-sort] { transition: transform 0.22s cubic-bezier(.2,.8,.2,1); }
+[data-sorting] [data-sort-lift] {
+  transition: scale 0.15s ease;
+  position: relative;
+  z-index: 5;
+  scale: 1.03;
+  background-color: var(--mp-lift) !important;
+  box-shadow: 0 14px 34px rgba(0,0,0,0.38), 0 0 0 1px var(--mp-lift-edge) !important;
+  will-change: transform;
+}

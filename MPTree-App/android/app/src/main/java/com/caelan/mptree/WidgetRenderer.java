@@ -459,11 +459,7 @@ public final class WidgetRenderer {
             paint.setStyle(Paint.Style.FILL);
         }
         cv.restore();
-        paint.setColor(0x55000000);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(1f, px * 0.012f));
-        cv.drawCircle(R, R, R - paint.getStrokeWidth() / 2, paint);
-        paint.setStyle(Paint.Style.FILL);
+        // No ring along the edge, as in the player (Caelan, 23 Dec).
         float L = R * 0.3f;
         if (!picture && a != null) {
             // The song's cover on the label, as in the player.

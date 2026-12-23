@@ -41,6 +41,12 @@ export type SongMeta = {
    *  wins over the scanned title. */
   customGenre?: string;
   customPhoto?: string;
+  /** The photo was taken off: no cover at all, not the file's own either.
+   *  Kept on this phone, not in the account. */
+  noCover?: boolean;
+  /** customPhoto is the file's own cover, placed by hand: adjusting it again
+   *  starts from the whole picture in the file. */
+  photoFromFile?: boolean;
   liked?: boolean;
   /** Timestamp (ms) of the most recent time this song was played — drives the "Recently Played" smart playlist. */
   lastPlayedAt?: number;

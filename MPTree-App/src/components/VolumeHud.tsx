@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { T } from "../themes";
 import { System } from "../plugins";
 import { t } from "../i18n";
@@ -8,7 +9,8 @@ import { t } from "../i18n";
  * a volume key is pressed, instead of Android's panel (MainActivity,
  * Loudness.java), and goes again a moment after the last press.
  *
- * One fixed place on every page: a small floating card at the top, in the
+ * On the page itself, not in the app: the edit cards are put there too, and
+ * lay over it (Caelan, 22 Dec). One fixed place on every page: a small floating card at the top, in the
  * middle, under the status bar. In it a thick track for 0 to 100 (the phone's
  * own volume), then three short steps for MPTree's boost: 150, 200 and 300,
  * nothing in between. The number sits beside the track, never on the fill,
@@ -67,7 +69,7 @@ export function VolumeHud({ T }: { T: T }) {
 
   const base = Math.min(pct, 100);
   const anim = held ? "none" : "width .14s ease, background-color .14s ease";
-  return (
+  return createPortal(
     <div
       aria-hidden={!shown}
       style={{
@@ -112,6 +114,7 @@ export function VolumeHud({ T }: { T: T }) {
         </div>
         <span style={{ width: 46, flexShrink: 0, textAlign: "right", fontSize: 15, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: T.text }}>{pct}%</span>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

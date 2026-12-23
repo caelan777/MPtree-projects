@@ -50,7 +50,7 @@ export function ExpandedSongRow({
             <span style={{
               fontSize: 10, background: T.dim, color: T.textSub,
               borderRadius: 4, padding: "1px 5px", fontWeight: "700", display: "inline-block", marginTop: 4,
-            }}>CUT</span>
+            }}>{t("CUT")}</span>
           )}
           <div style={{ fontSize: 14, color: T.textSub, marginTop: 5, wordBreak: "break-word" }}>
             {dispArtist}

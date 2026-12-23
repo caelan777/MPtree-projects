@@ -64,7 +64,8 @@ type SpinningDiscProps = {
 };
 
 // ─── Record skins (Pro) ──────────────────────────────────────────────────────
-// Only the record itself turns. Grooves and sheen on the drawn skins sit on a
+// Only the record itself turns. The sheen on the drawn skins (and the green
+// Christmas record's grooves) sits on a
 // layer above it that stays still: grooves are circles, so turning them shows
 // nothing, and a highlight is where the light is, which does not orbit.
 
@@ -232,10 +233,10 @@ export const SpinningDisc = memo(function SpinningDisc({
       {(drawn || flower || lantern || xmas) && (
         <div aria-hidden="true" style={{
           gridArea: "1 / 1", width: "100%", height: "100%", borderRadius: "50%",
-          background: flower || lantern || xmas === "xmas-red" ? SHEEN : `${SHEEN}, ${GROOVES}`,
-          boxShadow: flower || lantern
-            ? `inset 0 0 0 ${Math.max(1, Math.round(size * 0.008))}px rgba(32,24,27,0.22)`
-            : `inset 0 0 0 ${Math.max(2, Math.round(size * 0.018))}px rgba(0,0,0,0.85)`,
+          // No ring along the edge: laid over the picture it let a hairline
+          // of it show outside the black. And no lines over the marble or a
+          // cover, which have none of their own (Caelan, 23 Dec).
+          background: xmas === "xmas-green" ? `${SHEEN}, ${GROOVES}` : SHEEN,
           pointerEvents: "none",
           // In the player the sheen is its own layer, painted once, not again
           // on every frame of the player growing.

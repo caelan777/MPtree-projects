@@ -87,6 +87,8 @@ public class AudioPlayerPlugin extends Plugin {
                 notifyListeners("trackComplete", data);
             });
 
+            playerService.setOnSleepListener(() -> notifyListeners("sleepDone", new JSObject()));
+
             playerService.setOnBadSongsListener(why -> {
                 JSObject data = new JSObject();
                 data.put("why", why);
@@ -144,6 +146,7 @@ public class AudioPlayerPlugin extends Plugin {
             playerService.setOnCompletionListener(null);
             playerService.setOnStateChangeListener(null);
             playerService.setOnBadSongsListener(null);
+            playerService.setOnSleepListener(null);
         }
         if (bound) {
             getContext().unbindService(connection);
@@ -347,6 +350,15 @@ public class AudioPlayerPlugin extends Plugin {
         onMain(call, () -> playerService.setCrossfadeDuration(ms));
     }
 
+    /** The sleep timer: after `milliseconds`, or at the end of the song. */
+    @PluginMethod
+    public void setSleepTimer(PluginCall call) {
+        final long ms = call.getInt("milliseconds", 0);
+        final boolean end = Boolean.TRUE.equals(call.getBoolean("endOfTrack", false));
+        if (!bound) { call.reject("Service not bound"); return; }
+        onMain(call, () -> playerService.setSleepTimer(ms, end));
+    }
+
     /** speed: playback rate multiplier. 1.0 == normal. Clamped natively. */
     @PluginMethod
     public void setPlaybackSpeed(PluginCall call) {
@@ -391,7 +403,9 @@ public class AudioPlayerPlugin extends Plugin {
             call.resolve(ret);
             return;
         }
-        playerService.getAlbumArtBase64Async(path, base64 -> {
+        // original: for placing it by hand, so all of it, only without its bars.
+        boolean square = !Boolean.TRUE.equals(call.getBoolean("original", false));
+        playerService.getAlbumArtBase64Async(path, square, base64 -> {
             JSObject ret = new JSObject();
             ret.put("art", base64 != null ? base64 : "");
             call.resolve(ret);

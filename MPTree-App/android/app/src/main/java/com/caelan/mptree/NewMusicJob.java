@@ -106,7 +106,8 @@ public class NewMusicJob extends JobService {
     public boolean onStartJob(JobParameters params) {
         Context ctx = getApplicationContext();
         long seen = ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getLong("seen", System.currentTimeMillis() / 1000);
-        if (!MainActivity.shown) {
+        // Its switch is on the Permissions page in Settings.
+        if (!MainActivity.shown && ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("notes", true)) {
             String[] newest = newestSince(ctx, seen);
             int n = countSince(ctx, seen);
             if (n > 0) notifyNew(ctx, n, newest);

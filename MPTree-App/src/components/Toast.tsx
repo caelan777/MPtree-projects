@@ -38,7 +38,7 @@ export function Toast({
   }, [msg, hasAction]);
 
   return (
-    <div style={{
+    <div data-over-ad="" style={{
       position: "fixed", bottom: "calc(170px + env(safe-area-inset-bottom, 0px))", left: "50%", transform: "translateX(-50%)",
       background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 20,
       padding: action ? "8px 8px 8px 22px" : "10px 22px", color: T.text, fontSize: 13, fontWeight: "600",

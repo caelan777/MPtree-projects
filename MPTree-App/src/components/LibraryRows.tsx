@@ -24,7 +24,7 @@ export type Press = {
   onMouseLeave?: () => void;
 };
 
-export function BigRow({ art, title, count, lines, playing, picked, onClick, press, rowRef, lead, trail, dim, over, T: th }: {
+export function BigRow({ art, title, count, lines, playing, picked, onClick, press, sort, lead, T: th }: {
   art: ReactNode; title: string; count: number; lines: string[];
   /** The music plays from here: "on", or "paused" with the bars still. */
   playing?: "on" | "paused";
@@ -32,20 +32,16 @@ export function BigRow({ art, title, count, lines, playing, picked, onClick, pre
   picked?: boolean;
   onClick: (e: React.MouseEvent<HTMLDivElement>) => void;
   press?: Press;
-  rowRef?: (el: HTMLDivElement | null) => void;
-  /** Before the art (a drag handle) and after the text (a delete button). */
+  /** Its place, in a list that can be moved by hand (useDragSort). */
+  sort?: number;
+  /** Before the art: a drag handle. */
   lead?: ReactNode;
-  trail?: ReactNode;
-  /** Faded: the row being dragged. */
-  dim?: boolean;
-  /** A dragged row would land here: a line above or below this one. */
-  over?: "above" | "below";
   T: T;
 }) {
   const on = picked === true;
   return (
     <div
-      ref={rowRef}
+      data-sort={sort}
       onClick={onClick}
       {...press}
       // Android's Back swipe starts as a touch on the row and ends in a
@@ -58,9 +54,6 @@ export function BigRow({ art, title, count, lines, playing, picked, onClick, pre
         background: on ? th.violet + "18" : th.card,
         border: `1px solid ${on ? th.violet : playing ? th.accent : th.border}`,
         cursor: "pointer", userSelect: "none", WebkitUserSelect: "none",
-        opacity: dim ? 0.4 : 1,
-        boxShadow: over ? `0 ${over === "above" ? -7 : 7}px 0 -4px ${th.accent}` : "none",
-        transition: "background 0.15s, border-color 0.15s",
       }}
     >
       {lead}
@@ -89,7 +82,6 @@ export function BigRow({ art, title, count, lines, playing, picked, onClick, pre
           ))}
       </div>
       {picked !== undefined && <span style={{ display: "flex", paddingRight: 4 }}><SelectCheck on={on} T={th} /></span>}
-      {trail}
     </div>
   );
 }
@@ -136,11 +128,12 @@ function ExcludeIcon() {
   );
 }
 
-/** Picking folders: a way out, how many, Select all along the top; the three
- *  things to do with them in a card along the bottom, as when picking songs. */
-export function GroupSelectBar({ count, total, onAdd, onPlayNext, onHide, onAll, onNone, onClose, T: th }: {
+/** Picking folders or albums: a way out, how many, Select all along the top;
+ *  the three things to do with them in a card along the bottom, as when
+ *  picking songs. Folders can be excluded, albums go to the bin. */
+export function GroupSelectBar({ count, total, onAdd, onPlayNext, onHide, onDelete, onAll, onNone, onClose, T: th }: {
   count: number; total: number;
-  onAdd: () => void; onPlayNext: () => void; onHide: () => void;
+  onAdd: () => void; onPlayNext: () => void; onHide?: () => void; onDelete?: () => void;
   onAll: () => void; onNone: () => void; onClose: () => void;
   T: T;
 }) {
@@ -169,7 +162,8 @@ export function GroupSelectBar({ count, total, onAdd, onPlayNext, onHide, onAll,
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", columnGap: 4 }}>
           <ActionTile icon={<IC.Plus />} label={t("Add to playlist")} onClick={onAdd} disabled={none} T={th} />
           <ActionTile icon={<IC.PlayNext />} label={t("Play next")} onClick={onPlayNext} disabled={none} T={th} />
-          <ActionTile icon={<ExcludeIcon />} label={t("Exclude folder")} onClick={onHide} disabled={none} T={th} />
+          {onHide && <ActionTile icon={<ExcludeIcon />} label={t("Exclude folder")} onClick={onHide} disabled={none} T={th} />}
+          {onDelete && <ActionTile icon={<IC.Trash />} label={t("Delete")} onClick={onDelete} disabled={none} danger T={th} />}
         </div>
       </div>
     </>

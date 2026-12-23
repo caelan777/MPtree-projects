@@ -292,12 +292,6 @@ public class MainActivity extends BridgeActivity {
                 keyboardMoving = true;
                 WindowInsetsCompat before = ViewCompat.getRootWindowInsets(content);
                 imeFrom = before != null ? before.getInsets(ime).bottom : 0;
-                // Before its first frame: going down, the page lets go of the
-                // room it made, so no strip of its ground shows above the
-                // falling keys while word of them is on its way (keyboard.ts).
-                if (keyboardTold > 0 && bridge != null && bridge.getWebView() != null) {
-                    bridge.getWebView().evaluateJavascript("window.mpKeyboardStart&&window.mpKeyboardStart()", null);
-                }
             }
 
             @Override

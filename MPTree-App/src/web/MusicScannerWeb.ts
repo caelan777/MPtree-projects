@@ -30,6 +30,12 @@ export class MusicScannerWeb extends WebPlugin {
     return { songs: DEMO_TRACKS.map(t => ({ ...t })) };
   }
 
+  /** A made-up wave, the same each time. */
+  async getWaveform({ bars }: { bars: number }): Promise<{ peaks: number[] }> {
+    await new Promise(r => setTimeout(r, 300));
+    return { peaks: Array.from({ length: bars }, (_, i) => 0.25 + 0.7 * Math.abs(Math.sin(i * 0.9) * Math.cos(i * 0.23))) };
+  }
+
   /** Nothing to rescan without a filesystem. */
   async scanFolder(): Promise<void> {
     return;

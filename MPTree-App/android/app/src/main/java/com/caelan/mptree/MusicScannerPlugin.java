@@ -415,6 +415,55 @@ public class MusicScannerPlugin extends Plugin {
         return null;
     }
 
+    // ── getWaveform ──────────────────────────────────────────────────────────
+    // How loud the song is from start to end, for the wave on the Cut screen:
+    // a short look at each of `bars` moments instead of decoding all of it,
+    // which takes many seconds on a slow phone. Its own thread and its own
+    // decoder; what plays is not touched.
+    @PluginMethod
+    public void getWaveform(PluginCall call) {
+        final String path = normalizePath(call.getString("path"));
+        final int bars = Math.max(8, Math.min(120, call.getInt("bars", 56)));
+        if (path == null) { call.reject("path is required"); return; }
+        new Thread(() -> {
+            CodecSource src = new CodecSource(getContext(), new AudioEngine.Item(path, "", "", 0, 0, null));
+            try {
+                src.open(0);
+                long dur = src.durationUs();
+                if (dur <= 0) { call.reject("no length"); return; }
+                float[] buf = new float[4096 * 2];
+                float[] peak = new float[bars];
+                float top = 0;
+                long until = System.currentTimeMillis() + 8000;
+                for (int b = 0; b < bars; b++) {
+                    if (System.currentTimeMillis() > until) { call.reject("too slow"); return; }
+                    src.seek(dur * (2L * b + 1) / (2L * bars));
+                    int got = 0, empty = 0;
+                    double sum = 0;
+                    // About a tenth of a second of sound.
+                    while (got < AudioEngine.RATE / 10 && empty < 60) {
+                        int n = src.read(buf, 4096);
+                        if (n < 0) break;
+                        if (n == 0) { empty++; continue; }
+                        for (int i = 0; i < n * 2; i++) sum += buf[i] * buf[i];
+                        got += n;
+                    }
+                    peak[b] = got == 0 ? 0 : (float) Math.sqrt(sum / (got * 2.0));
+                    top = Math.max(top, peak[b]);
+                }
+                JSArray out = new JSArray();
+                for (float p : peak) out.put((double) (top > 0 ? p / top : 0));
+                JSObject ret = new JSObject();
+                ret.put("peaks", out);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("No wave: " + e.getMessage());
+            } finally {
+                src.close();
+            }
+        }, "mptree-wave").start();
+    }
+
     // ── cutTrack ─────────────────────────────────────────────────────────────
     //
     // Losslessly exports a time segment [startMs, endMs] of an audio file to a

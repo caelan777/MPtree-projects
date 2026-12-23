@@ -17,10 +17,11 @@ import { makeCutId } from "./types";
 import { FILTER_OPTIONS, CHROME_MOTION, TAB_MS, TAB_MOTION, paletteFor, cardPalette, isDarkPalette, DARK } from "./themes";
 import { IC } from "./components/Icons";
 import { AlbumArt } from "./components/AlbumArt";
+import { setHiddenArt } from "./artCache";
 import { LayoutIcon, LIST_LAYOUTS, layoutName, isListLayout, type ListLayout } from "./components/LayoutIcon";
 import { Toast, type ToastAction } from "./components/Toast";
 import { VolumeHud } from "./components/VolumeHud";
-import { EditSheet } from "./components/EditSheet";
+import { EditSheet, type SongEdit } from "./components/EditSheet";
 import { SongMenuSheet } from "./components/SongMenuSheet";
 import { AddToPlaylistSheet } from "./components/AddToPlaylistSheet";
 import { BulkEditSheet, type BulkEdit } from "./components/BulkEditSheet";
@@ -320,6 +321,8 @@ export default function App() {
   const [editFocusPhoto, setEditFocusPhoto] = useState(false);
   const [bulkEditOpen,  setBulkEditOpen]  = useState(false);
   const [lyricsSong,    setLyricsSong]    = useState<Song | null>(null);
+  const lyricsBackRef = useRef<((then?: () => void) => boolean) | null>(null);
+  const playerBackRef = useRef<(() => boolean) | null>(null);
 
   // The songs the open sheet applies to. Both pages fill this before opening,
   // so BulkEditSheet and AddToPlaylistSheet do not need to know which selection
@@ -839,6 +842,7 @@ export default function App() {
   // the interval/trackComplete callbacks can read the latest without re-binding).
   const [sleepUntil,      setSleepUntil]      = useState<number | null>(null);
   const [sleepEndOfTrack, setSleepEndOfTrack] = useState(false);
+  const [sleepMinutes,    setSleepMinutes]    = useState<number | null>(null);
   const sleepUntilRef      = useRef<number | null>(null);
   const sleepEndOfTrackRef = useRef(false);
   useEffect(() => { sleepUntilRef.current      = sleepUntil;      }, [sleepUntil]);
@@ -1707,14 +1711,20 @@ export default function App() {
 
   // ── Sleep timer: fixed-clock countdown ────────────────────────────────────
   // When sleepUntil is set, tick once a second and pause playback the moment
-  // the deadline is reached. (End-of-track mode is handled separately, in the
-  // native-advance sync path.) Not persisted across app restarts on purpose —
+  // the deadline is reached. The service keeps the same time (setSleepTimer)
+  // and does the pausing on a phone with its screen off, where this page
+  // stands still; it says so with "sleepDone". (End-of-track mode is handled
+  // separately, in the native-advance sync path.) Not persisted across app restarts on purpose:
   // a sleep timer surviving a relaunch would be surprising.
   useEffect(() => {
     if (sleepUntil == null) return;
     const check = () => {
       if (sleepUntilRef.current == null) return;
-      if (Date.now() >= sleepUntilRef.current) {
+      const over = Date.now() - sleepUntilRef.current;
+      if (over >= 0) {
+        // Long past: the page stood still and the service has paused already.
+        // Whatever plays now was started since, so it is left alone.
+        if (over > 5000 && Capacitor.isNativePlatform()) { setSleepUntil(null); sleepUntilRef.current = null; return; }
         AudioPlayer.pause().catch(() => {});
         setPlaying(false);
         setSleepUntil(null);
@@ -1728,6 +1738,9 @@ export default function App() {
   }, [sleepUntil]);
 
   const setSleepTimer = useCallback((minutes: number | "endOfTrack" | null) => {
+    hapticImpact("light");
+    AudioPlayer.setSleepTimer({ milliseconds: typeof minutes === "number" ? minutes * 60_000 : 0, endOfTrack: minutes === "endOfTrack" }).catch(() => {});
+    setSleepMinutes(typeof minutes === "number" ? minutes : null);
     if (minutes === null) {
       setSleepUntil(null); sleepUntilRef.current = null;
       setSleepEndOfTrack(false); sleepEndOfTrackRef.current = false;
@@ -1761,6 +1774,7 @@ export default function App() {
    *  its colour, so it is drawn in the first frame it is on. */
   const readArt = useCallback((s: Song): Promise<{ url: string | null; rgb: string | null; own: boolean }> => {
     const own = metaRef.current[s.id]?.customPhoto;
+    if (!own && metaRef.current[s.id]?.noCover) return Promise.resolve({ url: null, rgb: null, own: false });
     const known = artAhead.current.get(s.id);
     if (known && (own ? known.own && known.url === own : !known.own)) return Promise.resolve(known);
     // One read per song at a time: a song that comes on while its cover is
@@ -1794,6 +1808,9 @@ export default function App() {
     return read;
   }, []);
 
+  // Read again when the photo of the song that is on changes or goes.
+  const onMeta = currentSong ? meta[currentSong.id] : undefined;
+  const currentArtIs = onMeta?.customPhoto ? `own${onMeta.customPhoto.length}` : onMeta?.noCover ? "none" : "file";
   useEffect(() => {
     // Nothing on: what is left is never shown, as every use asks for the song.
     if (!currentSong) return;
@@ -1817,7 +1834,14 @@ export default function App() {
     });
     return () => { cancelled = true; window.clearTimeout(late); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSong]);
+  }, [currentSong, currentArtIs]);
+
+  // Every list asks artCache for the file's cover; it is told which are off.
+  useEffect(() => {
+    const off = new Set<string>();
+    for (const [id, m] of Object.entries(meta)) if (m?.noCover) off.add(id.split("__cut__")[0]);
+    setHiddenArt(off);
+  }, [meta]);
 
   // ── Sync user-picked covers to native ─────────────────────────────────────
   // The lock screen and the notification show the photo a song was given, so
@@ -1827,9 +1851,10 @@ export default function App() {
   // runs whenever the photos change, a moment after, and pushes only what is
   // new or different. What landed is kept as path -> a short signature of the
   // photo, so an unchanged library does no work at all.
-  const artSig = (url: string) => `${url.length}:${url.slice(-24)}`;
+  // "2": handed over again once, as they were kept at half their size before.
+  const artSig = (url: string) => `2:${url.length}:${url.slice(-24)}`;
   // Only the photos matter here, not plays or likes: a cheap summary of them.
-  const photoSum = useMemo(() => Object.values(meta).reduce((n, m) => n + (m?.customPhoto ? m.customPhoto.length : 0), 0), [meta]);
+  const photoSum = useMemo(() => Object.values(meta).reduce((n, m) => n + (m?.customPhoto ? m.customPhoto.length : m?.noCover ? 1 : 0), 0), [meta]);
   useEffect(() => {
     if (isInitializing) return;
     let cancelled = false;
@@ -1846,10 +1871,12 @@ export default function App() {
         const pathOf = new Map(songs.map(s => [s.id, s.uri]));
         const want = new Map<string, string>();   // path -> photo
         for (const [id, m] of Object.entries(metaRef.current)) {
-          if (!m?.customPhoto) continue;
+          // "none": taken off, so the file's own is not shown there either.
+          const art = m?.customPhoto ?? (m?.noCover ? "none" : undefined);
+          if (!art) continue;
           const path = pathOf.get(id) ?? (id.includes("__cut__") ? id.split("__cut__")[0] : id);
           // A whole song's own photo wins over a cut's.
-          if (!want.has(path) || id === path) want.set(path, m.customPhoto);
+          if (!want.has(path) || id === path) want.set(path, art);
         }
 
         const landed = { ...pushed };
@@ -2096,6 +2123,7 @@ export default function App() {
   useEffect(() => {
     let listener: { remove(): void } | null = null;
     let stateListener: { remove(): void } | null = null;
+    let sleepListener: { remove(): void } | null = null;
     let errorListener: { remove(): void } | null = null;
 
     // Coming back from the background, a row of stateChanges comes in at once:
@@ -2129,6 +2157,13 @@ export default function App() {
       showError(t("Your phone could not play these songs: {why}", { why: (why || "?").slice(0, 120) }));
     }).then(l => { errorListener = l; });
 
+    AudioPlayer.addListener("sleepDone", () => {
+      if (sleepUntilRef.current == null && !sleepEndOfTrackRef.current) return;
+      setSleepUntil(null); sleepUntilRef.current = null;
+      setSleepEndOfTrack(false); sleepEndOfTrackRef.current = false;
+      showToast(t("Sleep timer: playback paused"));
+    }).then(l => { sleepListener = l; });
+
     AudioPlayer.addListener("stateChange", (e: NativeState) => {
       // One without a song only says playing or not: the song of the one
       // before it stays.
@@ -2136,7 +2171,7 @@ export default function App() {
       if (!frame) frame = requestAnimationFrame(take);
     }).then(l => { stateListener = l; });
 
-    return () => { cancelAnimationFrame(frame); listener?.remove(); stateListener?.remove(); errorListener?.remove(); };
+    return () => { cancelAnimationFrame(frame); listener?.remove(); stateListener?.remove(); errorListener?.remove(); sleepListener?.remove(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncToNativePath]);
 
@@ -3465,17 +3500,25 @@ export default function App() {
   }, [page, discoverOpen]);
 
   // ── Edit ──────────────────────────────────────────────────────────────────
-  const applyEdit = (s: Song, u: { customName?: string; customArtist?: string; customPhoto?: string | null }) => {
+  const applyEdit = (s: Song, u: SongEdit) => {
     setMeta(prev => {
-      const existing = prev[s.id] || {};
-      return { ...prev, [s.id]: { ...existing, ...(u.customName !== undefined ? { customName: u.customName } : {}), ...(u.customArtist !== undefined ? { customArtist: u.customArtist } : {}), ...(u.customPhoto !== undefined ? { customPhoto: u.customPhoto ?? undefined } : {}) } };
+      // null takes yours off, so what the file says shows again.
+      const cur = { ...(prev[s.id] || {}) };
+      if (u.customName   !== undefined) { if (u.customName   === null) delete cur.customName;   else cur.customName   = u.customName; }
+      if (u.customArtist !== undefined) { if (u.customArtist === null) delete cur.customArtist; else cur.customArtist = u.customArtist; }
+      if (u.customPhoto  !== undefined) { if (u.customPhoto  === null) delete cur.customPhoto;  else cur.customPhoto  = u.customPhoto; }
+      if (u.customPhoto  !== undefined) {
+        if (u.noCover) cur.noCover = true; else delete cur.noCover;
+        if (u.photoFromFile) cur.photoFromFile = true; else delete cur.photoFromFile;
+      }
+      return { ...prev, [s.id]: cur };
     });
     // Hand the cover to native too, or the lock screen and notification keep
     // showing the logo for exactly the songs the user bothered to set art on.
     // Native stores it on disk, so it survives the WebView being frozen and
     // still applies when the service advances tracks by itself.
     if (u.customPhoto !== undefined) {
-      AudioPlayer.setTrackArt({ path: s.uri, dataUrl: u.customPhoto ?? null }).catch(() => {});
+      AudioPlayer.setTrackArt({ path: s.uri, dataUrl: u.noCover ? "none" : u.customPhoto ?? null }).catch(() => {});
     }
     // Back to the song menu it came from, if it did (it stays open).
     setEditSong(null);
@@ -3522,6 +3565,7 @@ export default function App() {
         }
         if (changedPhoto) {
           if (u.customPhoto === null) delete cur.customPhoto; else cur.customPhoto = u.customPhoto!;
+          delete cur.noCover; delete cur.photoFromFile;
         }
         next[id] = cur;
       }
@@ -3540,7 +3584,7 @@ export default function App() {
   };
 
   // ── Lyrics ────────────────────────────────────────────────────────────────
-  // Stored with the song, read and edited in one sheet. MPTree does not fetch
+  // Stored with the song, read and edited on one page (LyricsPage). MPTree does not fetch
   // lyrics itself: "Search online" hands the search to the user's own browser,
   // which keeps that request, and the choice to make it, on their side.
   const openLyricsSheet = (s: Song) => setLyricsSong(s);
@@ -3556,7 +3600,6 @@ export default function App() {
       if (lyrics === null) delete cur.customLyrics; else cur.customLyrics = lyrics;
       return { ...prev, [s.id]: cur };
     });
-    setLyricsSong(null);
     showToast(lyrics === null ? t("Lyrics removed") : t("Lyrics saved"));
   };
 
@@ -3688,7 +3731,7 @@ export default function App() {
     setCutDuration(song.duration ?? 0); setCutSong(song);
   };
 
-  const saveCutTrack = async (song: Song, startMs: number, endMs: number, newName: string) => {
+  const saveCutTrack = async (song: Song, startMs: number, endMs: number, newName: string, ring = false) => {
     // Integer milliseconds only, and a sane range. This is defensive: the
     // native side expects ints, and a zero-or-negative span used to surface as
     // a cryptic "Invalid cut range". Catch it here with a clear message instead.
@@ -3699,6 +3742,14 @@ export default function App() {
       return;
     }
     setCutSong(null);
+    // The piece keeps the artist and the cover you gave the song; its name is
+    // the one from the sheet.
+    const { customArtist, customPhoto } = getMeta(song);
+    const keepLook = (id: string, path: string) => {
+      if (!customArtist && !customPhoto) return;
+      setMeta(prev => ({ ...prev, [id]: { ...(prev[id] || {}), ...(customArtist ? { customArtist } : {}), ...(customPhoto ? { customPhoto } : {}) } }));
+      if (customPhoto) AudioPlayer.setTrackArt({ path, dataUrl: customPhoto }).catch(() => {});
+    };
     // Try to export a REAL trimmed audio file to the device (Music/MPTree) and
     // add it to the library as a normal song. If the source codec can't be
     // losslessly clipped, fall back to the in-app metadata-only "cut" (which
@@ -3721,7 +3772,9 @@ export default function App() {
         if (prev.some(s => s.uri === realSong.uri)) return prev;
         return [realSong, ...prev];
       });
+      keepLook(realSong.id, realSong.uri);
       showToast(t("\"{name}\" saved to your library", { name: newName }));
+      if (ring) await setSongAsRingtone(realSong);
     } catch (e: any) {
       const msg = String(e?.message ?? e ?? "");
       const code = String(e?.code ?? "");
@@ -3729,7 +3782,10 @@ export default function App() {
         // Fall back to the original in-app cut behaviour for this format.
         const cutVersion: Song = { ...song, title: newName, id: makeCutId(song.uri, startMs, endMs), dateAdded: Date.now(), isCut: true, cutFrom: startMs, cutTo: endMs };
         setSongs(prev => { const next = [cutVersion, ...prev]; saveCutTracksToStorage(next.filter(s => s.isCut)); return next; });
-        showToast(t("\"{name}\" saved in MPTree only. This format can't be exported.", { name: newName }));
+        keepLook(cutVersion.id, song.uri);
+        showToast(ring
+          ? t("\"{name}\" saved in MPTree only. This format can't be a ringtone.", { name: newName })
+          : t("\"{name}\" saved in MPTree only. This format can't be exported.", { name: newName }));
       } else {
         showError(t("Cut failed: ") + msg);
       }
@@ -3794,37 +3850,31 @@ export default function App() {
     savePlaylists(updated);
   }, []);
 
-  /** Append a song to an existing playlist, from the "⋮" menu. */
-  const handleAddToPlaylist = useCallback((playlistId: string, song: Song) => {
-    setPlaylists(prev => {
-      const updated = prev.map(pl =>
-        pl.id === playlistId && !pl.songIds.includes(song.id)
-          ? { ...pl, songIds: [...pl.songIds, song.id] }
-          : pl,
-      );
-      savePlaylists(updated);
-      const target = updated.find(pl => pl.id === playlistId);
-      if (target) showToast(t("Added to \"{name}\"", { name: target.name }));
-      return updated;
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Done: the picking ends when something went in. One long-pressed song stays
+  // picked (see single above).
+  const multiAddedRef = useRef(false);
+  const closeMultiAdd = () => {
+    setMultiAddOpen(false);
+    if (multiAddedRef.current && multiIds.length > 1) exitSelectMode();
+    multiAddedRef.current = false;
+  };
 
-  /** Add every selected song to an existing playlist, from multi-select. */
-  const handleAddManyToPlaylist = useCallback((playlistId: string, ids: string[]) => {
+  /** Songs into a playlist and out of it again, by its tick (PlaylistTicks).
+   *  No message: the tick and the count beside it say what happened. */
+  const putInPlaylist = useCallback((playlistId: string, ids: string[]) => {
     setPlaylists(prev => {
-      const updated = prev.map(pl => {
-        if (pl.id !== playlistId) return pl;
-        const have = new Set(pl.songIds);
-        const toAdd = ids.filter(id => !have.has(id));
-        return toAdd.length ? { ...pl, songIds: [...pl.songIds, ...toAdd] } : pl;
-      });
+      const updated = prev.map(pl => pl.id === playlistId ? { ...pl, songIds: [...pl.songIds, ...ids.filter(id => !pl.songIds.includes(id))] } : pl);
       savePlaylists(updated);
-      const target = updated.find(pl => pl.id === playlistId);
-      if (target) showToast(t("Added {n} to \"{name}\"", { n: ids.length, name: target.name }));
       return updated;
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const takeFromPlaylist = useCallback((playlistId: string, ids: string[]) => {
+    const out = new Set(ids);
+    setPlaylists(prev => {
+      const updated = prev.map(pl => pl.id === playlistId ? { ...pl, songIds: pl.songIds.filter(id => !out.has(id)) } : pl);
+      savePlaylists(updated);
+      return updated;
+    });
   }, []);
 
   /** Create a brand-new playlist holding exactly the selected songs. */
@@ -4075,14 +4125,16 @@ export default function App() {
       if (removeMultiConfirm)  { setRemoveMultiConfirm(false); return; }
       if (binManyIds)          { setBinManyIds(null); return; }
       if (editSong)            { setEditSong(null); return; }
-      if (lyricsSong)          { setLyricsSong(null); return; }
-      if (playerExpanded)      { setPlayerExpanded(false); openedByDragRef.current = false; return; }
+      if (lyricsSong)          { if (!lyricsBackRef.current?.()) setLyricsSong(null); return; }
+      if (playerExpanded && menuSong) { setMenuSong(null); return; }
+      if (playerExpanded)      { if (playerBackRef.current?.()) return; setPlayerExpanded(false); openedByDragRef.current = false; return; }
       if (nextUpOpen)          { setNextUpOpen(false); return; }
       if (updateInfo)          { const v = updateInfo.version; setUpdateInfo(null); dismissUpdate(v); return; }
       if (filterOpen)          { setFilterOpen(false); return; }
       if (chromeMenuOpen)      { setChromeMenuOpen(false); return; }
       if (menuSong)            { setMenuSong(null); return; }
-      if (multiAddOpen)        { setMultiAddOpen(false); return; }
+      if (bulkEditOpen)        { setBulkEditOpen(false); return; }
+      if (multiAddOpen)        { closeMultiAdd(); return; }
       if (selectMode)          { exitSelectMode(); return; }
       if (discoverOpen)        { if (!discoverBackRef.current?.()) leaveDiscover(); return; }
       // MPTree on a TV: its own levels first (a playlist, the playlists, the search).
@@ -4464,6 +4516,7 @@ export default function App() {
   const nowPlayingPhoto = (s: Song): string | undefined => {
     const custom = getMeta(s).customPhoto;
     if (custom) return custom;
+    if (getMeta(s).noCover) return undefined;
     if (nowPlayingArt && nowPlayingArt.id === s.id) return nowPlayingArt.url;
     // Read ahead: on in the same frame as its name.
     const ahead = artAhead.current.get(s.id);
@@ -4759,6 +4812,7 @@ export default function App() {
             ways: change one and change the other. */}
         <div
           data-header-card=""
+          data-over-ad="top"
           ref={headerCardRef}
           style={{
             position: "absolute", top: `calc(env(safe-area-inset-top, 0px) + ${2 + hatRoom}px)`, left: 12, zIndex: 60,
@@ -5062,6 +5116,7 @@ export default function App() {
         {chromeCollapsed && collapseHint && (
           <div
             className="mp-hint"
+            data-over-ad=""
             onClick={() => { setCollapseHint(false); toggleChrome(); }}
             style={{
               // Beside the button, wherever the button is. Pinned to the top left
@@ -5336,7 +5391,7 @@ export default function App() {
                             ) : <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                                 <div style={{ fontSize: ROW_TITLE, fontWeight: isActive ? "700" : "600", color: isActive ? TH.accent : TH.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</div>
-                                {song.isCut && <span style={{ fontSize: 10, background: TH.dim, color: TH.textSub, borderRadius: 4, padding: "1px 5px", fontWeight: "700", flexShrink: 0 }}>CUT</span>}
+                                {song.isCut && <span style={{ fontSize: 10, background: TH.dim, color: TH.textSub, borderRadius: 4, padding: "1px 5px", fontWeight: "700", flexShrink: 0 }}>{t("CUT")}</span>}
                               </div>
                               <div style={{ display: "flex", alignItems: "center", marginTop: 2, gap: 6 }}>
                                 {/* Track number — hidden for now (kept for future use):
@@ -5541,6 +5596,7 @@ export default function App() {
               isNext={isNextUp}
               isRingtone={isRingtone}
               onHaptic={() => hapticImpact("medium")}
+              onHapticStep={() => hapticImpact("light")}
               onDetailChange={setPlaylistDetailOpen}
               onBodyScroll={top => handleChromeScroll(top, lastPlaylistScrollTopRef, "playlists")}
               onAutoScroll={beginProgrammaticScroll}
@@ -5794,12 +5850,11 @@ export default function App() {
 
         {lyricsSong && (
           <LyricsSheet
-            dispName={dispName(lyricsSong)}
-            dispArtist={dispArtist(lyricsSong)}
-            current={getMeta(lyricsSong).customLyrics}
+            lyrics={getMeta(lyricsSong).customLyrics}
             onSave={l => saveLyrics(lyricsSong, l)}
-            onSearchOnline={() => searchLyricsOnline(lyricsSong)}
+            onSearch={() => searchLyricsOnline(lyricsSong)}
             onClose={() => setLyricsSong(null)}
+            backRef={lyricsBackRef}
             T={TH}
           />
         )}
@@ -5809,7 +5864,8 @@ export default function App() {
             opened underneath them, Apply hidden behind the bottom bar. */}
         {bulkEditOpen && createPortal(
           <BulkEditSheet
-            count={multiIds.length}
+            songs={multiIds.map(id => songs.find(s => s.id === id)).filter((s): s is Song => !!s).map(s => ({ song: s, artist: dispArtist(s), photo: getMeta(s).customPhoto }))}
+            hasOwn={multiIds.some(id => !!meta[id]?.customArtist || !!meta[id]?.customPhoto)}
             onSave={u => { applyBulkEdit(multiIds, u); setBulkEditOpen(false); exitSelectMode(); }}
             onClose={() => setBulkEditOpen(false)}
             T={TH}
@@ -5819,19 +5875,23 @@ export default function App() {
 
         {multiAddOpen && createPortal(
           <AddToPlaylistSheet
-            count={multiIds.length}
+            ids={multiIds}
             playlists={playlists}
-            // One long-pressed song stays picked (see single above).
-            onAddToPlaylist={id => { handleAddManyToPlaylist(id, multiIds); setMultiAddOpen(false); if (multiIds.length > 1) exitSelectMode(); }}
-            onCreatePlaylist={name => { handleCreatePlaylistWithSongs(name, multiIds); setMultiAddOpen(false); if (multiIds.length > 1) exitSelectMode(); }}
-            onClose={() => setMultiAddOpen(false)}
+            songs={songs}
+            photoOf={id => meta[id]?.customPhoto}
+            onAdd={(id, ids) => { multiAddedRef.current = true; putInPlaylist(id, ids); }}
+            onTake={takeFromPlaylist}
+            onCreate={name => { multiAddedRef.current = true; handleCreatePlaylistWithSongs(name, multiIds); }}
+            onClose={closeMultiAdd}
             T={TH}
           />,
           document.body
         )}
 
         {/* ═══ SHEETS ══════════════════════════════════════════════════════ */}
+        {/* Above the open player (400) when it is there. */}
         {menuSong && (
+          <div style={{ position: "relative", zIndex: playerExpanded ? 410 : 390 }}>
           <SongMenuSheet
             song={menuSong}
             startOnPlaylists={menuStartPlaylists}
@@ -5842,9 +5902,12 @@ export default function App() {
             isNext={isNextUp(menuSong)}
             isRingtone={isRingtone(menuSong)}
             playlists={playlists}
-            onPlay={() => { const s = menuSong; setMenuSong(null); handleTap(s); }}
+            songs={songs}
+            photoOf={id => meta[id]?.customPhoto}
+            onPlay={() => { const s = menuSong; setMenuSong(null); if (playerExpanded) playFromQueue(s); else handleTap(s); }}
             onPlayNext={() => handlePlayNext(menuSong)}
-            onAddToPlaylist={id => handleAddToPlaylist(id, menuSong)}
+            onAddToPlaylist={id => putInPlaylist(id, [menuSong.id])}
+            onTakeFromPlaylist={id => takeFromPlaylist(id, [menuSong.id])}
             onCreatePlaylistWithSong={name => handleCreatePlaylistWithSong(name, menuSong)}
             // Open after everything but Play and the bin (Caelan, 21 Nov):
             // what it opens comes over it (SongMenuSheet), and back here.
@@ -5868,12 +5931,13 @@ export default function App() {
             onClose={() => setMenuSong(null)}
             T={TH}
           />
+          </div>
         )}
-        {editSong && <div style={{ position: "relative", zIndex: 460 }}><EditSheet name={dispName(editSong)} artist={dispArtist(editSong)} currentPhoto={getMeta(editSong).customPhoto} focusPhoto={editFocusPhoto} onSave={u => applyEdit(editSong, u)} onClose={() => { setEditSong(null); setEditFocusPhoto(false); }} T={TH} /></div>}
+        {editSong && <div style={{ position: "relative", zIndex: 460 }}><EditSheet key={editSong.id} song={editSong} name={dispName(editSong)} artist={dispArtist(editSong)} currentPhoto={getMeta(editSong).customPhoto} noCover={!!getMeta(editSong).noCover} photoFromFile={!!getMeta(editSong).photoFromFile} focusPhoto={editFocusPhoto} onSave={u => applyEdit(editSong, u)} onClose={() => { setEditSong(null); setEditFocusPhoto(false); }} T={TH} /></div>}
         {binManyIds && <ConfirmSheet title={t("Remove {n} songs", { n: binManyIds.length })} body={t("{n} songs will be moved to the bin. You can restore them from Settings.", { n: binManyIds.length })} confirmLabel={t("Move {n} to bin", { n: binManyIds.length })} onConfirm={() => { removeMany(binManyIds); setBinManyIds(null); }} onCancel={() => setBinManyIds(null)} T={TH} />}
         {removeMultiConfirm && <ConfirmSheet title={t("Remove {n} songs", { n: selected.size })} body={t("{n} songs will be moved to the bin. You can restore them from Settings.", { n: selected.size })} confirmLabel={t("Move {n} to bin", { n: selected.size })} onConfirm={multiRemove} onCancel={() => setRemoveMultiConfirm(false)} T={TH} />}
         {musicHowOpen && <MusicHowSheet onClose={() => setMusicHowOpen(false)} T={TH} />}
-        {cutSong && <CutTrackSheet song={cutSong} totalMs={cutDuration} onSave={(start, end, name) => saveCutTrack(cutSong, start, end, name)} onClose={() => setCutSong(null)} T={TH} />}
+        {cutSong && <div style={{ position: "relative", zIndex: 455 }}><CutTrackSheet song={{ ...cutSong, title: dispName(cutSong) }} totalMs={cutDuration} art={<AlbumArt title="" size={44} customPhoto={getMeta(cutSong).customPhoto} songPath={cutSong.uri} albumId={cutSong.albumId} T={TH} />} onSave={(start, end, name, ring) => saveCutTrack(cutSong, start, end, name, ring)} onClose={() => setCutSong(null)} T={TH} /></div>}
         {settingsOpen && (
           <SettingsSheet
             tv={isTv}
@@ -6155,13 +6219,17 @@ export default function App() {
               onRemove={() => setRemoveSong(currentSong)}
               onShare={() => shareSong(currentSong)}
               lyrics={getMeta(currentSong).customLyrics}
-              onSaveLyrics={l => saveLyrics(currentSong, l)}
-              onSearchLyrics={() => searchLyricsOnline(currentSong)}
+              onSaveLyrics={(l, s) => saveLyrics(s, l)}
+              onSearchLyrics={searchLyricsOnline}
+              backRef={live ? playerBackRef : undefined}
               sourceLabel={playSourceLabel}
               onSkipUpNext={skipUpNext}
               onQueueMove={moveInQueue}
               onPlayFromQueue={playFromQueue}
-              onOpenSongMenu={s => { setPlayerExpanded(false); openedByDragRef.current = false; setMenuSong(s); }}
+              // Over the player, which stays where it is with Next up open: the
+              // menu and what it opens come over it, and go back to it
+              // (Caelan, 23 Dec).
+              onOpenSongMenu={s => setMenuSong(s)}
               menuActions={(() => {
                 // What opens a sheet of its own closes the player first, as the
                 // menu did when it was a sheet; the rest happens in place.
@@ -6217,6 +6285,7 @@ export default function App() {
             onCrossfadeChange={setCrossfadeMs}
             sleepUntil={sleepUntil}
             sleepEndOfTrack={sleepEndOfTrack}
+            sleepMinutes={sleepMinutes}
             hasCurrentSong={!!currentSong}
             onSetSleepTimer={setSleepTimer}
             onClose={() => setEqOpen(false)}

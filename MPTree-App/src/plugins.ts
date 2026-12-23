@@ -18,6 +18,9 @@ import { MusicScannerWeb } from "./web/MusicScannerWeb";
 // stand-ins, though bundled, are never constructed.
 
 export type MusicScannerPlugin = {
+  /** How loud a song is, start to end, in `bars` steps from 0 to 1: the sound
+   *  wave on the Cut screen. Rejects for a file the phone cannot decode. */
+  getWaveform(options: { path: string; bars: number }): Promise<{ peaks: number[] }>;
   scan(): Promise<{ songs: Song[] }>;
   /** Whether reading audio files is already allowed. Never prompts. */
   hasAccess(): Promise<{ granted: boolean }>;
@@ -65,6 +68,8 @@ export type AudioPlayerPlugin = {
   addListener(event: "trackComplete", handler: () => void): Promise<{ remove(): void }>;
   /** Song after song would not play, so it stopped: what went wrong. */
   addListener(event: "playError", handler: (data: { why: string }) => void): Promise<{ remove(): void }>;
+  /** The sleep timer ran out and the music stopped. */
+  addListener(event: "sleepDone", handler: () => void): Promise<{ remove(): void }>;
   addListener(event: "stateChange", handler: (data: { isPlaying: boolean; path: string; index?: number }) => void): Promise<{ remove(): void }>;
   setQueue(options: { tracks: { path: string; title: string; artist: string; isCut?: boolean; cutFrom?: number; cutTo?: number }[]; currentIndex: number }): Promise<void>;
   /** The queue the service plays. shuffledAll: it made it itself (the TV
@@ -73,8 +78,13 @@ export type AudioPlayerPlugin = {
   setPlayMode(options: { mode: string }): Promise<void>;
   setCrossfadeDuration(options: { milliseconds: number }): Promise<void>;
   setPlaybackSpeed(options: { speed: number }): Promise<void>;
+  /** The sleep timer, kept by the service: the page stands still once the
+   *  screen is off. milliseconds 0 and endOfTrack false: no timer. */
+  setSleepTimer(options: { milliseconds: number; endOfTrack: boolean }): Promise<void>;
   getPlaybackSpeed(): Promise<{ speed: number }>;
-  getAlbumArt(options: { path: string }): Promise<{ art: string }>;
+  /** The cover in the file, cut to a square without its bars (CoverArt.java).
+   *  original: all of the picture, for placing it by hand. */
+  getAlbumArt(options: { path: string; original?: boolean }): Promise<{ art: string }>;
   /** A small JPEG of the embedded cover, for list rows. "" when there is none.
    *  ready is false when the playback service had not bound yet, meaning "ask
    *  again", not "this file has no cover". */
@@ -91,6 +101,14 @@ export type AudioPlayerPlugin = {
 };
 
 export type SystemPlugin = {
+  /** What was copied last, as text; empty when there is none. The WebView does
+   *  not let the page read it by itself. */
+  readClipboard(): Promise<{ text: string }>;
+  /** What Android allows MPTree now, and whether it tells of new songs. Asks nothing. */
+  getPermissions(): Promise<{ notifications: boolean; ringtone: boolean; newSongs: boolean }>;
+  /** Android's question, or its own page where the answer can be changed. */
+  openPermission(options: { which: "notifications" | "ringtone" }): Promise<void>;
+  setNewSongNotes(options: { on: boolean }): Promise<void>;
   /** A copy of a song to share, named "Artist - Title" and, for an mp3, with
    *  the title, artist and cover written in. Resolves its path. */
   prepareShare(options: { path: string; title: string; artist: string; cover?: string; clear?: boolean }): Promise<{ path: string }>;
@@ -184,7 +202,7 @@ export type AdsPlugin = {
   showPrivacyOptions(): Promise<void>;
   /** The native ad on Discover: drawn by Android over a gap the page leaves. */
   loadNative(options: { adUnitId: string; colours: Record<string, string> }): Promise<{ loaded: boolean }>;
-  placeNative(options: { visible: boolean; x?: number; y?: number; w?: number; h?: number; clipTop?: number; clipBottom?: number }): Promise<void>;
+  placeNative(options: { visible: boolean; x?: number; y?: number; w?: number; h?: number; clipTop?: number; clipBottom?: number; holes?: number[][] }): Promise<void>;
   destroyNative(): Promise<void>;
 };
 
@@ -229,7 +247,12 @@ export type SyncPlugin = {
 // The browser has none of this. The stand-in answers the way a phone with
 // nothing special about it would, so the demo and the dev server run the same
 // code paths.
+const webAllowed = { notifications: true, ringtone: false, newSongs: true };
 const SystemWeb: SystemPlugin = {
+  readClipboard: async () => ({ text: localStorage.getItem("mptree_dev_clip") ?? await navigator.clipboard.readText() }),
+  getPermissions: async () => ({ ...webAllowed }),
+  openPermission: async ({ which }) => { webAllowed[which] = !webAllowed[which]; },
+  setNewSongNotes: async ({ on }) => { webAllowed.newSongs = on; },
   prepareShare:  async ({ path }) => ({ path }),
   setNavBar:     async () => {},
   startReady:    async () => {},

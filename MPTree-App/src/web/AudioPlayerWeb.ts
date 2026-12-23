@@ -127,6 +127,11 @@ export class AudioPlayerWeb extends WebPlugin {
     return;
   }
 
+  /** The page keeps the time itself here (App). */
+  async setSleepTimer(): Promise<void> {
+    return;
+  }
+
   async setPlaybackSpeed(options: { speed: number }): Promise<void> {
     this.speed = options.speed > 0 ? options.speed : 1;
   }

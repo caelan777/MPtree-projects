@@ -5,7 +5,10 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.graphics.Color;
-import android.graphics.Rect;
+import android.graphics.Canvas;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Region;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -29,6 +32,7 @@ import com.google.android.gms.ads.nativead.NativeAdView;
 
 import androidx.annotation.NonNull;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -44,6 +48,8 @@ import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
 import com.google.android.ump.ConsentInformation;
 import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.UserMessagingPlatform;
+
+import org.json.JSONArray;
 
 /**
  * Rewarded video ads (Google AdMob), the way to try MPTree Pro: one ad
@@ -306,8 +312,9 @@ public class AdsPlugin extends Plugin {
     }
 
     /** Where the page's gap for the ad is now, in CSS pixels from the top left
-     *  of the page, and between which heights it may show (under the header
-     *  card, above the player). visible false hides it. */
+     *  of the page, between which heights it may show, and what lies over it
+     *  there (holes: x, y, width, height and corner of the header card, the
+     *  small player). visible false hides it. */
     @PluginMethod
     public void placeNative(PluginCall call) {
         Activity activity = getActivity();
@@ -316,8 +323,9 @@ public class AdsPlugin extends Plugin {
         float x = call.getFloat("x", 0f), y = call.getFloat("y", 0f);
         float w = call.getFloat("w", 0f), h = call.getFloat("h", 0f);
         float top = call.getFloat("clipTop", 0f), bottom = call.getFloat("clipBottom", 100000f);
+        JSArray holes = call.getArray("holes", new JSArray());
         activity.runOnUiThread(() -> {
-            View v = nativeWrap;
+            ScrollThroughFrame v = nativeWrap;
             if (v == null) return;
             float d = activity.getResources().getDisplayMetrics().density;
             int wp = Math.round(w * d), hp = Math.round(h * d);
@@ -328,7 +336,20 @@ public class AdsPlugin extends Plugin {
             WebView web = getBridge().getWebView();
             v.setX(web.getX() + x * d);
             v.setY(web.getY() + y * d);
-            v.setClipBounds(from == 0 && to == hp ? null : new Rect(0, from, wp, to));
+            // Everything that shows of the ad, less what lies over it.
+            Path shown = new Path();
+            shown.addRect(0, from, wp, to, Path.Direction.CW);
+            for (int i = 0; i < holes.length(); i++) {
+                JSONArray o = holes.optJSONArray(i);
+                if (o == null || o.length() < 5) continue;
+                float hx = (float) (o.optDouble(0) - x) * d, hy = (float) (o.optDouble(1) - y) * d;
+                float hw = (float) o.optDouble(2) * d, hh = (float) o.optDouble(3) * d, corner = (float) o.optDouble(4) * d;
+                if (hy > to || hy + hh < from) continue;
+                Path hole = new Path();
+                hole.addRoundRect(new RectF(hx, hy, hx + hw, hy + hh), corner, corner, Path.Direction.CW);
+                shown.op(hole, Path.Op.DIFFERENCE);
+            }
+            v.show(shown);
             v.setVisibility(View.VISIBLE);
         });
         call.resolve();
@@ -371,6 +392,10 @@ public class AdsPlugin extends Plugin {
         private final int slop;
         private float downX, downY;
         private boolean scrolling = false;
+        /** The part of the ad that shows; the rest lies under the header card
+         *  or the small player, or off the screen. */
+        private Path shown;
+        private final Region touch = new Region();
 
         ScrollThroughFrame(Context context, WebView web) {
             super(context);
@@ -378,8 +403,27 @@ public class AdsPlugin extends Plugin {
             this.slop = ViewConfiguration.get(context).getScaledTouchSlop();
         }
 
+        void show(Path part) {
+            shown = part;
+            touch.setPath(part, new Region(0, 0, Math.max(1, getLayoutParams().width), Math.max(1, getLayoutParams().height)));
+            invalidate();
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            if (shown == null) { super.dispatchDraw(canvas); return; }
+            int save = canvas.save();
+            canvas.clipPath(shown);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(save);
+        }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
+            // A finger on what lies over the ad is for the page alone: a tap on
+            // the header with the ad behind it was a tap on the ad as well.
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && shown != null
+                && !touch.contains((int) ev.getX(), (int) ev.getY())) return false;
             MotionEvent copy = MotionEvent.obtain(ev);
             copy.offsetLocation(getX() - web.getX(), getY() - web.getY());
             web.dispatchTouchEvent(copy);

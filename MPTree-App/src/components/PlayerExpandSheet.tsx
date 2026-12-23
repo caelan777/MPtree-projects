@@ -9,6 +9,9 @@ import { Marquee } from "./Marquee";
 import { Timeline } from "./Timeline";
 import { useLook } from "../look";
 import { IC } from "./Icons";
+import { useDragSort } from "../hooks/useDragSort";
+import { LyricsPage } from "./LyricsPage";
+import { LyricsButton } from "./LyricsButton";
 import { SongActionTiles, type SongActions } from "./MultiSelectBar";
 
 /**
@@ -122,11 +125,14 @@ type PlayerExpandSheetProps = {
   /** Lyrics saved for this song, if any. Their absence is what makes the Lyrics
    *  button offer to add some instead of showing an empty panel. */
   lyrics?: string;
-  /** Stores pasted lyrics for this song (null clears them). Pasting happens in
-   *  the card itself, where the record was, not on a page of its own. */
-  onSaveLyrics?: (lyrics: string | null) => void;
+  /** Stores lyrics (null clears them) for the song they were typed for, which
+   *  need not be the one that is on by then. */
+  onSaveLyrics?: (lyrics: string | null, song: Song) => void;
   /** Opens a web search for this song's lyrics in the user's own browser. */
-  onSearchLyrics?: () => void;
+  onSearchLyrics?: (song: Song) => void;
+  /** The phone's back button: true when the player dealt with it (it left the
+   *  lyrics, or asks before typed words are thrown away). */
+  backRef?: { current: (() => boolean) | null };
   /** What the "⋮" can do with this track. Its tiles open in the card, where the
    *  record was, the way the lyrics do. Lyrics is handled in here. */
   menuActions?: Omit<SongActions, "onEditLyrics">;
@@ -169,7 +175,7 @@ export function PlayerExpandSheet({
   onSeek, onSeekStart, onSeekEnd,
   onToggleLike, onRemove, onShare,
   onSkipUpNext, onQueueMove, onPlayFromQueue, onOpenSongMenu,
-  lyrics, onSaveLyrics, onSearchLyrics, menuActions, onClose, onNoCover, onChangePhoto,
+  lyrics, onSaveLyrics, onSearchLyrics, backRef, menuActions, onClose, onNoCover, onChangePhoto,
   dragProgress = null, dragSettling = false, skipEnter = false,
   fromRect = null, onCloseStart, onCardTop, onGrow, onCloseDrag,
   T,
@@ -177,29 +183,22 @@ export function PlayerExpandSheet({
   // The record gives way to the words, and back. Tied to the song, so moving to
   // the next track always lands you on the record rather than the last song’s
   // lyrics.
-  // The same goes for the menu and for pasting lyrics: all three take the
-  // record's place in the card, and only one at a time.
-  const [panelState, setPanelState] = useState<{ kind: "lyrics" | "paste" | "menu"; id: string } | null>(null);
-  const panel = panelState && panelState.id === song.id ? panelState.kind : null;
-  const lyricsOpen = panel === "lyrics" || panel === "paste";
-  const hasLyrics = !!lyrics && lyrics.trim().length > 0;
-  const openPanel = (kind: "lyrics" | "paste" | "menu" | null) => setPanelState(kind ? { kind, id: song.id } : null);
-
-  // With no lyrics stored, the Lyrics button opens the paste box straight away.
-  const toggleLyrics = () => openPanel(lyricsOpen ? null : hasLyrics ? "lyrics" : "paste");
+  // The menu takes the record's place in the card. The lyrics are a page over
+  // the whole player (LyricsPage). While words are being typed they stay, for
+  // the song they were opened for, when the next one starts.
+  const [panelState, setPanelState] = useState<{ kind: "lyrics" | "menu"; song: Song } | null>(null);
+  const [typing, setTyping] = useState(false);
+  const shownPanel = panelState && (panelState.song.id === song.id || (panelState.kind === "lyrics" && typing)) ? panelState.kind : null;
+  const lyricsOpen = shownPanel === "lyrics";
+  const panel = shownPanel === "menu" ? "menu" : null;
+  const openPanel = (kind: "lyrics" | "menu" | null) => { setTyping(false); setPanelState(kind ? { kind, song } : null); };
+  const leaveLyrics = useRef<((then?: () => void) => boolean) | null>(null);
   const toggleMenu = () => openPanel(panel === "menu" ? null : "menu");
   const panelBody = (full: boolean) =>
     panel === "menu" && menuActions ? (
       <MenuPanel title={full ? dispName : undefined} artist={dispArtist} onDone={() => openPanel(null)} T={T}
-        actions={{ ...menuActions, onEditLyrics: () => openPanel(hasLyrics ? "lyrics" : "paste") }} />
-    ) : panel === "paste" ? (
-      <PastePanel key={song.id} full={full} current={lyrics} T={T}
-        onSearch={onSearchLyrics}
-        onCancel={() => openPanel(hasLyrics ? "lyrics" : null)}
-        onSave={l => { onSaveLyrics?.(l); openPanel(l ? "lyrics" : null); }} />
-    ) : (
-      <LyricsPanel text={lyrics ?? ""} title={full ? dispName : undefined} artist={full ? dispArtist : undefined} onEdit={() => openPanel("paste")} T={T} />
-    );
+        actions={{ ...menuActions, onEditLyrics: () => openPanel("lyrics") }} />
+    ) : null;
 
   // How the player shows what plays, and which timeline it has (Personalise,
   // the Player page). The ring needs the record to go round; with any other
@@ -295,11 +294,27 @@ export function PlayerExpandSheet({
 
   const animatedClose = () => {
     if (closingRef.current) return;
+    // Words that were typed are not thrown away without asking.
+    if (lyricsOpen && leaveLyrics.current?.(shut)) return;
+    shut();
+  };
+  const shut = () => {
+    if (closingRef.current) return;
     closingRef.current = true;
     setClosing(true);
     onCloseStart?.();
     setTimeout(onClose, TAB_MS + 40); // just after the card shrinks, or .pes-sheet-out
   };
+
+  useEffect(() => {
+    if (!backRef) return;
+    backRef.current = () => {
+      if (!lyricsOpen) return false;
+      if (!leaveLyrics.current?.()) openPanel(null);
+      return true;
+    };
+    return () => { backRef.current = null; };
+  });
 
   // ── The "Next up" page ────────────────────────────────────────────────────
   // The full queue is a page of its own that comes up over the player when
@@ -362,7 +377,7 @@ export function PlayerExpandSheet({
   };
   const dragMove = (e: TouchEvent) => {
     const d = drag.current;
-    if (!d || dragIdx !== null) return;
+    if (!d) return;
     d.trail.push({ y: e.touches[0].clientY, t: e.timeStamp });
     while (d.trail.length > 2 && e.timeStamp - d.trail[0].t > 100) d.trail.shift();
     const dy = e.touches[0].clientY - d.y;
@@ -376,10 +391,10 @@ export function PlayerExpandSheet({
         const atTop = !d.inList || (listRef.current?.scrollTop ?? 0) <= 0;
         d.mode = dy > 0 && atTop ? "back" : "none";
       } else {
-        const p = playerRef.current;
+        const p = lyricsOpen ? null : playerRef.current;
         const atTop = !p || p.scrollTop <= 0;
         const atBottom = !p || p.scrollTop + p.clientHeight >= p.scrollHeight - 2;
-        d.mode = dy > 0 && atTop ? "close" : dy < 0 && atBottom ? "up" : "none";
+        d.mode = dy > 0 && atTop ? "close" : dy < 0 && atBottom && !lyricsOpen ? "up" : "none";
       }
       if (d.mode !== "none") {
         // From where the finger is now: what it moved to show its direction
@@ -411,11 +426,12 @@ export function PlayerExpandSheet({
   // Not through React: its touchmove is passive, and cannot keep a touch from
   // becoming a scroll.
   const pageRef = useRef<HTMLDivElement>(null);
+  const lyricsRef = useRef<HTMLDivElement>(null);
   const moveNow = useRef(dragMove);
   useEffect(() => { moveNow.current = dragMove; });
   useEffect(() => {
     const on = (e: TouchEvent) => moveNow.current(e);
-    const els = [playerRef.current, pageRef.current].filter((x): x is HTMLDivElement => !!x);
+    const els = [playerRef.current, pageRef.current, lyricsRef.current].filter((x): x is HTMLDivElement => !!x);
     for (const el of els) el.addEventListener("touchmove", on, { passive: false });
     return () => { for (const el of els) el.removeEventListener("touchmove", on); };
   }, []);
@@ -471,34 +487,8 @@ export function PlayerExpandSheet({
 
   // ── Moving a song by its handle ───────────────────────────────────────────
   // The handle alone starts a drag, so a row can still be scrolled past and
-  // tapped. While a drag is on, the list does not scroll under the finger.
-  const [dragIdx,     setDragIdx]     = useState<number | null>(null);
-  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
-
-  const onHandleTouchStart = (i: number) => (e: React.TouchEvent) => {
-    e.stopPropagation();
-    setDragIdx(i);
-    setDragOverIdx(i);
-  };
-  const onListTouchMove = (e: React.TouchEvent) => {
-    if (dragIdx === null) return;
-    e.stopPropagation();
-    const y = e.touches[0].clientY;
-    for (let j = 0; j < itemRefs.current.length; j++) {
-      const el = itemRefs.current[j];
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      if (y >= r.top && y <= r.bottom) { setDragOverIdx(j); break; }
-    }
-  };
-  const onListTouchEnd = (e: React.TouchEvent) => {
-    if (dragIdx === null) return;
-    e.stopPropagation();
-    if (dragOverIdx !== null && dragIdx !== dragOverIdx) onQueueMove(dragIdx, dragOverIdx);
-    setDragIdx(null);
-    setDragOverIdx(null);
-  };
+  // tapped. The list scrolls along near its top and bottom.
+  const queueSort = useDragSort({ scroller: () => listRef.current, onMove: onQueueMove, onPick: () => navigator.vibrate?.(15), onStep: () => navigator.vibrate?.(6) });
 
   const isDraggingOpen  = dragProgress !== null && !dragSettling;
   const isDraggingClose = pulling;
@@ -577,26 +567,25 @@ export function PlayerExpandSheet({
 
   /** A row on the "Next up" page. Square edged: only the song that is on is
    *  drawn as a rounded tile, so it stands out from the flat list under it. */
-  const queueRow = (s: Song, i: number) => {
+  const queueRow = (s: Song, i: number, all: Song[]) => {
     const name = getName(s);
-    const isDragging = dragIdx === i;
-    const isOver = dragIdx !== null && dragOverIdx === i && dragIdx !== i;
+    // Its own key wherever it stands, so a row that is moved is not drawn anew.
+    let nth = 0;
+    for (let j = 0; j < i; j++) if (all[j].id === s.id) nth++;
     return (
       <div
-        key={`${s.id}:${i}`}
-        ref={el => { itemRefs.current[i] = el; }}
-        onClick={() => { if (dragIdx === null) onPlayFromQueue(s); }}
+        key={`${s.id}:${nth}`}
+        data-sort={i}
+        onClick={() => onPlayFromQueue(s)}
         style={{
           display: "flex", alignItems: "center", gap: 12,
-          height: rowSize.h, padding: "0 8px 0 4px", cursor: "pointer",
-          opacity: isDragging ? 0.4 : 1,
-          boxShadow: isOver ? `inset 0 ${dragIdx! < i ? -2 : 2}px 0 ${T.accent}` : "none",
-          transition: "opacity 0.12s",
+          height: rowSize.h, padding: "0 8px 0 4px", cursor: "pointer", borderRadius: 14,
         }}
       >
         <div
           data-own-drag=""
-          onTouchStart={onHandleTouchStart(i)}
+          onPointerDown={e => { e.stopPropagation(); queueSort.start(i, e.clientX, e.clientY); }}
+          onTouchStart={e => e.stopPropagation()}
           onClick={e => e.stopPropagation()}
           aria-label={t("Drag to move")}
           style={{ color: T.muted, display: "flex", flexShrink: 0, padding: "12px 8px 12px 12px", touchAction: "none", cursor: "grab" }}
@@ -646,7 +635,8 @@ export function PlayerExpandSheet({
       <div aria-hidden="true" ref={scrimRef}
         className={fromRect || closing || dragProgress !== null || skipEnter ? "pes-scrim" : "pes-scrim pes-overlay-in"}
         style={{
-          position: "absolute", inset: 0, background: T.overlayBg, opacity: scrimOpacity,
+          // Past the bottom: with a keyboard this layer ends above the keys.
+          position: "absolute", inset: "0 0 -100vh 0", background: T.overlayBg, opacity: scrimOpacity,
           transition: isDraggingOpen || isDraggingClose || (card && !armed) ? "none" : `opacity ${TAB_MS}ms linear`,
         }} />
       <style href="mp-player" precedence="mp">{`
@@ -733,31 +723,18 @@ export function PlayerExpandSheet({
               style={{ background: "transparent", border: "none", color: T.muted, cursor: "pointer", padding: 8, display: "flex" }}>
               <IC.ChevronDown />
             </button>
-            <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-              {/* Swaps the record for the words. With no lyrics stored it opens
-                  the sheet to add some, rather than showing an empty panel. */}
-              <button
-                onClick={toggleLyrics}
-                aria-label={t("Lyrics")}
-                aria-pressed={lyricsOpen}
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 5,
-                  background: lyricsOpen ? T.dim : "transparent",
-                  border: "none", borderRadius: 16, padding: "6px 10px",
-                  color: lyricsOpen ? T.text : T.muted,
-                  fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
-                }}
-              >
-                <IC.Lyrics />
-                <span>{t("Lyrics")}</span>
-              </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              {/* The words, over the whole player; the same button there turns
+                  them off again. */}
+              <LyricsButton on={false} onClick={() => openPanel("lyrics")} T={T} />
               <button
                 onClick={toggleMenu}
                 aria-pressed={panel === "menu"}
                 aria-label={t("More options for {name}", { name: dispName })}
                 style={{
-                  background: panel === "menu" ? T.dim : "transparent", borderRadius: 20,
-                  border: "none", color: panel === "menu" ? T.text : T.muted, cursor: "pointer", padding: 8, display: "flex",
+                  // On and off the same way as the Lyrics button beside it.
+                  background: panel === "menu" ? T.accent : "transparent", borderRadius: 20,
+                  border: "none", color: panel === "menu" ? T.playBtnFg : T.muted, cursor: "pointer", padding: 8, display: "flex",
                 }}>
                 <IC.Dots />
               </button>
@@ -814,7 +791,7 @@ export function PlayerExpandSheet({
                   <span style={{
                     fontSize: 10, background: T.dim, color: T.textSub,
                     borderRadius: 4, padding: "1px 5px", fontWeight: "700", display: "inline-block", marginTop: 6,
-                  }}>CUT</span>
+                  }}>{t("CUT")}</span>
                 )}
                 <Marquee text={dispArtist} align="center" style={{ fontSize: 14, color: T.textSub, marginTop: 6, lineHeight: 1.3 }} />
               </div>
@@ -917,6 +894,29 @@ export function PlayerExpandSheet({
           </div>
         </div>
 
+        {/* ── The lyrics: over the whole player, exactly as big. Pulled down
+              by its top it closes the player, but not while typing. Round at
+              the top by itself, and there at once: fading the whole page in
+              made the player's round corners flicker (Caelan, 22 Dec). Only
+              the words fade in. */}
+        <div
+          ref={lyricsRef}
+          onTouchStart={typing ? undefined : dragStart("player")}
+          onTouchEnd={dragEnd}
+          onTouchCancel={dragEnd}
+          style={{ position: "absolute", inset: 0, zIndex: 3, display: lyricsOpen ? "block" : "none", borderRadius: "20px 20px 0 0", overflow: "hidden" }}
+        >
+          {lyricsOpen && panelState && (
+            <LyricsPage
+              key={panelState.song.id} lyrics={panelState.song.id === song.id ? lyrics : undefined} T={T}
+              onSave={l => onSaveLyrics?.(l, panelState.song)}
+              onSearch={() => onSearchLyrics?.(panelState.song)}
+              onBack={() => openPanel(null)} onClose={animatedClose}
+              onEditing={setTyping} leaveRef={leaveLyrics}
+            />
+          )}
+        </div>
+
         {/* ── The "Next up" page: inside the sheet, so it is exactly as tall
               as the player and comes up over it, not over the whole screen. */}
         <div
@@ -964,7 +964,7 @@ export function PlayerExpandSheet({
             onScroll={onListScroll}
             style={{
               flex: 1, minHeight: 0, overscrollBehavior: "none",
-              overflowY: dragIdx !== null ? "hidden" : "auto", WebkitOverflowScrolling: "touch",
+              overflowY: "auto", WebkitOverflowScrolling: "touch",
               paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
             }}
           >
@@ -983,10 +983,8 @@ export function PlayerExpandSheet({
             </div>
 
             <div
-              onTouchMove={dragIdx !== null ? onListTouchMove : undefined}
-              onTouchEnd={dragIdx !== null ? onListTouchEnd : undefined}
-              onTouchCancel={dragIdx !== null ? onListTouchEnd : undefined}
-              style={{ padding: "0 4px" }}
+              ref={queueSort.listRef}
+              style={{ padding: "0 4px", "--mp-lift": T.card, "--mp-lift-edge": T.border } as React.CSSProperties}
             >
               {(upOpen || upPull > 0) && listed.slice(0, rowsShown).map(queueRow)}
             </div>
@@ -997,60 +995,6 @@ export function PlayerExpandSheet({
     </div>
   );
 }
-/**
- * The saved lyrics, in the record's place. Plain scrolling text: MPTree stores
- * whatever you pasted, so there are no timings to follow and pretending
- * otherwise would just be a panel that never moves.
- */
-function LyricsPanel({ text, title, artist, onEdit, T }: {
-  text: string; title?: string; artist?: string; onEdit: () => void; T: T;
-}) {
-  // With a title it is the portrait card (design L1): the song on one small
-  // line above the words, a hairline under it, no box of its own. Without, it
-  // is the square in landscape's record column.
-  const full = title !== undefined;
-  return (
-    <div style={{
-      width: "100%", height: "100%",
-      borderRadius: full ? 0 : 16, background: full ? "transparent" : T.dim,
-      display: "flex", flexDirection: "column",
-      overflow: "hidden",
-    }}>
-      <div style={{
-        display: "flex", alignItems: "baseline", gap: 8,
-        padding: full ? "0 2px 9px" : "10px 14px 6px", flexShrink: 0,
-        borderBottom: full ? `1px solid ${T.border}` : "none",
-      }}>
-        {full ? (
-          <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            <span style={{ fontSize: 14.5, fontWeight: 700, color: T.accent }}>{title}</span>
-            {artist ? <span style={{ fontSize: 12.5, color: T.textSub, marginLeft: 8 }}>{artist}</span> : null}
-          </span>
-        ) : (
-          <span style={{ flex: 1, fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: T.muted }}>
-            {t("Lyrics")}
-          </span>
-        )}
-        <button
-          onClick={onEdit}
-          style={{ background: "transparent", border: "none", color: T.muted, fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", padding: 2, flexShrink: 0 }}
-        >
-          {t("Edit")}
-        </button>
-      </div>
-      <div style={{
-        flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch",
-        padding: full ? "12px 4px 52px" : "0 16px 14px",
-        fontSize: full ? 16 : 15, lineHeight: 1.75, color: T.text, whiteSpace: "pre-wrap",
-        // The last lines fade out, so it reads as more below rather than cut off.
-        ...(full ? { WebkitMaskImage: "linear-gradient(#000 85%, transparent)", maskImage: "linear-gradient(#000 85%, transparent)" } : null),
-      }}>
-        {text.trim()}
-      </div>
-    </div>
-  );
-}
-
 /** The song on one small line, and a button on the right: the head of every
  *  panel that takes the record's place in the portrait card. */
 function PanelHead({ title, artist, action, onAction, T }: {
@@ -1061,7 +1005,6 @@ function PanelHead({ title, artist, action, onAction, T }: {
     <div style={{
       display: "flex", alignItems: "baseline", gap: 8, flexShrink: 0,
       padding: full ? "0 2px 9px" : "10px 14px 6px",
-      borderBottom: full ? `1px solid ${T.border}` : "none",
     }}>
       <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
         {full ? (
@@ -1090,47 +1033,6 @@ function MenuPanel({ title, artist, actions, onDone, T }: {
       <PanelHead title={title} artist={artist} action={t("Done")} onAction={onDone} T={T} />
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "16px 0 8px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
         <SongActionTiles a={actions} T={T} />
-      </div>
-    </div>
-  );
-}
-
-/** Pasting lyrics, in the card. MPTree does not fetch lyrics: Search opens the
- *  user's own browser on a search, and they paste what they find here. */
-function PastePanel({ full, current, onSave, onSearch, onCancel, T }: {
-  full: boolean; current?: string; onSave: (lyrics: string | null) => void;
-  onSearch?: () => void; onCancel: () => void; T: T;
-}) {
-  const [text, setText] = useState(current ?? "");
-  const pill = (filled: boolean) => ({
-    display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
-    background: filled ? T.accent : "transparent", color: filled ? T.playBtnFg : T.text,
-    border: filled ? "none" : `1px solid ${T.chipBorder}`, borderRadius: 20, padding: "8px 14px",
-    fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", flexShrink: 0,
-  } as const);
-  const clearing = !!current && !text.trim();
-  return (
-    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: 10,
-      ...(full ? null : { background: T.dim, borderRadius: 16, padding: 10, boxSizing: "border-box" as const }) }}>
-      <textarea
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder={t("Paste the lyrics here…")}
-        style={{
-          flex: 1, minHeight: 0, width: "100%", boxSizing: "border-box", resize: "none",
-          background: full ? T.dim : T.card, color: T.text, border: "none", borderRadius: 12,
-          padding: "12px 14px", fontSize: 15, lineHeight: 1.7, fontFamily: "inherit", outline: "none",
-        }}
-      />
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-        {onSearch && <button onClick={onSearch} style={pill(false)}>{IC.Search(T.text)}{t("Search online")}</button>}
-        <span style={{ flex: 1 }} />
-        <button onClick={clearing ? () => onSave(null) : onCancel}
-          style={{ ...pill(false), border: "none", color: clearing ? "#e8445a" : T.muted }}>
-          {clearing ? t("Delete") : t("Cancel")}
-        </button>
-        <button onClick={() => { if (text.trim()) onSave(text); }} disabled={!text.trim()}
-          style={{ ...pill(true), opacity: text.trim() ? 1 : 0.45 }}>{t("Save")}</button>
       </div>
     </div>
   );
