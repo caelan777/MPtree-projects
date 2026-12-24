@@ -93,9 +93,10 @@
     ctx.drawImage(sprite, Math.round(X), Math.round(Y));
     ctx.restore();
   }
-  function shadow(ctx, X, Y, D, side, alpha) {
+  /* The line on the ground. A mirrored owl stands two units further, so its line moves along. */
+  function shadow(ctx, X, Y, D, side, alpha, flip) {
     ctx.globalAlpha = alpha; ctx.fillStyle = SHADOW;
-    ctx.fillRect(Math.round(X) + (side ? 5 : 4) * D, Math.round(Y) + 20 * D, (side ? 10 : 12) * D, D);
+    ctx.fillRect(Math.round(X) + ((side ? 5 : 4) + (flip ? 2 : 0)) * D, Math.round(Y) + 20 * D, (side ? 10 : 12) * D, D);
     ctx.globalAlpha = 1;
   }
 
@@ -135,7 +136,7 @@
       var hs = s - WALK, hop = hs > 0 && hs < 320 ? -2 * D * Math.sin(Math.PI * hs / 320) : 0;
       var side = s < WALK + 160;
       shadow(ctx, left - off, y, D, side, fade); owl(ctx, PAPER, left - off, y + hop, D, side, false, t, fade);
-      shadow(ctx, right + off, y, D, side, fade); owl(ctx, INK, right + off, y + hop, D, side, true, t + 210, fade);
+      shadow(ctx, right + off, y, D, side, fade, true); owl(ctx, INK, right + off, y + hop, D, side, true, t + 210, fade);
     }
     function frame(t) {
       raf = 0;

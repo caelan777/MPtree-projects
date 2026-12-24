@@ -21,6 +21,15 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# App screenshots are tall: Google put one beside the site in its results, squeezed
+# into a square. They stay out of the results, assets/img/mptree-record.jpg goes in
+# (see the structured data in index.html). They work on the pages as before.
+/assets/img/screens/*
+  X-Robots-Tag: noindex
+
+/assets/img/pro/*
+  X-Robots-Tag: noindex
+
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
 
