@@ -6,9 +6,17 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#000000" />
     <meta name="description" content="An offline, on-device music player. Nothing streams, nothing uploads." />
     <title>MPTree</title>
+    <link rel="stylesheet" href="/fonts/jost.css" />
+    <script>
+      // The colour the app had last time, so the window opens in it.
+      try {
+        var g = localStorage.getItem("mptree_desktop_ground");
+        if (/^#[0-9a-f]{3,8}$/i.test(g)) document.documentElement.style.setProperty("--mp-ground", g);
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

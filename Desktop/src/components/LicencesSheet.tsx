@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { T } from "../themes";
+import { fs, fw, rad, type T } from "../themes";
 import { t } from "../i18n";
 import { InfoSheet } from "./InfoSheet";
 import licences from "../licences.json";
@@ -13,8 +13,8 @@ export function LicencesSheet({ onClose, T }: { onClose: () => void; T: T }) {
   const [open, setOpen] = useState<string | null>(null);
   const list = licences as Licence[];
   return (
-    <InfoSheet title={t("Open source licences")} onClose={onClose} T={T}>
-      <p style={{ color: T.textSub, fontSize: 13.5, lineHeight: 1.6, margin: "0 0 12px" }}>
+    <InfoSheet page title={t("Open source licences")} onClose={onClose} T={T}>
+      <p style={{ color: T.textSub, fontSize: fs(13.5), lineHeight: 1.6, margin: "0 0 12px" }}>
         {t("MPTree is built on work other people share freely. These are their licences.")}
       </p>
       {list.map((l, i) => {
@@ -30,15 +30,15 @@ export function LicencesSheet({ onClose, T }: { onClose: () => void; T: T }) {
                 color: T.text, fontFamily: "inherit",
               }}
             >
-              <span style={{ flex: 1, fontSize: 14, fontWeight: 600, overflowWrap: "anywhere" }}>
-                {l.name}{l.version ? <span style={{ color: T.muted, fontWeight: 400 }}> {l.version}</span> : null}
+              <span style={{ flex: 1, fontSize: fs(14), fontWeight: fw(600), overflowWrap: "anywhere" }}>
+                {l.name}{l.version ? <span style={{ color: T.muted, fontWeight: fw(400) }}> {l.version}</span> : null}
               </span>
-              <span style={{ fontSize: 12, color: T.muted, flexShrink: 0 }}>{l.licence}</span>
+              <span style={{ fontSize: fs(12), color: T.muted, flexShrink: 0 }}>{l.licence}</span>
             </button>
             {isOpen && (
               <pre style={{
-                margin: "0 0 14px", padding: 12, borderRadius: 10, background: T.dim, color: T.textSub,
-                fontSize: 11, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+                margin: "0 0 14px", padding: 12, borderRadius: rad(10), background: T.dim, color: T.textSub,
+                fontSize: fs(11), lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
                 maxHeight: 280, overflowY: "auto", fontFamily: "ui-monospace, monospace",
               }}>
                 {l.text || t("No licence file is included with this package.")}

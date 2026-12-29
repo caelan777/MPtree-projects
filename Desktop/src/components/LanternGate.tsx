@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { viewW, viewLeft } from "../utils";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { t, tn } from "../i18n";
 import { LANTERN_GREEN } from "../lantern";
 import { speakLanternVoice, playLanternBuildUp, VOICE_STEP, BUILD_MS, BUILD_BEATS } from "../lanternVoice";
 import { lanternFigure, FIGURE_RATIO } from "../lanternFigure";
+import { isWide } from "../themes";
+import { useTrap } from "../desktop/trap";
 
 // ─── LANTERN'S QUESTION ──────────────────────────────────────────────────────
 // The first time someone with Pro puts Lantern on, the screen goes dark and
@@ -89,6 +92,8 @@ export function LanternGate({ onYes, onNo, onDone }: LanternGateProps) {
   const [held, setHeld] = useState(false);
   const drag = useRef<{ x0: number; reach: number; side: -1 | 0 | 1 } | null>(null);
   const knob = useRef<HTMLDivElement>(null);
+  const wide = isWide(), box = useRef<HTMLDivElement | null>(null);
+  useTrap(box, wide);
   const figure = lanternFigure();
 
   useEffect(() => {
@@ -146,13 +151,26 @@ export function LanternGate({ onYes, onNo, onDone }: LanternGateProps) {
     if (share >= COMMIT) {
       const r = knob.current?.getBoundingClientRect();
       setPull(d.reach);
-      sayNo(r ? r.left + r.width / 2 : window.innerWidth / 2, r ? r.top + r.height / 2 : window.innerHeight * 0.85);
+      sayNo(r ? r.left - viewLeft() + r.width / 2 : viewW() / 2, r ? r.top + r.height / 2 : window.innerHeight * 0.85);
     } else if (share <= -COMMIT) {
       setPull(-d.reach);
       sayYes();
     } else {
       setPull(0);
     }
+  };
+
+  // On a computer the arrow keys slide it as well.
+  const keys = (e: React.KeyboardEvent) => {
+    if (!wide || !asked || out || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault(); e.stopPropagation();
+    const r = knob.current?.getBoundingClientRect();
+    if (!r) return;
+    const reach = (knob.current!.parentElement!.clientWidth) / 2 - 36;
+    const p = Math.max(-reach, Math.min(reach, pull + (e.key === "ArrowRight" ? reach : -reach) / 3));
+    setPull(p);
+    if (p / reach >= COMMIT) sayNo(r.left - viewLeft() + r.width / 2, r.top + r.height / 2);
+    else if (p / reach <= -COMMIT) sayYes();
   };
 
   // The light: it flickers on at the hit, the voice leads it while it speaks,
@@ -165,8 +183,8 @@ export function LanternGate({ onYes, onNo, onDone }: LanternGateProps) {
   const towardsNo = Math.max(0, pull) / 120, towardsYes = Math.max(0, -pull) / 120;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t("Are you afraid?")} className="lg-a" style={{
-      position: "fixed", inset: 0, zIndex: 480, background: "#000", overflow: "hidden",
+    <div ref={box} tabIndex={-1} onKeyDown={keys} role="dialog" aria-modal="true" aria-label={t("Are you afraid?")} className="lg-a" style={{
+      outline: "none", position: "fixed", inset: 0, zIndex: 480, background: "#000", overflow: "hidden",
       animation: "lgDark 0.6s ease both",
     }}>
       <style>{STYLE + (voice?.css ?? "")}</style>
@@ -221,7 +239,7 @@ export function LanternGate({ onYes, onNo, onDone }: LanternGateProps) {
         </div>
       )}
 
-      <div style={{ position: "absolute", left: 28, right: 28, bottom: "calc(env(safe-area-inset-bottom, 0px) + 9vh)" }}>
+      <div style={{ position: "absolute", left: 28, right: 28, bottom: "calc(env(safe-area-inset-bottom, 0px) + 9vh)", ...(wide ? { maxWidth: 520, margin: "0 auto" } : null) }}>
         {!out ? (
           // The slider. Yes and No are buttons too, so a tap (or a key)
           // answers as well as a slide.
@@ -234,7 +252,7 @@ export function LanternGate({ onYes, onNo, onDone }: LanternGateProps) {
             pointerEvents: asked ? "auto" : "none",
           }}>
             <button onClick={sayYes} style={{ background: "transparent", border: "none", color: PALE, opacity: 0.55 + Math.min(1, towardsYes) * 0.45, fontSize: 16, fontWeight: 700, fontFamily: "inherit", minWidth: 48, minHeight: 48, cursor: "pointer", transition: held ? "none" : "opacity 0.35s ease" }}>{t("Yes")}</button>
-            <button onClick={e => sayNo(e.clientX, e.clientY)} style={{ background: "transparent", border: "none", color: G, opacity: 0.8 + Math.min(1, towardsNo) * 0.2, fontSize: 16, fontWeight: 800, fontFamily: "inherit", minWidth: 48, minHeight: 48, cursor: "pointer", textShadow: `0 0 ${14 + Math.min(1, towardsNo) * 14}px ${G}b3`, transition: held ? "none" : "opacity 0.35s ease" }}>{t("No")}</button>
+            <button onClick={e => { const r = e.currentTarget.getBoundingClientRect(); sayNo(e.clientX || r.left + r.width / 2, e.clientY || r.top + r.height / 2); }} style={{ background: "transparent", border: "none", color: G, opacity: 0.8 + Math.min(1, towardsNo) * 0.2, fontSize: 16, fontWeight: 800, fontFamily: "inherit", minWidth: 48, minHeight: 48, cursor: "pointer", textShadow: `0 0 ${14 + Math.min(1, towardsNo) * 14}px ${G}b3`, transition: held ? "none" : "opacity 0.35s ease" }}>{t("No")}</button>
             {/* A soft ring going out from the knob while it waits to be pulled. */}
             <span aria-hidden="true" className="lg-a" style={{
               position: "absolute", left: "50%", top: 5, width: 60, height: 60, marginLeft: -30, borderRadius: "50%",

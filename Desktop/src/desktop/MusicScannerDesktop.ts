@@ -2,6 +2,7 @@ import { WebPlugin } from "@capacitor/core";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Song } from "../types";
+import { readNames } from "./names";
 
 const KEY = "mptree_desktop_folder";
 
@@ -20,12 +21,18 @@ export async function chooseMusicFolder(): Promise<string | null> {
 
 /** Stands where the MediaStore scan stands on Android: reads a folder instead. */
 export class MusicScannerDesktop extends WebPlugin {
+  /** The songs of the last scan, with their names read. */
+  private last: Song[] = [];
+
   /** Windows has no media permission to grant. */
   async hasAccess() { return { granted: true }; }
 
   async scan(): Promise<{ songs: Song[] }> {
-    const songs = await invoke<Song[]>("scan", { folder: musicFolder() });
-    return { songs };
+    const songs = await invoke<Song[]>("scan", { folder: musicFolder() }), last = this.last;
+    // Nearly every scan finds what was there already: then so are the names.
+    const same = songs.length === last.length && songs.every((s, i) => s.uri === last[i].uri && s.title === last[i].title && s.artist === last[i].artist);
+    this.last = same ? songs.map((s, i) => (last[i].shown ? { ...s, shown: last[i].shown } : s)) : readNames(songs);
+    return { songs: this.last };
   }
 
   /** The next scan reads the disk again anyway. */
@@ -50,12 +57,15 @@ export class MusicScannerDesktop extends WebPlugin {
 
   async setAsRingtone() { return { ok: false }; }
 
+  /** A computer has no ringtone. */
+  async getRingtone(): Promise<{ path?: string }> { return {}; }
+
   /** A piece of a song as a file of its own (MP3 and WAV). Anything else
    *  rejects with UNSUPPORTED_FORMAT, and App.tsx keeps the cut as two markers
    *  on the original, which the player then keeps to. */
-  async cutTrack(o: { path: string; startMs: number; endMs: number; name: string }) {
+  async cutTrack(o: { path: string; startMs: number; endMs: number; name: string; artist: string }) {
     try {
-      return await invoke<{ uri: string; title: string; duration: number }>("cut_track", { path: o.path, startMs: o.startMs, endMs: o.endMs, name: o.name });
+      return await invoke<{ uri: string; title: string; duration: number }>("cut_track", { path: o.path, startMs: o.startMs, endMs: o.endMs, name: o.name, artist: o.artist });
     } catch (e) {
       // "CODE: what happened", as every command here says it.
       const text = String((e as { message?: string })?.message ?? e);

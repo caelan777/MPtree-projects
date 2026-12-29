@@ -493,6 +493,36 @@ pub async fn sync_drive_download(
     .map_err(|e| e.to_string())?
 }
 
+/// A song Discover offers (Audius, the Internet Archive), into the temp file
+/// for tid, the way a song from Drive comes in; sync_finish_file then puts it
+/// in MusicMPTree. Only https.
+#[tauri::command]
+pub async fn sync_url_download(app: tauri::AppHandle, url: String, tid: String) -> Result<serde_json::Value, String> {
+    if !url.starts_with("https://") {
+        return Err("NETWORK: Not a download MPTree takes".into());
+    }
+    let tmp = temp_file(&app, &tid)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let got = slow().get(&url).call().map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("HTTP_{code}: The site answered {code}"),
+            e => format!("NETWORK: {e}"),
+        })?;
+        let total = got.header("Content-Length").and_then(|v| v.parse::<i64>().ok()).unwrap_or(-1);
+        let mut body = Told { inner: got.into_reader(), app: &app, tid: &tid, total, done: 0, told: 0 };
+        let copied = File::create(&tmp).and_then(|mut out| std::io::copy(&mut body, &mut out));
+        match copied {
+            Ok(n) => Ok(serde_json::json!({ "size": n })),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                let full = matches!(e.raw_os_error(), Some(112) | Some(39));
+                Err(if full { "FULL: ENOSPC".into() } else { format!("NETWORK: Download failed: {e}") })
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// mailto: and https: links, opened by Windows rather than inside the window.
 #[tauri::command]
 pub fn open_external(url: String) -> Result<(), String> {

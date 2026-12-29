@@ -19,6 +19,15 @@ describe("findSuspects", () => {
     ]);
   });
 
+  it("knows the same folders on Windows", () => {
+    const found = findSuspects([
+      song("song", "C:\\Users\\Sam\\Music\\Artist\\Song.mp3", 215_000),
+      song("wa", "C:\\Users\\Sam\\Music\\WhatsApp\\AUD-20260901-WA0003.m4a", 190_000),
+      song("rec", "C:\\Users\\Sam\\Music\\Sound Recorder\\Meeting.m4a", 600_000),
+    ]);
+    expect(found.map(f => [f.song.id, f.why])).toEqual([["wa", "messenger"], ["rec", "recording"]]);
+  });
+
   it("never offers a cut track or a song with no known length", () => {
     const found = findSuspects([
       song("cut", "/storage/emulated/0/Music/MPTree/chorus.mp3", 20_000, { isCut: true }),

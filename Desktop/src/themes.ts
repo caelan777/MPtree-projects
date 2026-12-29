@@ -11,8 +11,10 @@ import type { DarkShade, LightShade, CardShade } from "./look";
 // marker and the one place a warm colour still earns its place.
 export const DARK = {
   accent:"#FFFFFF", surface:"#111111", card:"#141414", bg:"#000000",
+  // textSub a step brighter than muted, as in the light palette: the second
+  // line of a row has to be read, muted only has to be seen.
   muted:"#777777", dim:"#252525", border:"#2a2a2a",
-  text:"#ffffff", textSub:"#777777",
+  text:"#ffffff", textSub:"#9a9a9a",
   heart:"#e8445a", violet:"#7C3AED", repeat:"#0EA5E9",
   sheetBg:"#141414", overlayBg:"rgba(0,0,0,0.78)", playerBg:"#0c0c0c",
   inputBg:"#252525", chipBg:"#141414", chipBorder:"#2a2a2a", chipColor:"#cccccc",
@@ -31,7 +33,9 @@ export const LIGHT = {
   binBg:"#fff0f2", binBorder:"#f5c0c8", sliderBg:"#cccccc",
 };
 
-export type T = typeof DARK;
+/** coverBg/coverFg: the tile of a song without a cover. Unset, it is dim with
+ *  a muted note; Black sets it white with a grey note. */
+export type T = typeof DARK & { coverBg?: string; coverFg?: string };
 
 // ─── SHADES (Pro) ────────────────────────────────────────────────────────────
 // Other takes on the same two grounds. Each is still black and white in spirit:
@@ -39,7 +43,9 @@ export type T = typeof DARK;
 // neutrals move; the accent keeps inverting with the ground, and violet, rose
 // and sky keep their one job each.
 const DARK_SHADES: Record<DarkShade, Partial<T>> = {
-  classic: {},
+  // Black: songs without a cover get a white tile, so a list of them reads
+  // as black and white rather than grey on black.
+  classic: { coverBg:"#ffffff", coverFg:"#888888" },
   // Charcoal instead of black: easier on the eyes in a lit room.
   graphite: {
     bg:"#17181b", surface:"#202125", card:"#1d1e22", playerBg:"#1b1c20", sheetBg:"#222327",
@@ -119,6 +125,19 @@ export function paletteFor(theme: Theme, dark: DarkShade, light: LightShade): T 
 // measures from itself.
 
 /** The palette the header card is drawn with. */
+/** Whether a palette is a dark one: its ground darker than middle grey. */
+export function isDarkPalette(p: T): boolean {
+  const h = p.bg.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h.slice(0, 6), 16);
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 128;
+}
+
+/** The ground of a page of its own (Pro, Account & sync): in the dark the
+ *  sheet's grey, which lifts it off pure black, in the light the app's own. */
+export function pageGround(p: T): string {
+  return isDarkPalette(p) ? p.sheetBg : p.bg;
+}
+
 export function cardPalette(shade: CardShade, app: T): T {
   if (shade === "default") return app;
   const [ground, name] = shade.split(":") as ["dark" | "light", string];
@@ -139,13 +158,18 @@ export const SHADE_PREVIEW = {
 // buttons, the Playlists spacers, the movable collapse button. App.tsx and
 // PlaylistsView.tsx each used to carry their own copy of the literal, which is
 // two places for the same number to drift apart in.
-export const CHROME_MOTION = "0.34s cubic-bezier(0.22, 1, 0.36, 1)";
+export const CHROME_MOTION = "0.24s cubic-bezier(0.22, 1, 0.36, 1)";
+// Going from Songs to Playlists (usePageSwipe). The big player opens, closes
+// and moves at this speed too (Caelan, 21 Nov: as fast as switching tabs).
+export const TAB_MS = 200;
+export const TAB_EASE = "cubic-bezier(0.22, 0.61, 0.36, 1)";
+export const TAB_MOTION = `${TAB_MS}ms ${TAB_EASE}`;
 
 /** The wide layout: a window, not a phone. App.tsx switches on the same number. */
 export const isWide = () => window.innerWidth >= 900;
 
 /** Inside the Tauri window on Windows, as opposed to a browser tab. */
-const IN_WINDOW = "__TAURI_INTERNALS__" in window;
+const IN_WINDOW = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 /** The app's own title bar (src/desktop/TitleBar.tsx). Nothing in a browser,
  *  which draws its own. */
 export const TITLE_H = IN_WINDOW ? 34 : 0;
@@ -166,23 +190,72 @@ export const fullPage = (): React.CSSProperties | null => {
   return { height: h, minHeight: h, maxWidth: "none", margin: 0, borderRadius: 0 };
 };
 
+/**
+ * A page of its own (FullPage, and the pages that draw their own frame:
+ * Settings, Pro, Account & sync, Personalise, Audio effects, the bin). On the
+ * phone it is the whole screen. In the small window it starts under the title
+ * bar; in a wide one it stands beside the record, under the menu, on the ground
+ * the songs stand on (desktop/Turntable.tsx says where: --page-x and the
+ * others). Spread after the page's own `inset: 0` and `background`.
+ */
+export const pageFrame = (_T: { bg: string }, top = true): React.CSSProperties | null =>
+  isWide()
+    ? {
+      inset: `var(--page-y, 64px) 0 var(--page-b, 68px) calc(var(--page-x, 40vw) - ${PAGE_EDGE}px)`, paddingLeft: PAGE_EDGE, boxSizing: "border-box",
+      // No ground of its own: what a style or a photo puts behind the window
+      // is behind its pages too. So only the top one is drawn (usePageOnTop).
+      background: "none", visibility: top ? undefined : "hidden",
+    }
+    : TITLE_H ? { top: TITLE_H } : null;
+const PAGE_EDGE = 44;
+
+// The screens are the phone's. In the wide window they are set the way the
+// turntable is: larger, since Jost is small for its size and a window is read
+// from further away, in one weight, and with square corners. These three say
+// so where a screen gives its own numbers.
+export const fs = (n: number) => (isWide() ? Math.round(n * 1.16) : n);
+export const fw = (n: number) => (isWide() ? (n >= 600 ? 500 : 400) : n);
+export const rad = (n: number) => (isWide() ? Math.min(n, 4) : n);
+/** What the phone sets in the middle stands flush left there. */
+export const midItems = () => (isWide() ? "flex-start" as const : "center" as const);
+export const midText = () => (isWide() ? "left" as const : "center" as const);
+/** The column a page's text stands in. */
+export const pageColumn = (): React.CSSProperties =>
+  isWide()
+    ? { width: "100%", maxWidth: 760, boxSizing: "border-box" }
+    : { width: "100%", maxWidth: 560, margin: "0 auto", boxSizing: "border-box" };
+/** Its padding: none on the left beside the record, where it begins at the
+ *  same line as the menu. */
+export const pagePad = (top: string | number, side: string | number, bottom: string | number, wideTop?: string | number): string => {
+  const px = (v: string | number) => (typeof v === "number" ? `${v}px` : v);
+  return isWide() ? `${px(wideTop ?? top)} clamp(26px, 3.34vw, 60px) ${px(bottom)} 0` : `${px(top)} ${px(side)} ${px(bottom)}`;
+};
+
 export function makeSH(T: T): Record<string, React.CSSProperties> {
   // In a wide window a sheet is a dialog in the middle, not a drawer that comes
   // up from the bottom edge, and it has no handle to drag.
   const wide = isWide();
   return {
     overlay:  { position:"fixed", inset:0, background:T.overlayBg, zIndex:400, display:"flex", alignItems:"flex-end",
-                ...(wide ? { alignItems:"center", justifyContent:"center" } : null) },
+                ...(wide ? { alignItems:"center", justifyContent:"center", background: "rgba(0,0,0,0.58)" } : null) },
     sheet:    { background:T.sheetBg, borderRadius:"20px 20px 0 0", width:"100%", paddingBottom:36,
-                ...(wide ? { maxWidth:560, borderRadius:20, border:`1px solid ${T.border}`, boxShadow:"0 24px 70px rgba(0,0,0,0.5)", paddingBottom:24 } : null),
+                ...(wide ? { maxWidth:560, borderRadius:4, border:`1px solid ${T.border}`, boxShadow:"0 24px 70px rgba(0,0,0,0.5)", paddingBottom:26 } : null),
                 ...fullPage() },
     handle:   wide || fullPage() ? { height:6 } : { width:36, height:4, background:T.dim, borderRadius:2, margin:"12px auto 0" },
-    hdr:      { display:"flex", justifyContent:"space-between", alignItems:"center", padding:"16px 20px 12px" },
-    xBtn:     { background:"transparent", border:"none", color:T.muted, cursor:"pointer", padding:4, display:"flex" },
-    lbl:      { fontSize:11, color:T.muted, letterSpacing:"0.08em", textTransform:"uppercase" as const, marginTop:18, marginBottom:7 },
-    inp:      { width:"100%", background:T.inputBg, border:"none", borderRadius:10, padding:"12px 14px", color:T.text, fontSize:15, outline:"none", boxSizing:"border-box" as const },
-    photoRow: { display:"flex", alignItems:"center", background:T.inputBg, borderRadius:10, padding:"12px 14px", cursor:"pointer" },
-    saveBtn:  { width:"100%", padding:"14px", background:T.accent, color:T.playBtnFg, border:"none", borderRadius:12, fontSize:15, fontWeight:"700", cursor:"pointer" },
+    hdr:      { display:"flex", justifyContent:"space-between", alignItems:"center", padding: wide ? "18px 18px 10px 26px" : "16px 20px 12px" },
+    /** The title in a sheet's header. */
+    title:    wide ? { fontSize:27, fontWeight:500, letterSpacing:"-0.02em", lineHeight:"34px", color:T.text, minWidth:0 } : { fontSize:16, fontWeight:"700", color:T.text },
+    /** The room at the sides of what is in it. */
+    body:     { padding: wide ? "0 26px" : "0 20px" },
+    xBtn:     { background:"transparent", border:"none", color: wide ? T.text : T.muted, cursor:"pointer", padding: wide ? 10 : 4, display:"flex" },
+    lbl:      wide ? { fontSize:15, color:T.textSub, marginTop:20, marginBottom:4 }
+      : { fontSize:11, color:T.muted, letterSpacing:"0.08em", textTransform:"uppercase" as const, marginTop:18, marginBottom:7 },
+    // A line to write on rather than a box, as a playlist is named in the crate.
+    inp:      { width:"100%", background:T.inputBg, border:"none", borderRadius:10, padding:"12px 14px", color:T.text, fontSize:15, outline:"none", boxSizing:"border-box" as const,
+                ...(wide ? { background:"transparent", borderBottom:`1px solid ${T.muted}`, borderRadius:0, padding:"7px 0 9px", fontSize:20, fontFamily:"inherit" } : null) },
+    photoRow: { display:"flex", alignItems:"center", background:T.inputBg, borderRadius: wide ? 4 : 10, padding:"12px 14px", cursor:"pointer" },
+    saveBtn:  { width:"100%", padding:"14px", background:T.accent, color:T.playBtnFg, border:"none", borderRadius:12, fontSize:15, fontWeight:"700", cursor:"pointer",
+                ...(wide ? { width:"auto", minWidth:132, minHeight:46, padding:"10px 26px", borderRadius:4, fontSize:18, fontWeight:"500", fontFamily:"inherit" } : null) },
   };
 }
 

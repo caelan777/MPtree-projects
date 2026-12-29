@@ -111,10 +111,28 @@ export class AudioPlayerDesktop extends WebPlugin {
     // Back, a few seconds in, restarts the song, like every other player.
     const from = (this.bounds.cutFrom ?? 0) / 1000;
     if (dir < 0 && this.audio.currentTime - from > 3) { this.cancelFade(); this.audio.currentTime = from; return; }
-    const next = this.queue[this.index + dir];
-    if (!next) return;
-    this.index += dir;
-    this.start(next);
+    const n = this.queue.length;
+    if (!n) return;
+    let i = this.index + dir;
+    // Repeat all goes round, both ways. Without it, by hand past the ends:
+    // previous on the first song starts it again, next on the last goes round
+    // to the first, as on the phone.
+    if (this.mode === "repeatAll") i = (i + n) % n;
+    if (i < 0) { this.cancelFade(); this.audio.currentTime = from; return; }
+    if (i >= n) i = 0;
+    // Next during a crossfade into this very song: it stays where it is.
+    if (this.fade && this.fade.index === i) { this.finishFade(); return; }
+    this.index = i;
+    this.start(this.queue[i]);
+  }
+
+  /** Where the queue goes after this song, or -1 at its end. Repeat all goes
+   *  round to the first. */
+  private nextIndex(): number {
+    const n = this.queue.length;
+    if (!n) return -1;
+    const i = this.index + 1;
+    return i < n ? i : this.mode === "repeatAll" ? 0 : -1;
   }
 
   /** The song is over: by itself, or because a cut reached its end marker. */
@@ -126,16 +144,16 @@ export class AudioPlayerDesktop extends WebPlugin {
       this.announce(true);
       return;
     }
-    const next = this.queue[this.index + 1];
-    if (!next) {
+    const at = this.nextIndex();
+    if (at < 0) {
       this.cancelFade();
       this.audio.pause();
       this.announce(false);
       this.notifyListeners("trackComplete", {});
       return;
     }
-    this.index += 1;
-    this.start(next);
+    this.index = at;
+    this.start(this.queue[at]);
   }
 
   private onEnded(deck: HTMLAudioElement) {
@@ -152,10 +170,10 @@ export class AudioPlayerDesktop extends WebPlugin {
     if (deck !== this.audio || !this.path) return;
     this.cancelFade();
     this.failures += 1;
-    const next = this.queue[this.index + 1];
-    if (!next || this.failures > 5) { this.announce(false); return; }
-    this.index += 1;
-    this.start(next);
+    const at = this.nextIndex();
+    if (at < 0 || this.failures > 5) { this.announce(false); return; }
+    this.index = at;
+    this.start(this.queue[at]);
   }
 
   // ── Crossfade ────────────────────────────────────────────────────────────
@@ -174,8 +192,8 @@ export class AudioPlayerDesktop extends WebPlugin {
     if (!Number.isFinite(a.duration) || a.duration <= 0) return;
     const left = (a.duration - a.currentTime) * 1000 / this.speed;
     if (left > this.crossfadeMs || left <= 0) return;
-    const index = this.mode === "repeat" ? this.index : this.index + 1;
-    const next = this.queue[index];
+    const index = this.mode === "repeat" ? this.index : this.nextIndex();
+    const next = index >= 0 ? this.queue[index] : undefined;
     if (!next || next.isCut || next.cutFrom != null) return;
     this.startFade(next, index, Math.max(300, Math.min(this.crossfadeMs, left)));
   }
@@ -239,6 +257,9 @@ export class AudioPlayerDesktop extends WebPlugin {
   // ── What the window asks ─────────────────────────────────────────────────
 
   async play(options: { path: string; title?: string; artist?: string } & Bounds): Promise<void> {
+    // Next during a crossfade into this very song: it stays where it is, or
+    // the same song would start a second time.
+    if (this.fade && this.fade.track.path === options.path && options.cutFrom == null) { this.finishFade(); return; }
     // A cut and its source are one path: the markers say which is meant.
     const same = (t: QueueTrack) => t.path === options.path && (t.cutFrom ?? -1) === (options.cutFrom ?? -1);
     let i = this.queue.findIndex(same);
@@ -314,15 +335,16 @@ export class AudioPlayerDesktop extends WebPlugin {
   /** Windows mixes every app's sound already. */
   async setMixMode(): Promise<void> {}
 
+  // As on Android the answer is base64 alone: App.tsx and artCache.ts put
+  // "data:image/jpeg;base64," in front of it. With that in here as well, no
+  // cover out of a file ever showed.
   async getAlbumArt(options: { path: string }): Promise<{ art: string }> {
-    try { return { art: await invoke<string>("album_art", { path: options.path }) }; }
-    catch { return { art: "" }; }
+    return { art: bare(await cover(options.path)) };
   }
 
   async getAlbumArtThumb(options: { path: string; maxPx?: number }): Promise<{ art: string; ready: boolean }> {
-    const { art } = await this.getAlbumArt(options);
-    if (!art) return { art: "", ready: true };
-    return { art: await shrink(art, options.maxPx || 160), ready: true };
+    const whole = await cover(options.path);
+    return { art: whole && bare(await shrink(whole, options.maxPx || 160)), ready: true };
   }
 
   /** The Windows media flyout shows the title and artist only, for now. */
@@ -367,6 +389,11 @@ export class AudioPlayerDesktop extends WebPlugin {
 }
 
 /** A cover at list-row size, so a long library does not hold full-size art. */
+/** The cover in a file as a data URL, or "". */
+const cover = (path: string) => invoke<string>("album_art", { path }).catch(() => "");
+/** A data URL without what stands in front of its base64. */
+const bare = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(",") + 1);
+
 function shrink(dataUrl: string, maxPx: number): Promise<string> {
   return new Promise(resolve => {
     const img = new Image();

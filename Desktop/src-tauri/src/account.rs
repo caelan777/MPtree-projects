@@ -31,7 +31,6 @@ const CLIENT_SECRET: Option<&str> = option_env!("MPTREE_GOOGLE_CLIENT_SECRET");
 const SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-const KEY_SERVICE: &str = "MPTree";
 const KEY_USER: &str = "google-refresh-token";
 /// How long the browser page may stay unanswered before sign-in gives up.
 const WAIT: Duration = Duration::from_secs(300);
@@ -62,8 +61,20 @@ fn creds() -> Result<(&'static str, &'static str), String> {
     }
 }
 
+/// Under which name the sign-in of this MPTree is kept. A test build signs in
+/// for itself, and so does one that was started under another name
+/// (MPTREE_TEST_ID in lib.rs): it must never find the sign-in of the test
+/// version somebody uses.
+fn key_name(id: &str) -> String {
+    match id {
+        "net.mp-tree.desktop.test" => "MPTree Test".into(),
+        id if id.ends_with(".test") => format!("MPTree Test {id}"),
+        _ => "MPTree".into(),
+    }
+}
+
 fn keyring() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEY_SERVICE, KEY_USER).map_err(|e| format!("AUTH_FAILED: {e}"))
+    keyring::Entry::new(&key_name(crate::app_id()), KEY_USER).map_err(|e| format!("AUTH_FAILED: {e}"))
 }
 
 fn encode(s: &str) -> String {

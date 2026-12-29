@@ -1,0 +1,176 @@
+/* ── The turntable: the wide window (src/desktop/Turntable.tsx) ───────────── */
+
+.splain { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+/* What can be clicked lights up under the pointer: a plate behind a sign and
+   behind the name of what plays, a rim round its record. */
+.skey { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; display: grid; place-items: center; flex-shrink: 0; border-radius: 4px; transition: opacity .15s, color .15s, transform .12s, box-shadow .12s; }
+.skey:hover { box-shadow: inset 0 0 0 40px color-mix(in srgb, currentColor 14%, transparent); }
+.skey.is-solid:hover { box-shadow: none; transform: scale(1.06); }
+.skey:active, .skey.is-solid:active { transform: scale(.94); }
+.skey:disabled { opacity: .35; cursor: default; transform: none; box-shadow: none; }
+.splate { position: relative; isolation: isolate; }
+.splate::before { content: ""; position: absolute; inset: var(--out, -8px -14px); z-index: -1; border-radius: var(--round, 6px); background: color-mix(in srgb, currentColor 13%, transparent); opacity: 0; transition: opacity .12s; }
+.splate:hover::before { opacity: 1; }
+.splate:active::before { opacity: .7; }
+[data-tour=d-record]::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 3px var(--ink); opacity: 0; transition: opacity .12s; }
+html[data-on-record] [data-tour=d-record]::after, html[data-on-record] [data-big] .splate::before { opacity: 1; }
+.splain:focus-visible, .skey:focus-visible, .slink:focus-visible, .sfield:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
+/* What has the keyboard is told by where it is, not by a box round the page. */
+.dcurve:focus, .dcurve:focus-visible { outline: none; }
+
+/* The list has the ring of dots for a scroll bar. */
+.dcurve { scrollbar-width: none; }
+.dcurve::-webkit-scrollbar { display: none; }
+
+.srow .smore, .srow .sgo { opacity: 0; }
+.srow:hover .smore, .srow:hover .sgo, .srow.is-focus .smore, .srow.is-focus .sgo, .srow.is-on .sgo { opacity: 1; }
+.srow .smore:hover, .srow .sgo:hover { opacity: .7; }
+/* What a row can do, over its length while the pointer is on it. */
+.srow .sover { visibility: hidden; }
+.srow:hover .sover, .srow:focus-within .sover { visibility: visible; }
+/* What makes way for it: the time, and the end of the words. */
+.srow:hover .sunder, .srow:focus-within .sunder { visibility: hidden; }
+.srow:hover .sgive, .srow:focus-within .sgive { margin-right: var(--give); }
+
+.slink { appearance: none; border: 0; background: none; margin: 0; font: inherit; cursor: pointer; white-space: nowrap; border-radius: 4px; transition: color .15s; }
+
+/* A line with a square on it: the volume, and the words of the timeline. */
+.sline { appearance: none; -webkit-appearance: none; height: 24px; margin: 0; background: transparent; cursor: pointer; --at: 0%; }
+.sline::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(to right, var(--on) var(--at), var(--off) var(--at)); }
+.sline::-webkit-slider-thumb { -webkit-appearance: none; width: 5px; height: 16px; margin-top: -7px; background: var(--on); border: 0; border-radius: 1px; }
+.sline:focus-visible { outline: 2px solid var(--on); outline-offset: 3px; }
+
+.spop { animation: spop .14s ease-out; }
+@keyframes spop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.spage { animation: spage .28s ease-out; }
+@keyframes spage { from { opacity: 0; } to { opacity: 1; } }
+/* While the record moves aside. Only the timing changes: another animation
+   would start again when the mark goes away. */
+html[data-roll] .mp-fp, html[data-roll] .spage { animation-delay: .2s; animation-duration: .3s; animation-timing-function: ease-out; animation-fill-mode: backwards; }
+/* While songs are being picked, what can be done with them stands there. */
+html[data-pick] .smenu, html[data-pick] .sfoot { visibility: hidden; }
+html[data-pick] .splays { opacity: 0; pointer-events: none; }
+.sitem { transition: background .12s; }
+.sitem:hover, .sitem:focus-visible { background: var(--hover); outline: none; }
+
+@media (prefers-reduced-motion: reduce) { .spop, .spage { animation: none; } .skey, .slink { transition: none; } .skey:active, .skey.is-solid:hover, .skey.is-solid:active { transform: none; } }
+
+/* The dots round the record, at a speed that is not the record's own. */
+@keyframes sturn { to { transform: rotate(360deg); } }
+.sfader:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 4px; }
+.srow:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
+/* What scrolls under the strip and the bottom line thins out at them. */
+.sedge { mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 22px), transparent 100%); }
+
+/* ── The lyrics, in the place of the record ────────────────────────────────── */
+/* In the corner above it: the lyrics there, or the record back. */
+.sread { appearance: none; position: absolute; z-index: 5; display: flex; align-items: center; gap: 9px; margin: 0; padding: 0 12px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 18px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .12s, transform .12s; }
+.sread:hover { background: var(--hover); }
+.sread[aria-pressed=true]:hover { transform: scale(1.03); }
+.sread:active { transform: scale(.97); }
+.sread:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.swords { overflow-y: auto; overflow-x: hidden; outline: none; scrollbar-width: none; letter-spacing: -.014em; mask-image: linear-gradient(to bottom, transparent 0, #000 var(--up, 0px), #000 calc(100% - 64px), transparent 100%); }
+.swords::-webkit-scrollbar { display: none; }
+.swords:focus-visible { outline: 2px solid currentColor; outline-offset: 6px; border-radius: 4px; }
+.sword { display: block; width: fit-content; max-width: 100%; margin: 0; padding: .27em 0; font-weight: 600; line-height: 1.24; overflow-wrap: anywhere; text-wrap: balance; color: var(--off); transition: color .28s; animation: sword .55s cubic-bezier(.22, 1, .36, 1) backwards; animation-delay: calc(var(--i, 0) * 32ms + 140ms); }
+.sword[aria-current], .sword.is-plain, button.sword:hover { color: var(--on); }
+button.sword:hover { transition-duration: .1s; }
+button.sword:not([aria-current]):hover { text-decoration: underline; text-decoration-thickness: .055em; text-underline-offset: .17em; }
+.sword.is-plain { padding: .13em 0; user-select: text; cursor: text; }
+.sword.spart { padding: .2em 0 .1em; font-size: .56em; font-weight: 500; letter-spacing: 0; }
+@keyframes sword { from { opacity: 0; transform: translateY(20px); } }
+/* Only music for a while: three dots, which breathe while it lasts. */
+.srest { display: flex; gap: .34em; padding: .62em 0; }
+.srest i { width: .3em; height: .3em; border-radius: 50%; background: currentColor; }
+.srest[data-now] { color: var(--on); }
+.srest[data-now] i { animation: srest 1.8s ease-in-out infinite; }
+.srest i:nth-child(2) { animation-delay: .25s !important; }
+.srest i:nth-child(3) { animation-delay: .5s !important; }
+@keyframes srest { 0%, 100% { opacity: .35; } 45% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sword, .srest[data-now] i { animation: none; } .sword, .sread { transition: none; } .sread:active, .sread[aria-pressed=true]:hover { transform: none; } }
+
+/* ── The playlists: sleeves in a crate ─────────────────────────────────────── */
+.scrate .scloth { transition: transform .16s ease-out; }
+.scrate:hover .scloth { transform: translateY(-7px); }
+.scrate button:focus-visible { outline: 2px solid currentColor; outline-offset: -6px; }
+@keyframes sout { from { transform: translateY(24px); } }
+.sout { animation: sout .55s .14s cubic-bezier(.22, 1, .36, 1) backwards; transition: transform .6s cubic-bezier(.22, 1, .36, 1); }
+/* A list beside something: room on its left for the sign that plays a row. */
+.scol { overflow-y: auto; overflow-x: hidden; outline: none; scrollbar-width: thin; scrollbar-color: transparent transparent; mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 30px), transparent 100%); }
+.scol:hover, .scol:focus-within { scrollbar-color: var(--bar) transparent; }
+.snaming { width: 100%; border: 0; outline: none; background: transparent; font: inherit; color: inherit; padding: 0; margin: 0; letter-spacing: inherit; box-shadow: 0 2px 0 currentColor; }
+.snaming::placeholder { color: inherit; opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .sout { animation: none; transition: none; } .scrate:hover .scloth { transform: none; } }
+
+/* ── The pages beside the record: Settings, Pro, the bin and the others ────── */
+.spage-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; outline: none; scrollbar-width: thin; scrollbar-color: transparent transparent; mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 26px), transparent 100%); }
+.spage-scroll:hover, .spage-scroll:focus-within { scrollbar-color: var(--bar, #555) transparent; }
+.spcol { container-type: inline-size; }
+/* A name on the left with its rows beside it, or above them without the room. */
+.sgroup { display: grid; grid-template-columns: 136px minmax(0, 1fr); column-gap: 22px; padding: 4px 0; }
+.sgroup:first-of-type { border-top: 0 !important; }
+.sgroup > h2 { margin: 0; padding-top: 15px; font-size: 15.5px; line-height: 22px; font-weight: 400; overflow-wrap: anywhere; }
+@container (max-width: 540px) { .sgroup { display: block; padding: 10px 0 4px; } .sgroup > h2 { padding-top: 4px; } }
+.sset { appearance: none; border: 0; background: none; margin: 0; font: inherit; cursor: pointer; text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 22px; width: 100%; padding: 13px 0; }
+.sset .sgo-on { transition: transform .16s ease-out; }
+.sset:hover .sgo-on > svg:only-child { transform: translateX(4px); }
+.sset .sgo-on > svg:only-child { transition: transform .16s ease-out; }
+.sset:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; border-radius: 2px; }
+@media (prefers-reduced-motion: reduce) { .sset .sgo-on > svg:only-child { transition: none; } }
+/* Choices beside their name, as many to a line as fit. */
+.stiles { display: flex; flex-wrap: wrap; gap: 14px 12px; padding: 10px 0 18px; margin-left: -4px; min-width: 0; }
+.stile { appearance: none; border: 0; background: none; margin: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; flex-shrink: 0; }
+.stile > span:first-child { transition: transform .16s ease-out; }
+.stile:active > span:first-child { transform: scale(.97); }
+.stile:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 6px; }
+.stry { transition: transform .18s ease-out; }
+.stry:hover { transform: scale(1.12); }
+
+/* ── Small forms: a line to write on, darker while it is written on ────────── */
+.sform input:not([type=range]):focus, .sform textarea:focus { border-color: currentColor !important; box-shadow: 0 1px 0 currentColor; }
+.sform textarea:focus { box-shadow: inset 0 0 0 1px currentColor; }
+.sform button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.scover img, .scover > * { transition: opacity .15s; }
+.scover:hover img, .scover:hover > * { opacity: .86; }
+
+/* ── Discover: covers that are played with a click ─────────────────────────── */
+.sreel { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.sreel::-webkit-scrollbar { display: none; }
+.sreel > * { scroll-snap-align: start; }
+.ssign { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.5); opacity: 0; transition: opacity .15s; }
+.ssign.is-on, .stune:hover .ssign, .stune button:focus-visible .ssign { opacity: 1; }
+.stune button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.sbars { display: flex; align-items: flex-end; gap: 3px; height: 16px; }
+.sbars.is-big { gap: 4px; height: 26px; }
+.sbars i { width: 3px; height: 100%; background: currentColor; transform-origin: bottom; animation: sbar .9s ease-in-out infinite; }
+.sbars.is-big i { width: 5px; }
+.sbars i:nth-child(2) { animation-delay: -.3s; }
+.sbars i:nth-child(3) { animation-delay: -.6s; }
+@keyframes sbar { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+.swait { animation: sturn 1s linear infinite; }
+.sout-link > svg { transition: transform .16s ease-out; }
+.sout-link:hover > svg { transform: translate(2px, -2px); }
+@media (prefers-reduced-motion: reduce) { .sbars i { animation: none; transform: scaleY(.7); } .swait { animation-duration: 3s; } .sout-link > svg, .ssign { transition: none; } }
+
+/* The tour: the light goes from one thing to the next. */
+.stour { transition: left .32s cubic-bezier(.3,.02,.12,1), top .32s cubic-bezier(.3,.02,.12,1), width .32s cubic-bezier(.3,.02,.12,1), height .32s cubic-bezier(.3,.02,.12,1), border-radius .32s; }
+@media (prefers-reduced-motion: reduce) { .stour { transition: none; } }
+
+/* A contrast theme of Windows takes over every colour. What is drawn as a
+   background would be gone then, so these keep their own: lines and knobs,
+   switches, ticks, the sleeves and the small copies in Personalise. */
+@media (forced-colors: active) {
+  .skey:hover, .sread:hover, .splate:hover { outline: 1px solid; }
+  .sword { color: GrayText; }
+  .sword[aria-current], .sword.is-plain { color: CanvasText; }
+  .sline, .sfader, .scheck, .sbars, .srest, .stile, .mp-switch, .mp-au-range, .mp-bk-tile, [role=slider], [role=switch], [data-tour=d-crate] { forced-color-adjust: none; }
+}
+
+/* Out of sight (away.ts): nothing is drawn for nobody. */
+html[data-away] *, html[data-away] *::before, html[data-away] *::after { animation-play-state: paused !important; }
+html[data-away] [data-arm] { transition: none !important; }
+
+/* What a box ends with: the solid button, and beside it the way out. */
+.sacts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 20px; }
+.sacts > * { margin-top: 0 !important; }

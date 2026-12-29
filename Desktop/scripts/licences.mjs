@@ -58,6 +58,11 @@ const NATIVE = [
   },
 ];
 
-const list = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)).concat(NATIVE);
+// The typeface, which lies in public/fonts rather than in node_modules.
+const FONTS = [
+  { name: "Jost", version: "5.3.1", licence: "OFL-1.1", text: readFileSync(join(root, "public", "fonts", "LICENSE"), "utf8").trim() },
+];
+
+const list = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)).concat(FONTS, NATIVE);
 writeFileSync(join(root, "src", "licences.json"), JSON.stringify(list, null, 1) + "\n");
 console.log(`licences: ${list.length} packages`);

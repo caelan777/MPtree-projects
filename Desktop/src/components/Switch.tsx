@@ -11,6 +11,7 @@ import type { T } from "../themes";
 export function Switch({ on, T, disabled }: { on: boolean; T: T; disabled?: boolean }) {
   return (
     <span
+      className="mp-switch"
       aria-hidden="true"
       style={{
         width: 46, height: 26, borderRadius: 13, flexShrink: 0, position: "relative",

@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isWide } from "../themes";
-import type { T } from "../themes";
+import { isWide, fs, fw, rad, type T } from "../themes";
 
 // ─── TOAST ───────────────────────────────────────────────────────────────────
 // Supports an optional action button (e.g. "Undo"). When an action is present
@@ -38,11 +37,25 @@ export function Toast({
     // Deliberately keyed only on the toast's identity, not on `onDone`.
   }, [msg, hasAction]);
 
+  // In the wide window: a line of its own above the bottom one, square like
+  // the rest and in the colours the other way round, so it is seen at once.
+  if (isWide()) return (
+    <div role="status" className="spop" style={{
+      position: "fixed", bottom: "calc(var(--page-b, 68px) + 14px)", left: 0, right: 0, margin: "0 auto", zIndex: 500, width: "max-content", maxWidth: "min(640px, 90vw)", boxSizing: "border-box",
+      display: "flex", alignItems: "center", gap: 18, padding: action ? "7px 7px 7px 20px" : "11px 20px", borderRadius: 4, background: T.playBtnBg, color: T.playBtnFg, fontSize: 17, lineHeight: "23px", boxShadow: "0 14px 40px rgba(0,0,0,.35)",
+    }}>
+      <span style={{ overflowWrap: "anywhere" }}>{msg}</span>
+      {action && (
+        <button type="button" className="slink" onClick={() => { action.onClick(); onDoneRef.current(); }}
+          style={{ height: 36, padding: "0 16px", background: T.playBtnFg, color: T.playBtnBg, fontSize: 16, fontWeight: 500, flexShrink: 0 }}>{action.label}</button>
+      )}
+    </div>
+  );
   return (
     <div style={{
-      position: "fixed", bottom: isWide() ? 104 : 170, left: "50%", transform: "translateX(-50%)",
-      background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: 20,
-      padding: action ? "8px 8px 8px 22px" : "10px 22px", color: T.text, fontSize: 13, fontWeight: "600",
+      position: "fixed", bottom: "calc(170px + env(safe-area-inset-bottom, 0px))", left: "50%", transform: "translateX(-50%)",
+      background: T.sheetBg, border: `1px solid ${T.border}`, borderRadius: rad(20),
+      padding: action ? "8px 8px 8px 22px" : "10px 22px", color: T.text, fontSize: fs(13), fontWeight: fw(600),
       zIndex: 500, boxShadow: "0 6px 28px rgba(0,0,0,0.3)",
       display: "flex", alignItems: "center", gap: 14, maxWidth: "90vw", width: "max-content",
     }}>
@@ -52,8 +65,8 @@ export function Toast({
         <button
           onClick={() => { action.onClick(); onDoneRef.current(); }}
           style={{
-            background: T.accent, border: "none", color: T.playBtnFg, borderRadius: 16,
-            padding: "6px 16px", fontSize: 13, fontWeight: "700", cursor: "pointer",
+            background: T.accent, border: "none", color: T.playBtnFg, borderRadius: rad(16),
+            padding: "6px 16px", fontSize: fs(13), fontWeight: fw(700), cursor: "pointer",
             fontFamily: "inherit", flexShrink: 0,
           }}>
           {action.label}

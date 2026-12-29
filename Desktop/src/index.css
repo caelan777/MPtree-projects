@@ -8,11 +8,18 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: #fff;
+  /* Black until the app has said what it is (index.html knows it from last
+     time), or a light flash would come before every start. */
+  background: var(--mp-ground, #000);
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
+  /* The app shell sets this too. It is here as well for what is portalled
+     straight into the body (the playlist's selection bar, its song menu, the
+     cover crop): without it those came up in the WebView's serif default,
+     which is what holding a song in a playlist looked like. */
+  font-family: Jost, 'Century Gothic', 'Segoe UI', sans-serif;
 }
 
 #root {
@@ -38,3 +45,55 @@ html, body { height: 100%; overflow: hidden; }
 ::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.45); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.7); background-clip: content-box; }
 ::-webkit-scrollbar-button { display: none; }
+
+/* ── Landscape on a phone ───────────────────────────────────────────────────
+   MPTree is drawn for a phone held upright. Turned sideways, every page was
+   stretched across the whole width. Now the app is one column: on the right
+   with the player in the room on its left (SidePlayer), or in the middle on a
+   narrower phone. utils.ts applyColumn sets its width and where it starts.
+   The transform makes the body the frame for everything fixed in it (sheets,
+   menus, the side player), so they stay with the column; the clip-path lets
+   the side player draw to the left of it. Not in the Windows window, which
+   has a wide layout of its own (utils.ts COLUMN_QUERY). */
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 700px) {
+  html:not([data-win]) body {
+    width: var(--mp-col, 600px);
+    max-width: none;
+    margin: 0 0 0 var(--mp-left, auto) !important;
+    height: 100svh;
+    overflow: hidden;
+    transform: translateZ(0);
+    box-shadow: 0 0 0 100vmax var(--mp-side, #000);
+    clip-path: inset(0 -100vmax);
+  }
+  /* The app's frame clips what spills over its edge; here that cut the header
+     card's shadow off in a straight line at the side of the column. Clipping
+     a little way out lets the shadow fade out on its own. */
+  html:not([data-win]) [data-app-shell] {
+    overflow: clip !important;
+    overflow-clip-margin: 40px;
+  }
+}
+
+/* The small records on the Pro page and in its notes (ProArt.tsx). */
+@keyframes mpProDiscSpin { to { transform: rotate(360deg); } }
+.mp-disc-spin { animation: mpProDiscSpin 8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .mp-disc-spin { animation: none; } }
+
+/* The row of every record after buying Pro (ProArt RecordRow): half its
+   width is one full set, so moving by half loops without a jump. */
+@keyframes mpRecordRow { to { transform: translateX(-50%); } }
+.mp-record-row { animation: mpRecordRow var(--mp-row-time, 60s) linear infinite; }
+@media (prefers-reduced-motion: reduce) { .mp-record-row { animation: none; } }
+
+/* A song name that does not fit its line (Marquee.tsx). It stands still for
+   the first 22% of a round, then moves left by the name plus the gap, where
+   the copy behind it stands exactly where the name began: the next round
+   starts without a jump. The left edge fades only while it moves. */
+@property --mp-mq-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes mpMqMove { 0%, 22% { transform: translateX(0); } 100% { transform: translateX(var(--mp-mq-d)); } }
+@keyframes mpMqEdge { 0%, 22% { --mp-mq-l: 0px; } 26%, 97% { --mp-mq-l: 16px; } 100% { --mp-mq-l: 0px; } }
+.mp-mq-run { animation-name: mpMqMove; animation-timing-function: linear; animation-iteration-count: infinite; will-change: transform; }
+/* The big words of Text only, too long even at the smallest size: up, a
+   pause, back down, a pause. */
+@media (prefers-reduced-motion: reduce) { .mp-mq-run { animation: none; } }

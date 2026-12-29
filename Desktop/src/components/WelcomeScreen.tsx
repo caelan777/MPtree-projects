@@ -1,6 +1,9 @@
-import { useState, type ReactNode } from "react";
-import type { T } from "../themes";
+import { useEffect, useState, type ReactNode } from "react";
+import { isWide, type T } from "../themes";
+import type { VinylSkin } from "../look";
+import { Welcome } from "../desktop/Welcome";
 import { t, tn, phoneLang, LANG_NAMES, type LangPref } from "../i18n";
+import { isDesktop } from "../plugins";
 import { Logo } from "./Logo";
 import { Switch } from "./Switch";
 import { LanguageSheet } from "./LanguageSheet";
@@ -27,7 +30,7 @@ export type MusicAccess = "unasked" | "asking" | "allowed" | "denied";
  */
 export function WelcomeScreen({
   lang, onPickLang, music, onAllowMusic, onOpenAppSettings,
-  updateNotices, onSetUpdateNotices, songCount, onEnter, onEntered, T,
+  updateNotices, onSetUpdateNotices, songCount, onEnter, onEntered, skin = "classic", T,
 }: {
   lang: LangPref;
   onPickLang: (l: LangPref) => void;
@@ -42,9 +45,15 @@ export function WelcomeScreen({
   onEnter: () => void;
   /** The opening has finished and the page is gone. */
   onEntered: () => void;
+  /** The record the wide window shows beside it. */
+  skin?: VinylSkin;
   T: T;
 }) {
   const [stage, setStage] = useState<"setup" | "permission" | "enter">("setup");
+  // Windows asks nobody for access: there "asking" is only that the songs are
+  // still being looked for, and nobody has to wait on this page for that.
+  const looking = isDesktop && music === "asking";
+  const next = music === "allowed" || isDesktop ? "enter" : "permission";
   // The access page steps aside by itself the moment access is granted, back
   // to the welcome page, where Next now leads on.
   const shown = stage === "permission" && music === "allowed" ? "setup" : stage;
@@ -52,6 +61,22 @@ export function WelcomeScreen({
   const [hole, setHole] = useState<{ x: number; y: number } | null>(null);
 
   const langName = LANG_NAMES[lang === "auto" ? phoneLang() : lang];
+
+  // Escape closes the languages; the app itself leaves this page alone.
+  useEffect(() => {
+    if (!langOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setLangOpen(false); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [langOpen]);
+  const languages = langOpen && (
+    <LanguageSheet value={lang} onPick={l => { onPickLang(l); setLangOpen(false); }} onClose={() => setLangOpen(false)} T={T} />
+  );
+  if (isWide()) return <>
+    <Welcome stage={shown} next={next} onStage={setStage} covered={langOpen} lang={langName} onLang={() => setLangOpen(true)} music={music} looking={looking} onAllow={onAllowMusic} onSettings={onOpenAppSettings}
+      notices={updateNotices} onNotices={onSetUpdateNotices} songCount={songCount} onEnter={onEnter} onEntered={onEntered} skin={skin} T={T} />
+    {languages}
+  </>;
 
   const card: React.CSSProperties = {
     display: "flex", alignItems: "center", gap: 14, width: "100%", textAlign: "left",
@@ -77,7 +102,7 @@ export function WelcomeScreen({
     </button>
   );
 
-  const musicRight = music === "allowed"
+  const musicRight = isDesktop && music === "allowed" ? (songCount > 0 ? IC.Check(T.text) : null) : music === "allowed"
     ? <span style={{ display: "flex", alignItems: "center", gap: 6, color: T.text, fontSize: 13.5, fontWeight: 700, flexShrink: 0 }}>{IC.Check(T.text)}{t("Allowed")}</span>
     : music === "asking"
       ? <span style={{ color: T.muted, fontSize: 13.5, flexShrink: 0 }}>…</span>
@@ -151,7 +176,7 @@ export function WelcomeScreen({
           <div style={{ flex: 1 }} />
           {/* Without music access there is nothing to enter into, so Next
               goes to the page that says so, not past it. */}
-          <button style={primary} onClick={() => setStage(music === "allowed" ? "enter" : "permission")}>{t("Next")}</button>
+          <button style={primary} onClick={() => setStage(next)}>{t("Next")}</button>
         </div>
       ) : shown === "permission" ? (
         <div
@@ -206,9 +231,9 @@ export function WelcomeScreen({
         >
           <Logo size={96} color={T.text} />
           <div style={{ fontSize: 15, color: T.muted, marginTop: 26, minHeight: 22 }}>
-            {music === "allowed" && songCount > 0 ? tn(songCount, "{n} song is ready.", "{n} songs are ready.") : t("You're all set.")}
+            {looking ? t("Loading your music…") : music === "allowed" && songCount > 0 ? tn(songCount, "{n} song is ready.", "{n} songs are ready.") : t("You're all set.")}
           </div>
-          <button style={{ ...primary, width: "auto", padding: "16px 34px", borderRadius: 30, marginTop: 18 }} onClick={enter}>
+          <button disabled={looking} style={{ ...primary, width: "auto", padding: "16px 34px", borderRadius: 30, marginTop: 18, opacity: looking ? 0.5 : 1 }} onClick={enter}>
             {t("Enter MPTree")}
           </button>
           <button
@@ -220,9 +245,7 @@ export function WelcomeScreen({
         </div>
       )}
 
-      {langOpen && (
-        <LanguageSheet value={lang} onPick={l => { onPickLang(l); setLangOpen(false); }} onClose={() => setLangOpen(false)} T={T} />
-      )}
+      {languages}
     </div>
   );
 }

@@ -5,8 +5,12 @@ import type { Song, SongMeta, Playlist } from "../types";
 // What the MPTree account holds is one document, library.json, in the person's
 // own Drive app folder: the library every signed in phone shares. Names and
 // artists typed, lyrics, covers, likes, play counts, the bin, playlists, cut
-// tracks and settings. The songs themselves are not; phones pass those to each
-// other (see engine.ts).
+// tracks and, for the phones, settings. The songs themselves are not; phones pass
+// those to each other (see engine.ts).
+//
+// This computer keeps its settings to itself (Caelan, 29 Dec 2026): it gives none
+// (LocalInput.settings left out), hands on the ones the phones keep in the
+// account exactly as it found them, and takes none of them over.
 //
 // A phone knows a song by its path, and the same song has a different path on
 // every phone. So the account knows songs by fingerprint (size plus a checksum,
@@ -63,6 +67,13 @@ export type LibDoc = {
 };
 
 export const emptyDoc = (): LibDoc => ({ v: 1, songs: {}, playlists: {}, cuts: {}, settings: {} });
+
+/** Whether the account's "this account has Pro" note was written by a phone
+ *  that is no longer on the account (see orphan in engine.ts). `by`: who
+ *  wrote it, or undefined when there is no note. An empty list is a list that
+ *  could not be read, and proves nothing. */
+export const noteOrphaned = (by: string | undefined, onAccount: string[]): boolean =>
+  by !== undefined && onAccount.length > 0 && !onAccount.includes(by);
 
 const META_FIELDS = ["customName", "customArtist", "customGenre", "customLyrics", "customPhoto", "liked", "lastPlayedAt", "playCount"] as const;
 
@@ -135,7 +146,8 @@ export type LocalInput = {
   removed: Song[];
   meta: Record<string, SongMeta>;
   playlists: Playlist[];
-  settings: Record<string, string>;
+  /** Left out by a device that keeps its settings to itself. */
+  settings?: Record<string, string>;
   fpOf: (path: string) => string | undefined;
 };
 
@@ -145,6 +157,9 @@ export type LocalDoc = {
   speaks: Set<Key>;
   /** The pictures behind the cover hashes in doc. */
   covers: Map<string, string>;
+  /** This device keeps its settings to itself, and has no say about the
+   *  account's. */
+  ownSettings: boolean;
 };
 
 function clean<T extends object>(o: T): T | undefined {
@@ -184,7 +199,7 @@ export function buildLocal(input: LocalInput): LocalDoc {
     };
   }
   doc.settings = { ...input.settings };
-  return { doc, speaks, covers };
+  return { doc, speaks, covers, ownSettings: !input.settings };
 }
 
 // ── Merging ───────────────────────────────────────────────────────────────────
@@ -382,7 +397,12 @@ export function merge(base: LibDoc | null, local: LocalDoc, remote: LibDoc | nul
     }
   }
 
-  for (const k of keysOf(base?.settings, L.settings, remote?.settings)) {
+  // No say about the settings: the account's stay as they are, with their times.
+  // Only what the account holds now, never the base: that is from an earlier
+  // round and would put a phone's older settings back.
+  if (local.ownSettings) {
+    for (const [k, v] of Object.entries(remote?.settings ?? {})) { out.settings[k] = v; stampIt("set:" + k, v, v); }
+  } else for (const k of keysOf(base?.settings, L.settings, remote?.settings)) {
     const l = L.settings[k], r = remote?.settings[k];
     const v = !base
       ? (join.settings === "phone" ? (l ?? r) : (r ?? l))
@@ -406,7 +426,8 @@ export type Applied = {
   removed: Song[];
   meta: Record<string, SongMeta>;
   playlists: Playlist[];
-  /** Settings the account has and this phone does not, or null. */
+  /** Settings the account has and this phone does not, or null. Always null
+   *  for a device that keeps its settings to itself. */
   settings: Record<string, string> | null;
   changed: { songs: boolean; removed: boolean; meta: boolean; playlists: boolean };
 };
@@ -494,7 +515,7 @@ export function apply(doc: LibDoc, input: ApplyInput): Applied {
 
   // ── Settings ──
   let settings: Record<string, string> | null = null;
-  for (const [k, v] of Object.entries(doc.settings)) {
+  if (input.settings) for (const [k, v] of Object.entries(doc.settings)) {
     if (input.settings[k] !== v) (settings ??= {})[k] = v;
   }
 

@@ -3,20 +3,21 @@
 // Playback itself is in the window (src/desktop/AudioPlayerDesktop.ts).
 
 mod account;
+mod backup;
 mod media;
 mod sync;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, UNIX_EPOCH};
 
 use base64::Engine;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::Accessor;
 use serde::Serialize;
-use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, LogicalPosition, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use walkdir::WalkDir;
 
 // What WebView2 can decode. A format outside this list would show in the
@@ -24,7 +25,7 @@ use walkdir::WalkDir;
 const AUDIO_EXTENSIONS: [&str; 8] = ["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "weba"];
 
 /// The same shape as `Song` in src/types.ts.
-#[derive(Serialize, Clone)]
+#[derive(serde::Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Song {
     id: String,
@@ -100,8 +101,12 @@ fn read_song(path: &Path) -> Song {
 }
 
 // Folders that hold programs and their data, never somebody's music. Skipping
-// them is what keeps a scan of the whole user folder short.
-const SKIP_DIRS: [&str; 8] = ["appdata", "node_modules", "target", "$recycle.bin", "windows", "program files", "program files (x86)", "programdata"];
+// them is what keeps a scan of the whole user folder short: one anaconda3 is
+// more folders than all the rest together.
+const SKIP_DIRS: [&str; 11] = [
+    "appdata", "node_modules", "target", "$recycle.bin", "windows", "program files", "program files (x86)", "programdata",
+    "anaconda3", "miniconda3", "site-packages",
+];
 
 fn worth_entering(entry: &walkdir::DirEntry) -> bool {
     if !entry.file_type().is_dir() || entry.depth() == 0 {
@@ -111,17 +116,54 @@ fn worth_entering(entry: &walkdir::DirEntry) -> bool {
     !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str())
 }
 
+/// The source of a program: what sounds in there belongs to that. Not asked of
+/// a folder somebody chose, nor of the Music folder.
+fn is_source(entry: &walkdir::DirEntry, music: Option<&Path>) -> bool {
+    entry.file_type().is_dir() && entry.depth() > 0 && Some(entry.path()) != music && entry.path().join(".git").exists()
+}
+
 /// Every song under `folder`. With no folder chosen it looks through the whole
 /// user folder (Music, Downloads, Desktop, Documents and the rest), and leaves
 /// out anything under half a minute, which there is a sound effect, not a song.
 /// Tags already read, with the size and the time the file had then. The sync
 /// engine scans on every round and the window on every return to it; without
-/// this each of those read every file on the disk again.
+/// this each of those read every file on the disk again. They are kept in a
+/// file as well (tags.json), so a start does not read them all again either.
 #[derive(Default)]
 struct Tags {
     known: Arc<Mutex<HashMap<PathBuf, (u64, u64, Song)>>>,
     /// One scan at a time: the second one waits and finds the tags read.
     turn: tauri::async_runtime::Mutex<()>,
+}
+
+/// tags.json. Another version of MPTree may read tags better, so it starts over.
+#[derive(serde::Deserialize, Serialize)]
+struct KeptTags {
+    by: String,
+    songs: Vec<(u64, u64, Song)>,
+}
+
+fn tags_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_cache_dir().ok().map(|d| d.join("tags.json"))
+}
+
+fn kept_tags(file: &Path) -> HashMap<PathBuf, (u64, u64, Song)> {
+    std::fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<KeptTags>(&bytes).ok())
+        .filter(|kept| kept.by == env!("CARGO_PKG_VERSION"))
+        .map(|kept| kept.songs.into_iter().map(|(size, changed, song)| (PathBuf::from(&song.uri), (size, changed, song))).collect())
+        .unwrap_or_default()
+}
+
+/// The ones of the files that were there just now; what is gone falls out. One
+/// that could not be read (another program had it) gets another try next time.
+fn keep_tags(file: &Path, known: &HashMap<PathBuf, (u64, u64, Song)>, paths: &[(PathBuf, u64, u64)]) {
+    let songs = paths.iter().filter_map(|(p, _, _)| known.get(p)).filter(|(_, _, song)| song.duration > 0).cloned().collect();
+    if let Ok(json) = serde_json::to_vec(&KeptTags { by: env!("CARGO_PKG_VERSION").into(), songs }) {
+        let _ = file.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(file, json);
+    }
 }
 
 /// Size and time of change, and whether the file is on this disk at all.
@@ -156,15 +198,21 @@ async fn scan(app: tauri::AppHandle, tags: tauri::State<'_, Tags>, folder: Strin
     // Songs that arrived from the other devices on the account are part of the
     // library whichever folder was chosen.
     let incoming = sync::incoming_dir(&app).ok().filter(|d| d.is_dir());
+    let music = app.path().audio_dir().ok();
 
     let progress = app.clone();
+    let file = tags_file(&app);
     let songs = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(file) = file.as_ref().filter(|_| known.lock().unwrap().is_empty()) {
+            *known.lock().unwrap() = kept_tags(file);
+        }
+        let fresh = AtomicBool::new(false);
         // First the names, which is quick; then the tags, which is the slow
         // part and the part the loading screen counts.
         let mut paths: Vec<PathBuf> = WalkDir::new(&root)
             .follow_links(false)
             .into_iter()
-            .filter_entry(worth_entering)
+            .filter_entry(|e| worth_entering(e) && !(everywhere && is_source(e, music.as_deref())))
             .filter_map(|e| e.ok())
             .filter(|e| e.file_type().is_file() && is_audio(e.path()))
             .map(|e| e.into_path())
@@ -204,7 +252,7 @@ async fn scan(app: tauri::AppHandle, tags: tauri::State<'_, Tags>, folder: Strin
             let workers: Vec<_> = paths
                 .chunks(total.div_ceil(4).max(1))
                 .map(|part| {
-                    let (done, progress, keep, known) = (&done, &progress, &keep, &known);
+                    let (done, progress, keep, known, fresh) = (&done, &progress, &keep, &known, &fresh);
                     scope.spawn(move || {
                         part.iter()
                             .map(|(p, size, changed)| {
@@ -212,6 +260,7 @@ async fn scan(app: tauri::AppHandle, tags: tauri::State<'_, Tags>, folder: Strin
                                 let song = hit.unwrap_or_else(|| {
                                     let song = read_song(p);
                                     known.lock().unwrap().insert(p.clone(), (*size, *changed, song.clone()));
+                                    fresh.store(true, Ordering::Relaxed);
                                     song
                                 });
                                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -229,6 +278,9 @@ async fn scan(app: tauri::AppHandle, tags: tauri::State<'_, Tags>, folder: Strin
                 found.extend(w.join().unwrap_or_default());
             }
         });
+        if let Some(file) = file.as_ref().filter(|_| fresh.load(Ordering::Relaxed)) {
+            keep_tags(file, &known.lock().unwrap(), &paths);
+        }
         found
     })
     .await
@@ -295,7 +347,7 @@ struct Cut {
 /// from the other devices land too. MP3 and WAV only (see media.rs); anything
 /// else answers UNSUPPORTED_FORMAT and the window keeps the cut as markers.
 #[tauri::command]
-async fn cut_track(app: tauri::AppHandle, path: String, start_ms: u64, end_ms: u64, name: String) -> Result<Cut, String> {
+async fn cut_track(app: tauri::AppHandle, path: String, start_ms: u64, end_ms: u64, name: String, artist: String) -> Result<Cut, String> {
     let dir = sync::incoming_dir(&app)?;
     let scope = app.asset_protocol_scope();
     tauri::async_runtime::spawn_blocking(move || {
@@ -322,16 +374,15 @@ async fn cut_track(app: tauri::AppHandle, path: String, start_ms: u64, end_ms: u
         }
         std::fs::write(&dest, out).map_err(|e| format!("WRITE_FAILED: {e}"))?;
 
-        // The name it was given as its title, and the artist it had. Not
-        // being able to write them is not a reason to lose the cut.
+        // The name it was given as its title, and the artist as the song is
+        // shown with. Not being able to write them is not a reason to lose the cut.
         if ext == "mp3" {
             use lofty::config::WriteOptions;
             use lofty::tag::{Tag, TagExt, TagType};
             let mut tag = Tag::new(TagType::Id3v2);
             tag.set_title(name.trim().to_string());
-            let artist = lofty::read_from_path(&src).ok().and_then(|f| f.primary_tag().or_else(|| f.first_tag()).and_then(|t| t.artist().map(|a| a.to_string())));
-            if let Some(artist) = artist.filter(|a| !a.trim().is_empty()) {
-                tag.set_artist(artist);
+            if !artist.trim().is_empty() {
+                tag.set_artist(artist.trim().to_string());
             }
             let _ = tag.save_to_path(&dest, WriteOptions::default());
         }
@@ -344,61 +395,51 @@ async fn cut_track(app: tauri::AppHandle, path: String, start_ms: u64, end_ms: u
     .map_err(|e| e.to_string())?
 }
 
-// ── The round button ───────────────────────────────────────────────────────
-// A round logo that floats on the screen, above other windows. It is there
-// while MPTree is minimised and while it is in its small form; a click on it
-// brings MPTree up small, in the shape of the phone app, beside the button, and
-// another click puts it away. It can be dragged anywhere, and dropped on the X
-// that shows while it is dragged to take it away. Settings switches it on and
-// off. Making the window wide (maximise, or drag it wider than the phone layout
-// goes) ends the small form, and the button goes until the next minimise.
+// ── What is remembered of the windows ──────────────────────────────────────
 
-struct Shortcut {
-    /// True while the window is in its small, phone-shaped form.
-    mini: AtomicBool,
-    /// When the main window last lost focus. A click on the button takes the
-    /// focus first, so "was MPTree in front?" has to be asked of a moment ago.
-    blurred: Mutex<Option<Instant>>,
+struct Windows {
     saved: Mutex<Saved>,
+    /// The big one has a new place that is not in the file yet.
+    moved: AtomicBool,
+    /// Nobody can see the big one, and its page has been told.
+    away: AtomicBool,
 }
 
-/// What is remembered between runs (shortcut.json in the app's data folder).
+/// A window's place, in real pixels. With `max` it filled the screen, and the
+/// rest is what it goes back to.
+#[derive(Clone, Copy, PartialEq, serde::Deserialize, Serialize)]
+struct Place {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    max: bool,
+}
+
+/// What is remembered between runs, in shortcut.json in the app's data folder:
+/// a name from when it was about a button that floated on the screen.
 #[derive(Clone, Copy, serde::Deserialize, Serialize)]
+#[serde(default)]
 struct Saved {
-    enabled: bool,
-    x: f64,
-    y: f64,
-    /// Which look the button wears: 0 black, 1 white, 2 record (bubble.html).
-    #[serde(default)]
-    style: u8,
+    /// The small player comes up when MPTree is minimised.
+    small: bool,
+    /// Where it was put, in real pixels.
+    sleeve: Option<(i32, i32)>,
+    /// Where the big window was left.
+    window: Option<Place>,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Saved { enabled: true, x: CORNER, y: CORNER, style: 0 }
+        Saved { small: true, sleeve: None, window: None }
     }
 }
 
-const MINI_W: f64 = 420.0;
-const MINI_H: f64 = 780.0;
-/// From the screen's edge to the button and to the small window.
-const CORNER: f64 = 16.0;
-/// The button's window, and the circle drawn in it (bubble.html).
-const BUBBLE: f64 = 64.0;
 /// The Windows 11 taskbar.
 const TASKBAR: f64 = 48.0;
-/// Between the small window and the taskbar.
-const TASKBAR_GAP: f64 = 14.0;
-/// Where the phone layout ends and the wide one begins (src/themes.ts, isWide).
-const WIDE_FROM: f64 = 900.0;
-/// The X the button is dropped on: its window, its circle, and how near counts.
-const DISMISS_W: f64 = 132.0;
-const DISMISS_H: f64 = 104.0;
-const DISMISS_D: f64 = 88.0;
-const DISMISS_NEAR: f64 = 76.0;
 
-// Two things Tauri has no call for: a window that is really round, and the
-// part of the screen the taskbar leaves free.
+// What Tauri has no call for: a window in the shape of what is drawn in it, the
+// part of the screen the taskbar leaves free, and what is in front of a window.
 #[cfg(windows)]
 mod win {
     #[repr(C)]
@@ -412,6 +453,9 @@ mod win {
     #[link(name = "gdi32")]
     extern "system" {
         pub fn CreateEllipticRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> isize;
+        pub fn CreateRectRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> isize;
+        pub fn CombineRgn(to: isize, a: isize, b: isize, how: i32) -> i32;
+        pub fn DeleteObject(object: isize) -> i32;
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -436,28 +480,28 @@ mod win {
     #[link(name = "user32")]
     extern "system" {
         pub fn AllowSetForegroundWindow(process: u32) -> i32;
+        pub fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
         pub fn SetWindowRgn(hwnd: isize, rgn: isize, redraw: i32) -> i32;
         pub fn SystemParametersInfoW(action: u32, param: u32, data: *mut core::ffi::c_void, ini: u32) -> i32;
     }
-    pub const SPI_GETWORKAREA: u32 = 0x0030;
-}
-
-/// Windows will not make a window narrower than a title bar's worth, so these
-/// windows are wider than the circle drawn in them. Cutting the window itself
-/// down to the circle keeps the rest from catching clicks meant for whatever
-/// is underneath. `left`, `top` and `size` are the circle, a little generous
-/// so its drawn edge stays smooth.
-#[cfg(windows)]
-fn make_round(window: &tauri::WebviewWindow, left: f64, top: f64, size: f64) {
-    let (Ok(hwnd), Ok(scale)) = (window.hwnd(), window.scale_factor()) else { return };
-    let px = |v: f64| (v * scale).round() as i32;
-    unsafe {
-        let region = win::CreateEllipticRgn(px(left), px(top), px(left + size), px(top + size));
-        win::SetWindowRgn(hwnd.0 as isize, region, 1);
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn EnumWindows(each: unsafe extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
+        pub fn IsWindowVisible(hwnd: isize) -> i32;
+        pub fn IsIconic(hwnd: isize) -> i32;
+        pub fn GetForegroundWindow() -> isize;
+        pub fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
+        pub fn GetLayeredWindowAttributes(hwnd: isize, key: *mut u32, alpha: *mut u8, how: *mut u32) -> i32;
+        pub fn GetWindowRgnBox(hwnd: isize, rect: *mut Rect) -> i32;
     }
+    #[link(name = "dwmapi")]
+    extern "system" {
+        pub fn DwmGetWindowAttribute(hwnd: isize, what: u32, out: *mut core::ffi::c_void, size: u32) -> i32;
+    }
+    pub const SPI_GETWORKAREA: u32 = 0x0030;
+    pub const SWP_NOZORDER: u32 = 0x0004;
+    pub const SWP_NOACTIVATE: u32 = 0x0010;
 }
-#[cfg(not(windows))]
-fn make_round(_window: &tauri::WebviewWindow, _left: f64, _top: f64, _size: f64) {}
 
 /// A window without decorations still has a title bar as far as Windows is
 /// concerned, and one cut to a shape gets it drawn the old way: straight onto
@@ -517,193 +561,436 @@ fn saved_file(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 
 fn save(app: &tauri::AppHandle) {
-    let saved = *app.state::<Shortcut>().saved.lock().unwrap();
+    let saved = *app.state::<Windows>().saved.lock().unwrap();
     if let (Some(file), Ok(json)) = (saved_file(app), serde_json::to_string(&saved)) {
         let _ = std::fs::write(file, json);
     }
 }
 
-fn set_mini(app: &tauri::AppHandle, on: bool) {
-    if app.state::<Shortcut>().mini.swap(on, Ordering::Relaxed) != on {
-        let _ = app.emit("mini", on);
+// ── Where the big window is ────────────────────────────────────────────────
+// It comes back as it was left: the same place and size, filling the screen or
+// not. The first time it has the size in tauri.conf.json, or less on a screen
+// that is too small for that.
+
+/// The screen that most of this is on. None when no part of it is on any.
+fn screen_of(main: &tauri::WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Option<tauri::Monitor> {
+    let shared = |m: &tauri::Monitor| {
+        let (p, s) = (m.position(), m.size());
+        let wide = (x + w).min(p.x + s.width as i32) - x.max(p.x);
+        let high = (y + h).min(p.y + s.height as i32) - y.max(p.y);
+        wide.max(0) as i64 * high.max(0) as i64
+    };
+    main.available_monitors().ok()?.into_iter().filter(|m| shared(m) > 0).max_by_key(|m| shared(m))
+}
+
+/// The place, wholly on the screen it is mostly on.
+fn fit_on_screen(main: &tauri::WebviewWindow, p: Place) -> Option<Place> {
+    let screen = screen_of(main, p.x, p.y, p.w, p.h)?;
+    let area = screen.work_area();
+    // The strip at the sides and the bottom that the window is made larger by is
+    // part of its size and not to be seen: that may be off the screen.
+    let edge = (8.0 * screen.scale_factor()).ceil() as i32;
+    let (left, top) = (area.position.x - edge, area.position.y);
+    let (wide, high) = (area.size.width as i32 + 2 * edge, area.size.height as i32 + edge);
+    let (w, h) = (p.w.min(wide), p.h.min(high));
+    Some(Place { x: p.x.clamp(left, left + wide - w), y: p.y.clamp(top, top + high - h), w, h, max: p.max })
+}
+
+fn place_now(main: &tauri::WebviewWindow) -> Option<Place> {
+    let (at, size) = (main.outer_position().ok()?, main.outer_size().ok()?);
+    Some(Place { x: at.x, y: at.y, w: size.width as i32, h: size.height as i32, max: false })
+}
+
+/// Not with set_size: that takes the size of the page, and reckons with a title
+/// bar as long as the window has not been shown.
+#[cfg(windows)]
+fn put(main: &tauri::WebviewWindow, p: Place) {
+    let Ok(hwnd) = main.hwnd() else { return };
+    // Twice: coming on a screen with another scale changes the size as well.
+    for _ in 0..2 {
+        unsafe { win::SetWindowPos(hwnd.0 as isize, 0, p.x, p.y, p.w, p.h, win::SWP_NOZORDER | win::SWP_NOACTIVATE) };
     }
 }
-
-/// The button shows while MPTree is minimised or small, if it is switched on.
-fn refresh_bubble(app: &tauri::AppHandle) {
-    let (Some(main), Some(bubble)) = (app.get_webview_window("main"), app.get_webview_window("bubble")) else { return };
-    let state = app.state::<Shortcut>();
-    let enabled = state.saved.lock().unwrap().enabled;
-    let wanted = enabled && (main.is_minimized().unwrap_or(false) || state.mini.load(Ordering::Relaxed));
-    let _ = if wanted { bubble.show() } else { bubble.hide() };
+#[cfg(not(windows))]
+fn put(main: &tauri::WebviewWindow, p: Place) {
+    let _ = main.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+    let _ = main.set_size(tauri::PhysicalSize::new(p.w as u32, p.h as u32));
 }
 
-/// Brings MPTree up small, beside the button.
-fn show_mini(app: &tauri::AppHandle, main: &tauri::WebviewWindow) {
-    let _ = main.unminimize();
-    let _ = main.unmaximize();
-    let (wx, wy, ww, wh) = work_area(main);
-    let saved = *app.state::<Shortcut>().saved.lock().unwrap();
-    let bottom = wy + wh - TASKBAR_GAP;
-    let height = MINI_H.min(bottom - (wy + CORNER));
-    // To the right of the button when there is room, else to its left; level
-    // with it, but never off the screen or onto the taskbar.
-    let right = saved.x + BUBBLE + 8.0;
-    let x = if right + MINI_W <= wx + ww - 8.0 { right } else { (saved.x - 8.0 - MINI_W).max(wx + 8.0) };
-    let y = saved.y.clamp(wy + CORNER, (bottom - height).max(wy + CORNER));
-    let _ = main.set_size(LogicalSize::new(MINI_W, height));
-    let _ = main.set_position(LogicalPosition::new(x, y));
+/// The window is made hidden (tauri.conf.json) and shown here, in its place.
+fn bring_back(main: &tauri::WebviewWindow, left: Option<Place>) {
+    let first = || place_now(main).and_then(|p| fit_on_screen(main, p));
+    if let Some(p) = left.and_then(|p| fit_on_screen(main, p)).or_else(first) {
+        put(main, p);
+        if p.max {
+            let _ = main.maximize();
+        }
+    }
+    let _ = main.show();
     let _ = main.set_focus();
-    // Last, not first: coming back from minimised passes through the old, wide
-    // size on the way, and that would end the small form again.
-    set_mini(app, true);
-    refresh_bubble(app);
 }
 
-/// A click on the round button.
-#[tauri::command]
-fn bubble_click(app: tauri::AppHandle) {
+fn keep_place(app: &tauri::AppHandle) {
     let Some(main) = app.get_webview_window("main") else { return };
-    let state = app.state::<Shortcut>();
-    let small_and_up = state.mini.load(Ordering::Relaxed) && !main.is_minimized().unwrap_or(false);
-    if !small_and_up {
-        show_mini(&app, &main);
+    let state = app.state::<Windows>();
+    if main.is_minimized().unwrap_or(true) || !main.is_visible().unwrap_or(false) {
         return;
     }
-    let in_front = main.is_focused().unwrap_or(false)
-        || state.blurred.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(600));
-    if in_front {
-        let _ = main.minimize();
-    } else {
-        // It was behind something: bring it forward instead of putting it away.
-        let _ = main.set_focus();
+    let max = main.is_maximized().unwrap_or(false);
+    let Some(now) = place_now(&main) else { return };
+    let mut saved = state.saved.lock().unwrap();
+    let next = if max { Place { max, ..saved.window.unwrap_or(now) } } else { now };
+    if saved.window != Some(next) {
+        saved.window = Some(next);
+        state.moved.store(true, Ordering::Relaxed);
     }
 }
 
-fn dismiss_place(main: &tauri::WebviewWindow) -> (f64, f64) {
-    let (wx, wy, ww, wh) = work_area(main);
-    (wx + ww / 2.0 - DISMISS_W / 2.0, wy + wh - DISMISS_H - 40.0)
+/// Written when the window is left or closed, not at every step of a drag.
+fn save_place(app: &tauri::AppHandle) {
+    if app.state::<Windows>().moved.swap(false, Ordering::Relaxed) {
+        save(app);
+    }
 }
 
-/// The button being dragged. `x` and `y` are where its top left corner should
-/// be, in screen coordinates. Answers whether it is over the X.
-#[tauri::command]
-fn bubble_drag(app: tauri::AppHandle, phase: String, x: f64, y: f64) -> bool {
-    let (Some(main), Some(bubble), Some(dismiss)) =
-        (app.get_webview_window("main"), app.get_webview_window("bubble"), app.get_webview_window("dismiss"))
-    else {
+// ── Whether anybody can see it ─────────────────────────────────────────────
+// The WebView draws a window that is minimised, or wholly behind others, as if
+// it were in sight, and music mostly plays behind something else. So the page is
+// told when nobody can see it, and lets the record rest (src/desktop/away.ts).
+
+/// Minimised, on another desktop, or with nothing left of it between the windows
+/// in front.
+#[cfg(windows)]
+fn out_of_sight(hwnd: isize) -> bool {
+    struct Look {
+        me: isize,
+        left: isize,
+        gone: bool,
+    }
+    fn cloaked(hwnd: isize) -> bool {
+        let mut how = 0u32;
+        // 14: DWMWA_CLOAKED.
+        unsafe { win::DwmGetWindowAttribute(hwnd, 14, &mut how as *mut _ as *mut _, 4) == 0 && how != 0 }
+    }
+    fn region(hwnd: isize) -> Option<isize> {
+        let mut r = win::Rect::default();
+        // 9: DWMWA_EXTENDED_FRAME_BOUNDS, the window as it is seen.
+        let ok = unsafe { win::DwmGetWindowAttribute(hwnd, 9, &mut r as *mut _ as *mut _, 16) } == 0;
+        ok.then(|| unsafe { win::CreateRectRgn(r.left, r.top, r.right, r.bottom) })
+    }
+    /// An app's window hides what is behind it. A layer over the screen, such as
+    /// a floating button, may be there to be looked through, and Windows does not
+    /// say so: only its styles tell the two apart. In doubt it hides nothing, for
+    /// a record that stands still in sight is worse than one that turns unseen.
+    fn hides(hwnd: isize) -> bool {
+        // Clicks go through it, it is a tool, or it never takes the focus.
+        const FLOATS: i32 = 0x20 | 0x80 | 0x0800_0000;
+        const CAPTION: i32 = 0x00C0_0000;
+        const LAYERED: i32 = 0x0008_0000;
+        const NO_PICTURE: i32 = 0x0020_0000;
+        unsafe {
+            let (style, more) = (win::GetWindowLongW(hwnd, -16), win::GetWindowLongW(hwnd, -20));
+            let (mut key, mut alpha, mut how) = (0u32, 0u8, 0u32);
+            win::IsWindowVisible(hwnd) != 0
+                && win::IsIconic(hwnd) == 0
+                && more & FLOATS == 0
+                && (style & CAPTION == CAPTION || more & (LAYERED | NO_PICTURE) == 0)
+                // 2: it goes by alpha alone, and that is full.
+                && (more & LAYERED == 0
+                    || win::GetLayeredWindowAttributes(hwnd, &mut key, &mut alpha, &mut how) != 0
+                        && how == 2
+                        && alpha == 255)
+                // 0: no shape of its own.
+                && win::GetWindowRgnBox(hwnd, &mut win::Rect::default()) == 0
+                && !cloaked(hwnd)
+        }
+    }
+    /// From the one in front to the back, until it is MPTree's own turn.
+    unsafe extern "system" fn each(hwnd: isize, look: isize) -> i32 {
+        let look = &mut *(look as *mut Look);
+        if hwnd == look.me {
+            return 0;
+        }
+        if let Some(over) = hides(hwnd).then(|| region(hwnd)).flatten() {
+            // 4: what is left without it. 1: nothing.
+            look.gone = win::CombineRgn(look.left, look.left, over, 4) == 1;
+            win::DeleteObject(over);
+        }
+        i32::from(!look.gone)
+    }
+    if unsafe { win::IsIconic(hwnd) } != 0 || cloaked(hwnd) {
+        return true;
+    }
+    // The one in use is in sight, whatever floats above it.
+    if unsafe { win::GetForegroundWindow() } == hwnd {
         return false;
-    };
-    let (dx, dy) = dismiss_place(&main);
-    let near = {
-        let (bx, by) = (x + BUBBLE / 2.0, y + BUBBLE / 2.0);
-        let (cx, cy) = (dx + DISMISS_W / 2.0, dy + DISMISS_H / 2.0);
-        ((bx - cx).powi(2) + (by - cy).powi(2)).sqrt() < DISMISS_NEAR
-    };
-    match phase.as_str() {
-        "start" => {
-            let _ = dismiss.set_position(LogicalPosition::new(dx, dy));
-            let _ = dismiss.show();
-        }
-        "move" => {
-            let _ = bubble.set_position(LogicalPosition::new(x, y));
-            let _ = dismiss.eval(&format!("setNear({near})"));
-        }
-        _ => {
-            let _ = dismiss.hide();
-            let _ = dismiss.eval("setNear(false)");
-            let state = app.state::<Shortcut>();
-            if near {
-                // Dropped on the X: off, and back where it started for next time.
-                state.saved.lock().unwrap().enabled = false;
-                let home = *state.saved.lock().unwrap();
-                let _ = bubble.set_position(LogicalPosition::new(home.x, home.y));
-                let _ = app.emit("shortcut-enabled", false);
-            } else {
-                let (wx, wy, ww, wh) = work_area(&main);
-                let mut saved = state.saved.lock().unwrap();
-                saved.x = x.clamp(wx, wx + ww - BUBBLE);
-                saved.y = y.clamp(wy, wy + wh - BUBBLE);
-                let _ = bubble.set_position(LogicalPosition::new(saved.x, saved.y));
-            }
-            save(&app);
-            refresh_bubble(&app);
-        }
     }
-    near
-}
-
-#[tauri::command]
-fn shortcut_get(app: tauri::AppHandle) -> bool {
-    app.state::<Shortcut>().saved.lock().unwrap().enabled
-}
-
-#[tauri::command]
-fn shortcut_set(app: tauri::AppHandle, enabled: bool) {
-    app.state::<Shortcut>().saved.lock().unwrap().enabled = enabled;
-    save(&app);
-    refresh_bubble(&app);
-}
-
-/// The button's look. With a number it is set, kept and shown at once;
-/// either way the answer is the look it has now.
-#[tauri::command]
-fn shortcut_style(app: tauri::AppHandle, style: Option<u8>) -> u8 {
-    let state = app.state::<Shortcut>();
-    if let Some(next) = style.filter(|s| *s <= 2) {
-        state.saved.lock().unwrap().style = next;
-        save(&app);
-        if let Some(bubble) = app.get_webview_window("bubble") {
-            let _ = bubble.eval(&format!("setStyle({next})"));
-        }
+    let Some(left) = region(hwnd) else { return false };
+    let mut look = Look { me: hwnd, left, gone: false };
+    unsafe {
+        win::EnumWindows(each, &mut look as *mut Look as isize);
+        win::DeleteObject(left);
     }
-    let now = state.saved.lock().unwrap().style;
-    now
+    look.gone
 }
 
-/// A click on the logo in the small window: away again, back to the button.
-#[tauri::command]
-fn mini_hide(app: tauri::AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.minimize();
+#[cfg(windows)]
+fn tell_sight(app: &tauri::AppHandle, hwnd: isize) {
+    let away = out_of_sight(hwnd);
+    if app.state::<Windows>().away.swap(away, Ordering::Relaxed) != away {
+        let _ = app.emit_to("main", "away", away);
     }
 }
 
+/// At once when the window itself changes; and every now and then, because it
+/// hears nothing when another window comes in front of it.
+fn look_at_sight(main: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = main.hwnd() {
+        tell_sight(main.app_handle(), hwnd.0 as isize);
+    }
+    #[cfg(not(windows))]
+    let _ = main;
+}
+
+fn watch_sight(main: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = main.hwnd() {
+        let (app, hwnd) = (main.app_handle().clone(), hwnd.0 as isize);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(400));
+            tell_sight(&app, hwnd);
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = main;
+}
+
+/// For a page that was not there yet when it was told.
 #[tauri::command]
-fn is_mini(app: tauri::AppHandle) -> bool {
-    app.state::<Shortcut>().mini.load(Ordering::Relaxed)
+fn is_away(app: tauri::AppHandle) -> bool {
+    app.state::<Windows>().away.load(Ordering::Relaxed)
 }
 
 fn on_main_event(app: &tauri::AppHandle, event: &WindowEvent) {
     match event {
         WindowEvent::Resized(_) => {
             let Some(main) = app.get_webview_window("main") else { return };
-            if !main.is_minimized().unwrap_or(false) {
-                let scale = main.scale_factor().unwrap_or(1.0);
-                let width = main.inner_size().map(|s| s.width as f64 / scale).unwrap_or(0.0);
-                if width >= WIDE_FROM || main.is_maximized().unwrap_or(false) {
-                    set_mini(app, false);
+            look_at_sight(&main);
+            keep_place(app);
+            // Minimised or back again, by whichever way: its own button, the
+            // taskbar, the keyboard, all windows at once.
+            let gone = main.is_minimized().unwrap_or(false);
+            if app.state::<Sleeve>().instead.swap(gone, Ordering::Relaxed) != gone {
+                if gone {
+                    want_sleeve(app);
+                } else {
+                    put_sleeve_away(app);
                 }
             }
-            refresh_bubble(app);
         }
-        WindowEvent::Focused(false) => {
-            *app.state::<Shortcut>().blurred.lock().unwrap() = Some(Instant::now());
+        WindowEvent::Moved(_) => keep_place(app),
+        WindowEvent::CloseRequested { .. } => save_place(app),
+        WindowEvent::Focused(true) => {
+            let Some(main) = app.get_webview_window("main") else { return };
+            look_at_sight(&main);
+            if !main.is_minimized().unwrap_or(false) {
+                put_sleeve_away(app);
+            }
         }
-        // The button is a window too, and would keep the app alive by itself.
+        WindowEvent::Focused(false) => save_place(app),
+        // The small player is a window too, and would keep the app alive by itself.
         WindowEvent::Destroyed => app.exit(0),
         _ => {}
     }
 }
 
-fn floating(app: &tauri::App, label: &str, page: &str, w: f64, h: f64) -> tauri::Result<tauri::WebviewWindow> {
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+// ── The small player ───────────────────────────────────────────────────────
+// MPTree as a record sleeve that floats above other windows, with the name of
+// the song on it and the record half out of it while it plays. It is there
+// instead of the big window: when that is minimised, unless Settings says not
+// to, and from the button at its bottom right. The big one keeps playing and
+// says what is on (sleeve_now); what is pressed on the sleeve goes back to it as
+// an event (src/desktop/small.ts, public/sleeve.html).
+
+#[derive(Default)]
+struct Sleeve {
+    up: AtomicBool,
+    /// The big window is minimised.
+    instead: AtomicBool,
+    /// The record is out of it, so the window is cut wider.
+    out: AtomicBool,
+    now: Mutex<String>,
+}
+
+const SLEEVE: f64 = 228.0;
+const SLEEVE_RECORD: f64 = 212.0;
+/// How far the record comes out, playing and paused.
+const SLEEVE_OUT: f64 = 140.0;
+const SLEEVE_IN: f64 = 16.0;
+
+/// Cuts the window to the sleeve and the part of the record that is out, so
+/// what is beside it catches its own clicks.
+#[cfg(windows)]
+fn shape_sleeve(window: &tauri::WebviewWindow, out: bool) {
+    let (Ok(hwnd), Ok(scale)) = (window.hwnd(), window.scale_factor()) else { return };
+    let px = |v: f64| (v * scale).round() as i32;
+    let left = SLEEVE - SLEEVE_RECORD + if out { SLEEVE_OUT } else { SLEEVE_IN };
+    let top = (SLEEVE - SLEEVE_RECORD) / 2.0;
+    unsafe {
+        let all = win::CreateRectRgn(0, 0, px(SLEEVE), px(SLEEVE));
+        let record = win::CreateEllipticRgn(px(left) - 1, px(top) - 1, px(left + SLEEVE_RECORD) + 2, px(top + SLEEVE_RECORD) + 2);
+        win::CombineRgn(all, all, record, 2);
+        win::DeleteObject(record);
+        // The region is the window's from here on.
+        win::SetWindowRgn(hwnd.0 as isize, all, 1);
+    }
+}
+#[cfg(not(windows))]
+fn shape_sleeve(_window: &tauri::WebviewWindow, _out: bool) {}
+
+/// The nearest place to (x, y) where the sleeve is wholly on a screen: the one
+/// it is mostly on already, or none when no part of it is on any.
+fn sleeve_on_screen(main: &tauri::WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Option<(i32, i32)> {
+    let m = screen_of(main, x, y, w, h)?;
+    let (p, s) = (m.position(), m.size());
+    Some((x.clamp(p.x, (p.x + s.width as i32 - w).max(p.x)), y.clamp(p.y, (p.y + s.height as i32 - h).max(p.y))))
+}
+
+/// Where it is the first time: in the corner by the clock.
+fn sleeve_corner(main: &tauri::WebviewWindow) -> LogicalPosition<f64> {
+    let (wx, wy, ww, wh) = work_area(main);
+    LogicalPosition::new(wx + ww - SLEEVE - SLEEVE_OUT - 24.0, wy + wh - SLEEVE - 24.0)
+}
+
+/// The big window is asked to bring it up: only that one knows what to put on
+/// it, and with no songs there is nothing to put on it.
+fn want_sleeve(app: &tauri::AppHandle) {
+    if app.state::<Windows>().saved.lock().unwrap().small && !app.state::<Sleeve>().up.load(Ordering::Relaxed) {
+        let _ = app.emit_to("main", "sleeve", "wanted");
+    }
+}
+
+/// Brings it up. With `minimise` the big window goes away for it; without, that
+/// was minimised already, and when it is back in the meantime this comes too
+/// late. Answers whether it is there.
+#[tauri::command]
+fn sleeve_show(app: tauri::AppHandle, minimise: bool) -> bool {
+    let (Some(main), Some(sleeve)) = (app.get_webview_window("main"), app.get_webview_window("sleeve")) else { return false };
+    if !minimise && !main.is_minimized().unwrap_or(false) {
+        return false;
+    }
+    let scale = sleeve.scale_factor().unwrap_or(1.0);
+    let (w, h) = (((SLEEVE + SLEEVE_OUT) * scale) as i32, (SLEEVE * scale) as i32);
+    let kept = app.state::<Windows>().saved.lock().unwrap().sleeve;
+    match kept.and_then(|(x, y)| sleeve_on_screen(&main, x, y, w, h)) {
+        Some((x, y)) => {
+            let _ = sleeve.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+        None => {
+            let _ = sleeve.set_position(sleeve_corner(&main));
+        }
+    }
+    shape_sleeve(&sleeve, app.state::<Sleeve>().out.load(Ordering::Relaxed));
+    app.state::<Sleeve>().up.store(true, Ordering::Relaxed);
+    let _ = sleeve.eval("window.setSeen&&setSeen(true)");
+    let _ = sleeve.show();
+    if minimise {
+        let _ = main.minimize();
+    }
+    true
+}
+
+fn put_sleeve_away(app: &tauri::AppHandle) {
+    if !app.state::<Sleeve>().up.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    if let Some(sleeve) = app.get_webview_window("sleeve") {
+        let _ = sleeve.hide();
+        // A hidden window is drawn as if it were there: its record rests.
+        let _ = sleeve.eval("window.setSeen&&setSeen(false)");
+    }
+    let _ = app.emit_to("main", "sleeve", "gone");
+}
+
+/// Away again: with the big window back in its place, or without.
+#[tauri::command]
+fn sleeve_hide(app: tauri::AppHandle, back: bool) {
+    if let Some(main) = app.get_webview_window("main").filter(|_| back) {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    put_sleeve_away(&app);
+}
+
+/// Whether it comes up when MPTree is minimised. With a value that is set and
+/// kept; either way the answer is how it is now.
+#[tauri::command]
+fn sleeve_auto(app: tauri::AppHandle, on: Option<bool>) -> bool {
+    if let Some(on) = on {
+        app.state::<Windows>().saved.lock().unwrap().small = on;
+        save(&app);
+    }
+    let now = app.state::<Windows>().saved.lock().unwrap().small;
+    now
+}
+
+/// What is playing, from the big window. Without it is the sleeve's own page
+/// that asks, once it is there: whether it is up already, and what was said last.
+#[tauri::command]
+fn sleeve_now(app: tauri::AppHandle, now: Option<String>) -> (bool, String) {
+    let state = app.state::<Sleeve>();
+    let up = state.up.load(Ordering::Relaxed);
+    let mut kept = state.now.lock().unwrap();
+    let Some(next) = now else { return (up, kept.clone()) };
+    if let Some(sleeve) = app.get_webview_window("sleeve") {
+        // It is JSON, made by the big window, which is a value in JavaScript too.
+        let _ = sleeve.eval(&format!("window.setNow&&setNow({next})"));
+    }
+    *kept = next;
+    (up, String::new())
+}
+
+#[tauri::command]
+fn sleeve_do(app: tauri::AppHandle, what: String) {
+    let _ = app.emit_to("main", "sleeve", what);
+}
+
+#[tauri::command]
+fn sleeve_shape(app: tauri::AppHandle, out: bool) {
+    app.state::<Sleeve>().out.store(out, Ordering::Relaxed);
+    if let Some(sleeve) = app.get_webview_window("sleeve") {
+        shape_sleeve(&sleeve, out);
+    }
+}
+
+/// The sleeve being dragged: its top left corner, in screen coordinates.
+#[tauri::command]
+fn sleeve_move(app: tauri::AppHandle, phase: String, x: f64, y: f64) {
+    let (Some(main), Some(sleeve)) = (app.get_webview_window("main"), app.get_webview_window("sleeve")) else { return };
+    let _ = sleeve.set_position(LogicalPosition::new(x, y));
+    if phase != "end" {
+        return;
+    }
+    let (Ok(p), Ok(s)) = (sleeve.outer_position(), sleeve.outer_size()) else { return };
+    let place = sleeve_on_screen(&main, p.x, p.y, s.width as i32, s.height as i32)
+        .unwrap_or_else(|| sleeve_corner(&main).to_physical::<i32>(sleeve.scale_factor().unwrap_or(1.0)).into());
+    if place != (p.x, p.y) {
+        let _ = sleeve.set_position(tauri::PhysicalPosition::new(place.0, place.1));
+    }
+    app.state::<Windows>().saved.lock().unwrap().sleeve = Some(place);
+    save(&app);
+}
+
+fn make_sleeve(app: &tauri::App) -> tauri::Result<()> {
+    let sleeve = WebviewWindowBuilder::new(app, "sleeve", WebviewUrl::App("sleeve.html".into()))
         .title("MPTree")
-        .inner_size(w, h)
+        .inner_size(SLEEVE + SLEEVE_OUT, SLEEVE)
         .decorations(false)
         .transparent(true)
         // Said out loud as well: while it repaints for a press, WebView2
-        // filled the ring around the button with its own white.
+        // filled what is see-through with its own white.
         .background_color(tauri::window::Color(0, 0, 0, 0))
         .shadow(false)
         .resizable(false)
@@ -711,12 +998,22 @@ fn floating(app: &tauri::App, label: &str, page: &str, w: f64, h: f64) -> tauri:
         .skip_taskbar(true)
         .focused(false)
         // A press must not make it the active window: that takes the focus
-        // from MPTree, and has Windows repaint the frame it does not have.
+        // from what is being worked in, and has Windows repaint the frame it
+        // does not have.
         .focusable(false)
         .visible(false)
         .build()?;
-    no_frame_drawing(&window);
-    Ok(window)
+    no_frame_drawing(&sleeve);
+    shape_sleeve(&sleeve, false);
+    // The shape is cut in real pixels, so a screen with another scale needs it
+    // cut again.
+    let shaped = sleeve.clone();
+    sleeve.on_window_event(move |event| {
+        if let WindowEvent::ScaleFactorChanged { .. } = event {
+            shape_sleeve(&shaped, shaped.state::<Sleeve>().out.load(Ordering::Relaxed));
+        }
+    });
+    Ok(())
 }
 
 // ── Backup ─────────────────────────────────────────────────────────────────
@@ -769,21 +1066,33 @@ fn backup_reveal(app: tauri::AppHandle, folder: String) -> Result<(), String> {
 // other, and both speak for this computer on the account. The first one holds
 // a named mutex; a later one finds it taken, raises a named event and leaves,
 // and the first one, waiting on that event, comes to the front.
+//
+// The names carry the app's identifier. A test build has an identifier of its
+// own (tauri.test.conf.json), so it runs next to the real MPTree, with its own
+// library, settings and sign-in.
 
-const ONLY_ONE: &str = "Local\\net.mp-tree.desktop.one";
-const SHOW_IT: &str = "Local\\net.mp-tree.desktop.show";
+static ID: OnceLock<String> = OnceLock::new();
+
+pub(crate) fn app_id() -> &'static str {
+    ID.get().map_or("net.mp-tree.desktop", String::as_str)
+}
+
+#[cfg(windows)]
+fn local_name(what: &str) -> Vec<u16> {
+    let id = app_id();
+    format!("Local\\{id}.{what}").encode_utf16().chain(std::iter::once(0)).collect()
+}
 
 /// False when another MPTree was running already: it has been told to show
 /// itself, and this one should end.
 fn first_instance() -> bool {
     #[cfg(windows)]
     unsafe {
-        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let mutex = win::CreateMutexW(std::ptr::null(), 0, wide(ONLY_ONE).as_ptr());
+        let mutex = win::CreateMutexW(std::ptr::null(), 0, local_name("one").as_ptr());
         // 183: ERROR_ALREADY_EXISTS. The handle is kept for as long as MPTree
         // runs, which is what makes the name taken.
         if mutex != 0 && win::GetLastError() == 183 {
-            let event = win::OpenEventW(0x0002, 0, wide(SHOW_IT).as_ptr());
+            let event = win::OpenEventW(0x0002, 0, local_name("show").as_ptr());
             if event != 0 {
                 // Windows only lets the program in front hand the front on.
                 win::AllowSetForegroundWindow(u32::MAX);
@@ -799,8 +1108,7 @@ fn first_instance() -> bool {
 fn answer_second_starts(app: tauri::AppHandle) {
     #[cfg(windows)]
     std::thread::spawn(move || unsafe {
-        let wide: Vec<u16> = SHOW_IT.encode_utf16().chain(std::iter::once(0)).collect();
-        let event = win::CreateEventW(std::ptr::null(), 0, 0, wide.as_ptr());
+        let event = win::CreateEventW(std::ptr::null(), 0, 0, local_name("show").as_ptr());
         if event == 0 {
             return;
         }
@@ -821,6 +1129,15 @@ fn answer_second_starts(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    // A test build can be started under another name, with a library, settings
+    // and sign-in of its own. So it can be checked and leaves alone what is in
+    // the test version of somebody who uses that.
+    let test = |id: &String| id.ends_with(".test");
+    if let Some(id) = std::env::var("MPTREE_TEST_ID").ok().filter(|id| test(id) && test(&context.config().identifier)) {
+        context.config_mut().identifier = id;
+    }
+    let _ = ID.set(context.config().identifier.clone());
     if !first_instance() {
         return;
     }
@@ -833,25 +1150,15 @@ pub fn run() {
                 .and_then(|f| std::fs::read_to_string(f).ok())
                 .and_then(|t| serde_json::from_str(&t).ok())
                 .unwrap_or_default();
-            app.manage(Shortcut { mini: AtomicBool::new(false), blurred: Mutex::new(None), saved: Mutex::new(saved) });
-
-            let bubble = floating(app, "bubble", "bubble.html", 132.0, BUBBLE)?;
-            let _ = bubble.set_position(LogicalPosition::new(saved.x, saved.y));
-            make_round(&bubble, 2.0, 2.0, BUBBLE - 4.0);
-            // The circle is cut in real pixels, so a screen with another
-            // scale needs it cut again.
-            let round = bubble.clone();
-            bubble.on_window_event(move |event| {
-                if let WindowEvent::ScaleFactorChanged { .. } = event {
-                    make_round(&round, 2.0, 2.0, BUBBLE - 4.0);
-                }
-            });
-            let dismiss = floating(app, "dismiss", "dismiss.html", DISMISS_W, DISMISS_H)?;
-            make_round(&dismiss, (DISMISS_W - DISMISS_D) / 2.0 - 2.0, (DISMISS_H - DISMISS_D) / 2.0 - 2.0, DISMISS_D + 4.0);
+            app.manage(Windows { saved: Mutex::new(saved), moved: AtomicBool::new(false), away: AtomicBool::new(false) });
+            app.manage(Sleeve::default());
+            make_sleeve(app)?;
 
             if let Some(main) = app.get_webview_window("main") {
                 let handle = app.handle().clone();
                 main.on_window_event(move |event| on_main_event(&handle, event));
+                bring_back(&main, saved.window);
+                watch_sight(&main);
             }
             answer_second_starts(app.handle().clone());
             sync::clear_parts(app.handle());
@@ -860,14 +1167,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             scan, album_art, lyrics, trash_files, cut_track,
             backup_write, backup_copy, backup_reveal,
-            bubble_click, bubble_drag, shortcut_get, shortcut_set, shortcut_style, mini_hide, is_mini,
+            is_away, sleeve_show, sleeve_hide, sleeve_auto, sleeve_now, sleeve_do, sleeve_shape, sleeve_move,
             account::google_sign_in, account::google_cancel_sign_in, account::google_token, account::google_clear_token,
             account::google_sign_out, account::google_available,
             sync::sync_device_id, sync::host_name, sync::sync_free_space, sync::sync_fingerprints,
             sync::sync_read_chunk, sync::sync_begin_file, sync::sync_append_chunk, sync::sync_finish_file,
             sync::sync_abort_file, sync::sync_drive_upload, sync::sync_drive_download, sync::open_external,
-            sync::sync_path_states,
+            sync::sync_path_states, sync::sync_url_download,
+            backup::backup_clouds, backup::backup_get_app, backup::backup_room, backup::backup_pack,
+            backup::backup_stop_pack, backup::backup_send, backup::backup_pick, backup::backup_unpack,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("MPTree could not start");
 }

@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8" />
+<title>MPTree</title>
+<link rel="stylesheet" href="/fonts/jost.css" />
+<style>
+  /* The sizes are lib.rs's too, which cuts the window to this shape
+     (shape_sleeve): a sleeve of 228, and a record of 212 that comes out of it
+     by 140 while it plays and by 16 while it does not. */
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  body { font-family: Jost, "Segoe UI", sans-serif; --bg: #000; --fg: #fff; --sub: #b9b9b9; --edge: rgba(255, 255, 255, .22); color: var(--fg); cursor: default; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  #rec { position: absolute; left: 16px; top: 8px; width: 212px; height: 212px; border-radius: 50%; transform: translateX(16px); transition: transform .6s cubic-bezier(.22, 1, .36, 1); touch-action: none; }
+  .out #rec { transform: translateX(140px); }
+  #rec > * { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
+  #disc { object-fit: cover; will-change: transform; }
+  #rim { box-shadow: inset 0 0 0 1px var(--edge); }
+  #label { inset: auto; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; overflow: hidden; display: grid; place-items: center; box-shadow: 0 1px 6px rgba(0, 0, 0, .45); }
+  #label img { width: 100%; height: 100%; object-fit: cover; }
+  #label svg { width: 29px; height: 29px; }
+
+  #sleeve { position: absolute; left: 0; top: 0; width: 228px; height: 228px; background: var(--bg); border: 1px solid var(--edge); padding: 16px 17px 9px; display: flex; flex-direction: column; touch-action: none; }
+  /* The record lies in it, so the sleeve throws a little shade on it. */
+  #sleeve::after { content: ""; position: absolute; left: 100%; top: 8px; width: 9px; height: 210px; background: linear-gradient(to right, rgba(0, 0, 0, .34), transparent); pointer-events: none; opacity: 0; transition: opacity .4s; }
+  .out #sleeve::after { opacity: 1; }
+  #title { font-weight: 500; letter-spacing: -.02em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; }
+  #artist { font-size: 16px; line-height: 21px; color: var(--sub); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+  #keys { margin-top: auto; display: flex; align-items: center; margin-left: -10px; }
+  #time { margin-left: auto; font-size: 15px; color: var(--sub); font-variant-numeric: tabular-nums; }
+  button { appearance: none; border: 0; background: none; padding: 0; margin: 0; width: 40px; height: 40px; color: inherit; cursor: pointer; display: grid; place-items: center; outline: none; border-radius: 4px; transition: opacity .15s, transform .12s; }
+  button:hover { opacity: .7; }
+  button:active { transform: scale(.94); }
+  button[hidden] { display: none; }
+  button svg { width: 22px; height: 22px; pointer-events: none; }
+  /* A long name runs out under them. */
+  #corner { position: absolute; right: 1px; top: 1px; display: flex; padding: 4px 4px 4px 34px; background: linear-gradient(to right, transparent, var(--bg) 30px); opacity: 0; transition: opacity .15s; pointer-events: none; }
+  body:hover #corner { opacity: 1; }
+  #corner button { width: 30px; height: 30px; pointer-events: auto; }
+  #corner svg { width: 17px; height: 17px; }
+  /* It comes up. */
+  .new #sleeve, .new #rec > * { animation: come .24s ease-out; }
+  @keyframes come { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #rec, #sleeve::after, button { transition: none; } .new #sleeve, .new #rec > * { animation: none; } }
+</style>
+
+<div id="rec">
+  <img id="disc" alt="" draggable="false" />
+  <div id="light"></div>
+  <div id="rim"></div>
+  <div id="label"></div>
+</div>
+<div id="sleeve">
+  <div id="title"></div>
+  <div id="artist"></div>
+  <div id="keys">
+    <button id="prev"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 5.2v13.6L9 12Z" /><path d="M5.5 5v14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+    <button id="toggle"><svg viewBox="0 0 24 24" fill="currentColor"><path id="sign" /></svg></button>
+    <button id="next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.2v13.6l10-6.8Z" /><path d="M18.5 5v14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg></button>
+    <span id="time"></span>
+  </div>
+  <div id="corner">
+    <button id="open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.500 4.500h6v6M19.500 4.500 12 12M10 6.500H4.500v13h13V14" /></svg></button>
+    <button id="close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+  </div>
+</div>
+
+<script>
+  // The small player: a sleeve with the record half out of it, above the other
+  // windows. The big window keeps playing and says what is on (setNow, called
+  // by lib.rs); what is pressed here goes back to it (sleeve_do).
+  const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+  const $ = id => document.getElementById(id);
+  const PLAY = "M7 4.2v15.6a.6.6 0 0 0 .92.5l12-7.8a.6.6 0 0 0 0-1L7.92 3.7a.6.6 0 0 0-.92.5Z";
+  const PAUSE = "M6.600 4h2.800a.6.6 0 0 1 .6.6v14.800a.6.6 0 0 1-.6.6H6.600a.6.6 0 0 1-.6-.6V4.600a.6.6 0 0 1 .6-.6ZM14.600 4h2.800a.6.6 0 0 1 .6.6v14.800a.6.6 0 0 1-.6.6h-2.800a.6.6 0 0 1-.6-.6V4.600a.6.6 0 0 1 .6-.6Z";
+  const MARK = "M40.9 100.8L38.9 102.8L30.9 102.8L19 108.8L4 125.7L2 139.7L0 141.7L0 862.3L8 880.2L19 891.2L25 895.2L28.9 895.2L36.9 899.2L54.9 899.2L56.9 897.2L62.9 897.2L76.8 889.2L83.8 882.2L89.8 870.3L89.8 856.3L91.8 854.3L89.8 850.3L90.8 575.8L518 575.8L520 573.9L524 573.9L537.9 565.9L859.3 244.5L862.3 245.5L862.3 397.2L734.5 523L726.5 536.9L726.5 540.9L724.6 542.9L724.6 552.9L726.5 554.9L726.5 562.9L728.5 564.9L732.5 580.8L737.5 585.8L805.4 585.8L807.4 587.8L821.4 587.8L823.4 589.8L829.3 589.8L831.3 591.8L841.3 593.8L847.3 597.8L851.3 597.8L855.3 601.8L861.3 603.8L884.2 624.8L892.2 636.7L896.2 644.7L896.2 648.7L900.2 654.7L902.2 674.7L904.2 676.6L904.2 696.6L902.2 698.6L902.2 708.6L900.2 710.6L900.2 716.6L892.2 736.5L876.2 758.5L857.3 775.4L835.3 787.4L831.3 787.4L823.4 791.4L817.4 791.4L815.4 793.4L807.4 793.4L805.4 795.4L565.9 795.4L563.9 797.4L559.9 797.4L539.9 815.4L537.9 815.4L526.9 826.3L526.9 828.3L524 829.3L493 860.3L485 874.3L487 876.2L489 886.2L496 891.2L827.3 891.2L829.3 889.2L839.3 889.2L841.3 887.2L849.3 887.2L851.3 885.2L857.3 885.2L859.3 883.2L869.3 881.2L903.2 865.3L933.1 843.3L964.1 810.4L982 780.4L982 776.4L992 754.5L992 748.5L996 738.5L996 730.5L998 728.5L998 714.6L1000 712.6L1000 682.6L998 680.6L996 658.7L992 650.7L992 644.7L990 642.7L988 632.7L978 612.8L962.1 588.8L946.1 572.9L946.1 570.9L943.1 569.9L931.1 557.9L917.2 547.9L895.2 535.9L891.2 535.9L875.2 527.9L859.3 525.9L856.3 523L944.1 435.1L950.1 421.2L950.1 405.2L952.1 403.2L952.1 397.2L950.1 395.2L952.1 393.2L952.1 379.2L950.1 377.2L952.1 373.3L952.1 343.3L950.1 341.3L952.1 339.3L952.1 303.4L950.1 301.4L952.1 297.4L952.1 287.4L950.1 285.4L950.1 281.4L952.1 279.4L950.1 277.4L952.1 275.4L952.1 271.5L950.1 269.5L952.1 265.5L950.1 261.5L952.1 257.5L950.1 255.5L950.1 249.5L952.1 247.5L950.1 245.5L952.1 243.5L952.1 239.5L950.1 237.5L950.1 197.6L952.1 195.6L950.1 193.6L950.1 133.7L944.1 121.8L929.1 106.8L925.1 106.8L919.2 102.8L913.2 102.8L911.2 100.8L901.2 100.8L899.2 102.8L891.2 102.8L879.2 108.8L749.5 236.5L747.5 236.5L691.6 292.4L689.6 292.4L688.6 295.4L685.6 296.4L615.8 366.3L613.8 366.3L603.8 378.2L601.8 378.2L545.9 434.1L543.9 434.1L539.9 440.1L537.9 440.1L498 480L496 480L486 490L480 490L452.1 464.1L450.1 464.1L426.1 440.1L424.2 440.1L400.2 416.2L398.2 416.2L284.4 308.4L282.4 308.4L80.8 114.8L64.9 104.8L60.9 104.8L52.9 100.8ZM90.8 238.5L90.8 492L357.3 491L266.5 404.2L264.5 404.2L260.5 398.2L258.5 398.2L130.7 274.5L128.7 274.5L92.8 238.5Z";
+
+  let now = null, note = 0;
+
+  // ── The time, counted here between what the big window says ──
+  const clock = ms => {
+    const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = n => String(n).padStart(2, "0");
+    return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+  };
+  const at = () => !now ? 0 : Math.min(now.length || Infinity, now.at + (now.playing ? (Date.now() - now.stamp) * now.speed : 0));
+  const tick = () => { if (now && Date.now() > note) $("time").textContent = clock(at()); };
+  setInterval(() => { if (seen) tick(); }, 500);
+
+  // ── The record: up to speed and down again, not at once ──
+  // It turns above whatever somebody is working in, for as long as the music
+  // goes on. On a fast screen about 60 steps a second look the same as 165 and
+  // take a third of the work.
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let spin = null, rate = 0, frame = 0;
+  const turn = to => {
+    if (still) return;
+    if (!spin) { spin = $("disc").animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 7000, iterations: Infinity }); spin.playbackRate = 0; }
+    cancelAnimationFrame(frame);
+    const from = rate, t0 = performance.now(), ms = to ? 900 : 1300;
+    let frames = 0;
+    spin.effect.updateTiming({ easing: "linear" });
+    if (to) spin.play();
+    const step = t => {
+      const k = Math.min(1, (t - t0) / ms);
+      rate = from + (to - from) * k; spin.playbackRate = rate; frames++;
+      if (k < 1) { frame = requestAnimationFrame(step); return; }
+      if (!to) { spin.pause(); return; }
+      const each = frames * 1000 / (t - t0), skip = Math.round(each / 60);
+      if (skip > 1) spin.effect.updateTiming({ easing: `steps(${Math.round(7 * each / skip / to)})` });
+    };
+    frame = requestAnimationFrame(step);
+  };
+
+  // ── The name, as large as it fits in three lines ──
+  const fit = () => {
+    const el = $("title");
+    for (const [size, line] of [[31, 32], [28, 29], [25, 27], [22, 24], [19, 22]]) {
+      el.style.fontSize = size + "px"; el.style.lineHeight = line + "px"; el.style.webkitLineClamp = "unset";
+      const words = el.textContent.split(/\s+/), room = el.clientWidth;
+      if (el.scrollHeight <= line * 3 + 2 && words.every(w => width(w, size) <= room)) break;
+    }
+    el.style.webkitLineClamp = "3";
+  };
+  const pen = document.createElement("canvas").getContext("2d");
+  const width = (text, size) => { pen.font = `500 ${size}px Jost, "Segoe UI"`; return pen.measureText(text).width * 0.98; };
+
+  // Hidden, this window would be drawn as if it were there. So lib.rs says when
+  // it goes and comes: then the record rests, and comes out of the sleeve anew.
+  let seen = false;
+  window.setSeen = on => {
+    if (on === seen) return;
+    seen = on;
+    if (!on) { document.body.classList.remove("out", "new"); cancelAnimationFrame(frame); rate = 0; spin?.pause(); return; }
+    document.body.classList.add("new"); tick();
+    if (now?.playing) { turn(now.speed); setTimeout(() => { if (seen && now?.playing) document.body.classList.add("out"); }, 120); }
+  };
+
+  let shape = 0;
+  window.setNow = n => {
+    const was = now; now = n;
+    const css = document.body.style;
+    css.setProperty("--bg", n.bg); css.setProperty("--fg", n.fg); css.setProperty("--sub", n.sub); css.setProperty("--edge", n.edge);
+    if (!was || was.title !== n.title) { $("title").textContent = n.title; $("title").title = n.title; fit(); }
+    $("artist").textContent = n.artist;
+    const picture = n.whole && n.photo ? n.photo : n.record.src;
+    if ($("disc").getAttribute("src") !== picture) $("disc").src = picture;
+    $("light").style.background = n.record.light;
+    const label = n.photo && !n.whole ? `p${n.photo.length}${n.title}` : `m${n.record.label}${n.record.ink}`;
+    if ($("label").dataset.is !== label) {
+      $("label").dataset.is = label; $("label").style.background = n.record.label;
+      if (label[0] === "p") { const i = new Image(); i.src = n.photo; $("label").replaceChildren(i); }
+      else $("label").innerHTML = `<svg viewBox="0 0 1000 1000" fill="${n.record.ink}"><path fill-rule="evenodd" d="${MARK}"/></svg>`;
+    }
+    $("sign").setAttribute("d", n.playing ? PAUSE : PLAY);
+    for (const [id, word] of Object.entries({ prev: n.words.prev, toggle: n.playing ? n.words.pause : n.words.play, next: n.words.next, open: n.words.open, close: n.words.close })) {
+      $(id).setAttribute("aria-label", word); $(id).title = word;
+    }
+    $("prev").hidden = $("next").hidden = !!n.alone;
+    if (!was || was.playing !== n.playing) {
+      if (seen) turn(n.playing ? n.speed : 0);
+      // The window is cut to where the record is: wider before it comes out,
+      // narrower once it is in.
+      clearTimeout(shape);
+      if (n.playing) { invoke("sleeve_shape", { out: true }); if (seen) requestAnimationFrame(() => document.body.classList.add("out")); }
+      else { document.body.classList.remove("out"); shape = setTimeout(() => invoke("sleeve_shape", { out: false }), 650); }
+    } else if (n.playing && seen && was.speed !== n.speed) turn(n.speed);
+    if (was && was.volume !== n.volume) { note = Date.now() + 1100; $("time").textContent = Math.round(n.volume * 100) + "%"; }
+    else tick();
+  };
+  document.fonts.ready.then(() => { if (now) fit(); });
+  invoke("sleeve_now", { now: null }).then(([up, text]) => { if (text && !now) window.setNow(JSON.parse(text)); if (up) window.setSeen(true); });
+
+  // ── What is pressed ──
+  const say = what => invoke("sleeve_do", { what });
+  $("prev").onclick = () => say("prev");
+  $("next").onclick = () => say("next");
+  $("toggle").onclick = () => say("toggle");
+  $("open").onclick = () => invoke("sleeve_hide", { back: true });
+  $("close").onclick = () => invoke("sleeve_hide", { back: false });
+  addEventListener("wheel", e => say(e.deltaY < 0 ? "up" : "down"), { passive: true });
+  addEventListener("contextmenu", e => e.preventDefault());
+
+  // Held and moved, it goes where it is dragged. A click on the record, or two
+  // on the sleeve, bring the big window back.
+  let from = null, dragging = false, next = null, busy = false;
+  const send = () => {
+    if (!next || busy) return;
+    const p = next; next = null; busy = true;
+    invoke("sleeve_move", { phase: "move", x: p.x, y: p.y }).finally(() => { busy = false; send(); });
+  };
+  for (const el of [$("sleeve"), $("rec")]) {
+    el.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || e.target.closest("button")) return;
+      el.setPointerCapture(e.pointerId);
+      from = { sx: e.screenX, sy: e.screenY, ox: e.screenX - window.screenX, oy: e.screenY - window.screenY };
+      dragging = false;
+    });
+    el.addEventListener("pointermove", e => {
+      if (!from) return;
+      if (!dragging && Math.hypot(e.screenX - from.sx, e.screenY - from.sy) < 5) return;
+      dragging = true; next = { x: e.screenX - from.ox, y: e.screenY - from.oy }; send();
+    });
+    const end = e => {
+      if (!from) return;
+      const was = dragging, p = { x: e.screenX - from.ox, y: e.screenY - from.oy };
+      from = null; dragging = false; next = null;
+      if (was) invoke("sleeve_move", { phase: "end", x: p.x, y: p.y });
+      else if (e.type === "pointerup" && el === $("rec")) invoke("sleeve_hide", { back: true });
+    };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  }
+  $("sleeve").addEventListener("dblclick", e => { if (!e.target.closest("button")) invoke("sleeve_hide", { back: true }); });
+</script>
+</html>

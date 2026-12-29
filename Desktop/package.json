@@ -1,18 +1,20 @@
 {
   "name": "mptree-desktop",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/licences.mjs && tsc -b && vite build",
     "build:store": "node scripts/licences.mjs && tsc -b && vite build --mode store",
+    "build:test": "node scripts/licences.mjs && tsc -b && vite build --mode test",
     "lint": "eslint .",
     "preview": "vite preview",
     "tauri": "tauri",
     "app:dev": "tauri dev",
     "app:build": "tauri build",
     "app:build:store": "tauri build --no-bundle --config src-tauri/tauri.store.conf.json && node scripts/msix.mjs",
+    "app:build:test": "tauri build --no-bundle --config src-tauri/tauri.test.conf.json",
     "test": "vitest run"
   },
   "dependencies": {

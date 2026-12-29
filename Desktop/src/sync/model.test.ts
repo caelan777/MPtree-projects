@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Song, Playlist, SongMeta } from "../types";
-import { buildLocal, merge, apply, missingFrom, toKey, songSig, markDeleted, markRestored, deletedBy, PENDING, type LibDoc } from "./model";
+import { buildLocal, merge, apply, missingFrom, toKey, songSig, markDeleted, markRestored, deletedBy, PENDING, noteOrphaned, emptyDoc, type LibDoc } from "./model";
 
 // Two phones with the same two songs at different paths, and a third song
 // only phone A has.
@@ -286,5 +286,85 @@ describe("deleting for good", () => {
     const doc: LibDoc = { v: 1, songs: { fp1: { del: { A: 1 } } }, playlists: {}, cuts: {}, settings: {} };
     expect(Object.keys(missingFrom({}, [{ fp1: [1, "one.mp3"] }], doc, { me: "A" }))).toEqual([]);
     expect(Object.keys(missingFrom({}, [{ fp1: [1, "one.mp3"] }], { ...doc, songs: { fp1: { del: { B: 1 } } } }, { me: "A" }))).toEqual(["fp1"]);
+  });
+});
+
+describe("Pro in the account after a refund", () => {
+  it("keeps the note while the phone that bought Pro is on the account", () => {
+    expect(noteOrphaned("A", ["A", "B", "C"])).toBe(false);
+  });
+  it("drops the note of a phone that left the account (signed out or taken off)", () => {
+    expect(noteOrphaned("A", ["B", "C"])).toBe(true);
+  });
+  it("says nothing when there is no note, or the list could not be read", () => {
+    expect(noteOrphaned(undefined, ["B", "C"])).toBe(false);
+    expect(noteOrphaned("A", [])).toBe(false);
+  });
+});
+
+describe("a computer that keeps its settings to itself", () => {
+  // Leaving out the settings is all it does (engine.ts); the phones give theirs.
+  const pc = () => { const { settings: _, ...rest } = phoneB(); void _; return rest; };
+  const pcRound = (p: ReturnType<typeof pc>, base: LibDoc | null, remote: LibDoc | null, stamp?: number) => {
+    const merged = merge(base, buildLocal({ ...p, fpOf }), remote, { stamp });
+    return { merged, out: apply(merged, { ...p, fpOf, pathOf: pathOn("/b/"), coverOf: () => undefined }) };
+  };
+  const LOOK = "{\"dark\":\"graphite\"}";
+
+  it("takes none of the phone's settings, on joining and later", () => {
+    const a = phoneA(); a.settings = { mptree_look: LOOK, mptree_session: "{\"theme\":\"light\"}" };
+    const acc = round(a, "/a/", null, null).merged;
+    const first = pcRound(pc(), null, acc);
+    expect(first.out.settings).toBeNull();
+    const a2 = { ...a, settings: { ...a.settings, mptree_look: "{\"dark\":\"classic\"}" } };
+    const acc2 = merge(acc, buildLocal({ ...a2, fpOf }), first.merged);
+    expect(pcRound(pc(), first.merged, acc2).out.settings).toBeNull();
+  });
+
+  it("hands on what the phones keep there exactly, with the times", () => {
+    const a = phoneA(); a.settings = { mptree_look: LOOK, mptree_new_thing: "1" };
+    const acc = merge(null, buildLocal({ ...a, fpOf }), null, { stamp: 1000 });
+    const { merged } = pcRound(pc(), null, acc, 5000);
+    expect(merged.settings).toEqual(acc.settings);
+    expect(merged.at?.["set:mptree_look"]).toBe(1000);
+    // So the phone finds nothing changed in its next round.
+    expect(round(a, "/a/", acc, merged).out.settings).toBeNull();
+  });
+
+  it("does not wipe what this computer put there before the update, nor bring it back over the phone's", () => {
+    // The base is from the version that still shared: it holds the settings.
+    const acc: LibDoc = { ...emptyDoc(), settings: { mptree_look: LOOK }, at: { "set:mptree_look": 2000 } };
+    const first = pcRound(pc(), acc, acc, 9000);
+    expect(first.merged.settings).toEqual({ mptree_look: LOOK });
+    const newer: LibDoc = { ...acc, settings: { mptree_look: "{\"dark\":\"classic\"}" }, at: { "set:mptree_look": 3000 } };
+    expect(pcRound(pc(), acc, newer, 9000).merged.settings).toEqual(newer.settings);
+    // The library gone from Drive: nothing old is put back for the phones.
+    expect(pcRound(pc(), acc, null, 9000).merged.settings).toEqual({});
+  });
+
+  it("starts an account without settings, and the phone that joins keeps its own", () => {
+    const acc = pcRound(pc(), null, null).merged;
+    expect(acc.settings).toEqual({});
+    const a = phoneA(); a.settings = { mptree_look: LOOK };
+    const r = round(a, "/a/", null, acc);
+    expect(r.out.settings).toBeNull();
+    expect(r.merged.settings).toEqual({ mptree_look: LOOK });
+  });
+
+  it("still shares likes, names, playlists and the bin, both ways", () => {
+    const a = phoneA(); a.settings = { mptree_look: LOOK };
+    a.meta["/a/one.mp3"] = { liked: true, customName: "First" };
+    a.playlists = [{ id: "p1", name: "Run", createdAt: 1, songIds: ["/a/one.mp3", "/a/two.mp3"] }];
+    const acc = round(a, "/a/", null, null).merged;
+    const r = pcRound(pc(), null, acc);
+    expect(r.out.meta["/b/Music/one.mp3"]).toEqual({ liked: true, customName: "First" });
+    expect(r.out.playlists[0].songIds).toEqual(["/b/Music/one.mp3", "/b/Music/two.mp3"]);
+    // And back: a name typed here, and a song put in the bin.
+    const next = { ...pc(), songs: r.out.songs.slice(0, 1), removed: r.out.songs.slice(1), playlists: r.out.playlists,
+      meta: { "/b/Music/one.mp3": { liked: true, customName: "Typed here" } } };
+    const back = round(a, "/a/", acc, pcRound(next, r.merged, r.merged).merged);
+    expect(back.out.meta["/a/one.mp3"].customName).toBe("Typed here");
+    expect(back.out.removed.map(x => x.id)).toEqual(["/a/two.mp3"]);
+    expect(back.out.settings).toBeNull();
   });
 });

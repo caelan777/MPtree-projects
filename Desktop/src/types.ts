@@ -20,6 +20,8 @@ export type Song = {
   /** Only populated by the scan on Android 11+. Users can always set one by
    *  hand, which is stored as SongMeta.customGenre instead. */
   genre?: string;
+  /** How it is shown when the name of the file had to be read (desktop/names.ts). */
+  shown?: { title: string; artist: string };
   isCut?: boolean;
   cutFrom?: number;
   cutTo?: number;

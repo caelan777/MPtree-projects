@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { makeSH, type T } from "../themes";
+import { isWide, makeSH, fs, fw, rad, type T } from "../themes";
+import type { Song } from "../types";
 import { t } from "../i18n";
 import { IC } from "./Icons";
 import { readCoverPhoto, CROP_SOURCE_PX } from "../utils";
-import { CropSheet } from "./CropSheet";
+import { CropSheet } from "../lazySheets";
+import { AlbumArt } from "./AlbumArt";
+import { CoverPick, FormBox } from "../desktop/FormBox";
 
 // ─── EDIT SHEET ──────────────────────────────────────────────────────────────
 //
@@ -19,6 +22,8 @@ type EditSheetProps = {
   name: string;
   artist: string;
   currentPhoto?: string;
+  /** The song itself, for the cover that is in its file. */
+  song?: Song;
   /** Open straight onto the photo picker. Used by the menu's "Photo" button,
    *  which is the same edit, just aimed at one field. */
   focusPhoto?: boolean;
@@ -31,7 +36,7 @@ type EditSheetProps = {
   T: T;
 };
 
-export function EditSheet({ name: initName, artist: initArtist, currentPhoto, focusPhoto = false, onSave, onClose, T }: EditSheetProps) {
+export function EditSheet({ name: initName, artist: initArtist, currentPhoto, song, focusPhoto = false, onSave, onClose, T }: EditSheetProps) {
   const [name,   setName]   = useState(initName);
   const [artist, setArtist] = useState(initArtist);
   // undefined = unchanged, null = cleared, string = new photo
@@ -54,19 +59,39 @@ export function EditSheet({ name: initName, artist: initArtist, currentPhoto, fo
 
   const handleSave = () => {
     onSave({
-      customName:   name.trim()   || undefined,
-      customArtist: artist.trim() || undefined,
+      // Only what was typed: a name that was just shown stays the file's own.
+      customName:   name   !== initName   ? name.trim()   || undefined : undefined,
+      customArtist: artist !== initArtist ? artist.trim() || undefined : undefined,
       // Only include in payload if something actually changed
       ...(photo !== undefined ? { customPhoto: photo } : {}),
     });
   };
 
+  if (isWide()) return (
+    <>
+      <FormBox title={t("Edit song")} T={T} width={640} onClose={onClose} keep={photo !== undefined || name !== initName || artist !== initArtist} go={{ label: t("Save"), onClick: handleSave }}>
+        <div style={{ display: "grid", gridTemplateColumns: "184px minmax(0, 1fr)", columnGap: 30, alignItems: "start" }}>
+          <CoverPick T={T} input={pickerRef} picture={previewPhoto} say={previewPhoto ? t("Change") : t("Choose a picture")}
+            under={song && <AlbumArt title="" size={184} songPath={song.uri} albumId={song.albumId} big radius={0} T={T} />}
+            onRemove={previewPhoto ? () => setPhoto(null) : undefined}
+            onFile={f => { readCoverPhoto(f, CROP_SOURCE_PX).then(setCropSrc).catch(() => {}); }} />
+          <div>
+            <label htmlFor="edit-title" style={{ ...sh.lbl, display: "block", marginTop: 0 }}>{t("Title")}</label>
+            <input id="edit-title" autoFocus={!focusPhoto} value={name} onChange={e => setName(e.target.value)} spellCheck={false} autoComplete="off" style={sh.inp} />
+            <label htmlFor="edit-artist" style={{ ...sh.lbl, display: "block", marginTop: 26 }}>{t("Artist")}</label>
+            <input id="edit-artist" value={artist} onChange={e => setArtist(e.target.value)} placeholder={t("Add artist name…")} spellCheck={false} autoComplete="off" style={sh.inp} />
+          </div>
+        </div>
+      </FormBox>
+      {cropSrc && <CropSheet src={cropSrc} T={T} onCancel={() => setCropSrc(null)} onUse={d => { setPhoto(d); setCropSrc(null); }} />}
+    </>
+  );
   return (
     <div style={sh.overlay}>
       <div style={sh.sheet}>
         <div style={sh.handle} />
         <div style={sh.hdr}>
-          <span style={{ fontSize: 16, fontWeight: "700", color: T.text }}>{t("Edit song")}</span>
+          <span style={sh.title}>{t("Edit song")}</span>
           <button onClick={onClose} style={sh.xBtn}><IC.Close /></button>
         </div>
         <div style={{ padding: "0 20px" }}>
@@ -77,11 +102,11 @@ export function EditSheet({ name: initName, artist: initArtist, currentPhoto, fo
           <div style={sh.lbl}>{t("Cover photo")}</div>
 
           {previewPhoto ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 12, background: T.inputBg, borderRadius: 10, padding: "10px 14px" }}>
-              <img src={previewPhoto} alt={t("Cover")} style={{ width: 44, height: 44, borderRadius: 6, objectFit: "cover" }} />
-              <span style={{ flex: 1, fontSize: 14, color: T.text }}>{t("Cover photo set")}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, background: T.inputBg, borderRadius: rad(10), padding: "10px 14px" }}>
+              <img src={previewPhoto} alt={t("Cover")} style={{ width: 44, height: 44, borderRadius: rad(6), objectFit: "cover" }} />
+              <span style={{ flex: 1, fontSize: fs(14), color: T.text }}>{t("Cover photo set")}</span>
               <label style={{ cursor: "pointer" }}>
-                <span style={{ fontSize: 13, color: T.text, fontWeight: "600", textDecoration: "underline" }}>{t("Change")}</span>
+                <span style={{ fontSize: fs(13), color: T.text, fontWeight: fw(600), textDecoration: "underline" }}>{t("Change")}</span>
                 <input ref={pickerRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
                   const f = e.target.files?.[0];
                   if (!f) return;
@@ -97,7 +122,7 @@ export function EditSheet({ name: initName, artist: initArtist, currentPhoto, fo
           ) : (
             <label style={sh.photoRow}>
               <IC.Photo />
-              <span style={{ marginLeft: 8, fontSize: 14, color: T.muted }}>{t("Choose from device")}</span>
+              <span style={{ marginLeft: 8, fontSize: fs(14), color: T.muted }}>{t("Choose from device")}</span>
               <input ref={pickerRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => {
                 const f = e.target.files?.[0];
                 if (!f) return;

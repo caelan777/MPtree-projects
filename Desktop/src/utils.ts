@@ -1,3 +1,5 @@
+import type { Song, SongMeta } from "./types";
+
 // ─── Missing-artist detection ─────────────────────────────────────────────────
 //
 // Android's MediaStore scanner uses different strings to indicate "no artist":
@@ -20,6 +22,21 @@ export function isMissingArtist(artist: string | null | undefined): boolean {
     lower === "various"
   );
 }
+
+// ─── A song's name ───────────────────────────────────────────────────────────
+//
+// What somebody typed in Edit, else what the file says; and where that had to be
+// read from the name of the file, the way it was read (desktop/names.ts).
+export const songName = (s: Song, m?: SongMeta): string => m?.customName || s.shown?.title || s.title;
+export const songArtist = (s: Song, m?: SongMeta): string =>
+  m?.customArtist || s.shown?.artist || (isMissingArtist(s.artist) ? "" : s.artist);
+/** Whether every word that is searched for is there, in any order. */
+export function hasWords(text: string, search: string): boolean {
+  const all = text.toLowerCase();
+  return search.trim().toLowerCase().split(/\s+/).every(w => all.includes(w));
+}
+export const songFits = (s: Song, m: SongMeta | undefined, search: string): boolean =>
+  hasWords(`${songName(s, m)} ${songArtist(s, m)} ${s.title}`, search);
 
 // ─── Dominant color extraction ────────────────────────────────────────────────
 //
@@ -120,4 +137,63 @@ export function readCoverPhoto(file: File, maxPx = COVER_MAX_PX): Promise<string
     };
     reader.readAsDataURL(file);
   });
+}
+
+// ── Landscape ────────────────────────────────────────────────────────────────
+// On a phone turned sideways the app is a column (index.css), and the body is
+// the frame of everything fixed. Wide enough, the column sits on the right and
+// the room on its left holds the player (SidePlayer), so neither the header
+// nor a player card at the bottom has to share the short height with the
+// list. These give the sizes, for code that measures the window itself.
+// Not on Windows: a short, wide window is a window, and from 900 px on it has
+// a layout of its own (isWide). index.css leaves the column out there too
+// (the data-win mark main.tsx puts on <html>). The query below never matches.
+const IN_WINDOW = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const COLUMN_QUERY = IN_WINDOW ? "(max-width: 0px)" : "(orientation: landscape) and (max-height: 600px) and (min-width: 700px)";
+export const COLUMN_W = 600;
+const inColumn = () => typeof window !== "undefined" && !!window.matchMedia?.(COLUMN_QUERY).matches;
+/** The player's room on the left in landscape, or 0. */
+export const sideW = (): number => {
+  if (!inColumn()) return 0;
+  const w = window.innerWidth;
+  return w >= 760 ? Math.min(400, Math.round(w * 0.4)) : 0;
+};
+// Which side the player is on: left by default, dragged to the right if the
+// person wants it there. Kept in the WebView's own storage, which is read at
+// once, because the column has to be laid out before anything else draws.
+const SIDE_KEY = "mptree_side_right";
+let right = (() => { try { return localStorage.getItem(SIDE_KEY) === "1"; } catch { return false; } })();
+/** Whether the player sits right of the list in landscape. */
+export const sideOnRight = (): boolean => right;
+export function setSideOnRight(v: boolean): void {
+  right = v;
+  try { localStorage.setItem(SIDE_KEY, v ? "1" : "0"); } catch { /* left next time */ }
+  applyColumn();
+}
+/** The width the app is drawn in: the window's, or the column's. */
+export const viewW = (): number => {
+  if (!inColumn()) return window.innerWidth;
+  const side = sideW();
+  return side ? window.innerWidth - side : Math.min(COLUMN_W, window.innerWidth);
+};
+/** How far the column starts from the window's left edge (0 when upright). */
+export const viewLeft = (): number => {
+  if (!inColumn()) return 0;
+  const side = sideW();
+  return side ? (right ? 0 : side) : Math.max(0, (window.innerWidth - COLUMN_W) / 2);
+};
+/** Puts the column's size where index.css reads it. */
+export function applyColumn(): void {
+  const root = document.documentElement;
+  if (!inColumn()) { root.style.removeProperty("--mp-col"); root.style.removeProperty("--mp-left"); return; }
+  root.style.setProperty("--mp-col", `${viewW()}px`);
+  root.style.setProperty("--mp-left", `${viewLeft()}px`);
+}
+
+/** Songs by id, for looking many up at once without a search through the
+ *  whole library for each. The first song of an id wins, as with find(). */
+export function indexById<S extends { id: string }>(list: readonly S[]): Map<string, S> {
+  const m = new Map<string, S>();
+  for (const s of list) if (!m.has(s.id)) m.set(s.id, s);
+  return m;
 }

@@ -17,7 +17,8 @@ export function findSuspects(songs: Song[]): Suspect[] {
   for (const s of songs) {
     // Cut tracks are made on purpose, and are often short on purpose.
     if (s.isCut) continue;
-    const path = s.uri || "";
+    // Windows puts a backslash between its folders.
+    const path = (s.uri || "").replace(/\\/g, "/");
     if (MESSENGER.test(path) || MESSENGER_FILE.test(path)) out.push({ song: s, why: "messenger" });
     else if (RECORDING.test(path)) out.push({ song: s, why: "recording" });
     else if (s.duration !== undefined && s.duration > 0 && s.duration < 60_000) out.push({ song: s, why: "short" });

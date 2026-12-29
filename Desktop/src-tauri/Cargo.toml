@@ -1,6 +1,6 @@
 [package]
 name = "mptree-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "MPTree for Windows"
 edition = "2021"
 
@@ -23,6 +23,9 @@ trash = "5"
 ureq = { version = "2", features = ["json"] }
 sha2 = "0.10"
 crc32fast = "1"
+# Reading the phone's backup zips, whose entries are deflated (backup.rs).
+# Already built for Tauri itself, so it adds nothing to compile.
+flate2 = "1"
 keyring = { version = "3", features = ["windows-native"] }
 open = "5"
 uuid = { version = "1", features = ["v4"] }

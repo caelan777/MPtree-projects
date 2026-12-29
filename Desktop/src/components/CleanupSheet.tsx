@@ -1,9 +1,13 @@
 import { useMemo, useState } from "react";
-import { makeSH, type T } from "../themes";
+import { FullPage, PAGE_IN, PageInStyle, usePageOnTop, WideTop } from "./FullPage";
+import { isWide, makeSH, fs, fw, rad, pageColumn, pageFrame, pagePad, type T } from "../themes";
 import type { Song, SongMeta } from "../types";
+import { songName } from "../utils";
 import { t, tn } from "../i18n";
 import { IC } from "./Icons";
 import type { Suspect } from "../cleanup";
+import { D } from "../desktop/DeckIcons";
+import { boxLink } from "../desktop/FormBox";
 
 // ─── CLEAN UP (Pro) ──────────────────────────────────────────────────────────
 // Android already leaves ringtones, alarms and notification sounds out of the
@@ -49,30 +53,77 @@ export function CleanupSheet({ suspects, meta, onBin, onPlay, onTogglePlay, curr
     return next;
   });
   const all = picked.size === suspects.length;
+  const top = usePageOnTop(420, isWide());
+
+  if (isWide()) return (
+    <div className={PAGE_IN} style={{ position: "fixed", inset: 0, zIndex: 420, display: "flex", flexDirection: "column", color: T.text, ...pageFrame(T, top) }}>
+      <PageInStyle />
+      <WideTop title={t("Clean up")} onLeave={onClose} T={T} />
+      {suspects.length === 0 ? (
+        <p style={{ ...pageColumn(), padding: pagePad(4, 0, 0), margin: 0, fontSize: 18, lineHeight: "27px", color: T.textSub }}>
+          {t("Nothing to clean up. Everything in your library looks like a song.")}
+        </p>
+      ) : <>
+        <div style={{ ...pageColumn(), padding: pagePad(0, 0, 10), flexShrink: 0 }}>
+          <p style={{ margin: 0, maxWidth: 620, fontSize: 18, lineHeight: "26px", color: T.textSub }}>
+            {t("These are probably not songs: voice notes, recordings and clips under a minute. Untick anything you want to keep.")}
+          </p>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 24, marginTop: 12 }}>
+            <span style={{ fontSize: 16, color: T.textSub }}>{tn(suspects.length, "{n} found", "{n} found")}</span>
+            <button type="button" className="slink" onClick={() => setPicked(all ? new Set() : new Set(suspects.map(x => x.song.id)))} style={{ ...boxLink(T), fontSize: 16 }}>{all ? t("Untick all") : t("Tick all")}</button>
+          </div>
+        </div>
+        <div className="spage-scroll">
+          <div style={{ ...pageColumn(), padding: pagePad(0, 0, 24) }}>
+            {suspects.map(({ song, why }, i) => {
+              const on = picked.has(song.id), current = song.id === currentSongId;
+              const folder = song.uri.split(/[\\/]/).slice(-2, -1)[0] || "";
+              const name = songName(song, meta[song.id]);
+              return (
+                <div key={song.id} style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 60, borderTop: i ? `1px solid ${T.border}` : 0, contentVisibility: "auto", containIntrinsicSize: "auto 60px" }}>
+                  <button type="button" role="checkbox" aria-checked={on} className="splain" onClick={() => toggle(song.id)} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 16, padding: "8px 0" }}>
+                    <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 3, display: "grid", placeItems: "center", flexShrink: 0, color: "#fff", background: on ? T.violet : "transparent", boxShadow: on ? "none" : `inset 0 0 0 1.5px ${T.textSub}` }}>{on && <D.Check size={15} />}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 19, lineHeight: "26px", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+                      <span style={{ display: "block", fontSize: 15.5, lineHeight: "20px", color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[reason[why], folder].filter(Boolean).join(", ")}</span>
+                    </span>
+                    <span style={{ fontSize: 16, color: T.textSub, fontVariantNumeric: "tabular-nums" }}>{fmt(song.duration)}</span>
+                  </button>
+                  {/* Hear it before deciding. The list itself is the queue. */}
+                  <button type="button" className="skey" aria-label={`${current && isPlaying ? t("Pause") : t("Play")}: ${name}`} title={current && isPlaying ? t("Pause") : t("Play")}
+                    onClick={() => { if (current) onTogglePlay(); else onPlay(song, suspects.map(x => x.song)); }} style={{ width: 40, height: 40, color: T.text }}>
+                    {current && isPlaying ? <D.Pause size={20} /> : <D.Play size={19} />}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div style={{ ...pageColumn(), padding: pagePad(12, 0, 14), flexShrink: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 22px" }}>
+          <button type="button" onClick={() => onBin([...picked])} disabled={picked.size === 0} style={{ ...sh.saveBtn, opacity: picked.size === 0 ? 0.45 : 1, cursor: picked.size ? "pointer" : "default" }}>{tn(picked.size, "Move {n} to bin", "Move {n} to bin")}</button>
+          <span style={{ flex: "1 1 240px", fontSize: 16, lineHeight: "22px", color: T.textSub }}>{t("Nothing is deleted. You can put them back from the bin.")}</span>
+        </div>
+      </>}
+    </div>
+  );
 
   return (
-    <div style={{ ...sh.overlay, zIndex: 420 }} onClick={onClose}>
-      <div style={{ ...sh.sheet, paddingBottom: 0, height: "86vh", display: "flex", flexDirection: "column" }} onClick={e => e.stopPropagation()}>
-        <div style={sh.handle} />
-        <div style={sh.hdr}>
-          <span style={{ fontSize: 16, fontWeight: 700, color: T.text }}>{t("Clean up")}</span>
-          <button onClick={onClose} style={sh.xBtn} aria-label={t("Close")}><IC.Close /></button>
-        </div>
+    <FullPage title={t("Clean up")} onBack={onClose} T={T} z={420} scroll={false}>
 
         {suspects.length === 0 ? (
-          <div style={{ padding: "30px 28px", textAlign: "center", color: T.textSub, fontSize: 14, lineHeight: 1.6 }}>
+          <div style={{ padding: "30px 28px", textAlign: "center", color: T.textSub, fontSize: fs(14), lineHeight: 1.6 }}>
             {t("Nothing to clean up. Everything in your library looks like a song.")}
           </div>
         ) : (
           <>
-            <div style={{ padding: "0 20px 10px", fontSize: 13, color: T.textSub, lineHeight: 1.5 }}>
+            <div style={{ padding: "0 20px 10px", fontSize: fs(13), color: T.textSub, lineHeight: 1.5 }}>
               {t("These are probably not songs: voice notes, recordings and clips under a minute. Untick anything you want to keep.")}
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 20px 8px" }}>
-              <span style={{ fontSize: 12, color: T.muted }}>{tn(suspects.length, "{n} found", "{n} found")}</span>
+              <span style={{ fontSize: fs(12), color: T.muted }}>{tn(suspects.length, "{n} found", "{n} found")}</span>
               <button
                 onClick={() => setPicked(all ? new Set() : new Set(suspects.map(x => x.song.id)))}
-                style={{ background: "transparent", border: "none", color: T.text, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", padding: 4 }}
+                style={{ background: "transparent", border: "none", color: T.text, fontSize: fs(13), fontWeight: fw(700), cursor: "pointer", fontFamily: "inherit", padding: 4 }}
               >
                 {all ? t("Untick all") : t("Tick all")}
               </button>
@@ -97,7 +148,7 @@ export function CleanupSheet({ suspects, meta, onBin, onPlay, onTogglePlay, curr
                     }}
                   >
                     <span style={{
-                      width: 22, height: 22, borderRadius: 6, flexShrink: 0, display: "grid", placeItems: "center",
+                      width: 22, height: 22, borderRadius: rad(6), flexShrink: 0, display: "grid", placeItems: "center",
                       // Violet is the selection colour, and this is a selection.
                       background: on ? T.violet : "transparent",
                       border: `2px solid ${on ? T.violet : T.muted}`,
@@ -105,14 +156,14 @@ export function CleanupSheet({ suspects, meta, onBin, onPlay, onTogglePlay, curr
                       {on && IC.Check("#fff")}
                     </span>
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: "block", fontSize: 14.5, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {m.customName || song.title}
+                      <span style={{ display: "block", fontSize: fs(14.5), color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {songName(song, m)}
                       </span>
-                      <span style={{ display: "block", fontSize: 12, color: T.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
+                      <span style={{ display: "block", fontSize: fs(12), color: T.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
                         {reason[why]}{folder ? ` · ${folder}` : ""}
                       </span>
                     </span>
-                    <span style={{ fontSize: 12, color: T.muted, flexShrink: 0 }}>{fmt(song.duration)}</span>
+                    <span style={{ fontSize: fs(12), color: T.muted, flexShrink: 0 }}>{fmt(song.duration)}</span>
                     {/* Hear it before deciding. The list itself is the queue,
                         so next goes to the next suspect, not into the library. */}
                     <button
@@ -145,13 +196,12 @@ export function CleanupSheet({ suspects, meta, onBin, onPlay, onTogglePlay, curr
               >
                 {tn(picked.size, "Move {n} to bin", "Move {n} to bin")}
               </button>
-              <div style={{ fontSize: 12, color: T.muted, textAlign: "center", marginTop: 8 }}>
+              <div style={{ fontSize: fs(12), color: T.muted, textAlign: "center", marginTop: 8 }}>
                 {t("Nothing is deleted. You can put them back from the bin.")}
               </div>
             </div>
           </>
         )}
-      </div>
-    </div>
+    </FullPage>
   );
 }

@@ -1,0 +1,23 @@
+{
+  "productName": "MPTree Test",
+  "identifier": "net.mp-tree.desktop.test",
+  "build": {
+    "beforeBuildCommand": "npm run build:test"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "MPTree Test",
+        "width": 1200,
+        "height": 700,
+        "minWidth": 380,
+        "minHeight": 420,
+        "backgroundColor": "#000000",
+        "dragDropEnabled": false,
+        "decorations": false,
+        "center": true,
+        "visible": false
+      }
+    ]
+  }
+}

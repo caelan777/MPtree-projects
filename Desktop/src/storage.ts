@@ -22,8 +22,17 @@ export interface Session {
   /** Repeat the song that is on. Before it was its own switch it was
    *  playMode "repeat", which is still read as this. */
   repeat?:         boolean;
+  /** Repeat the whole queue: after the last song the first comes again. */
+  repeatAll?:      boolean;
   currentId?:      string;
+  /** The queue, when it is not simply the Songs list in its order: shuffled,
+   *  or a playlist's. */
   queueIds?:       string[];
+  /** Where the music plays from: "pl:<id>", "smart:<id>", or absent for the
+   *  Songs page. Without it a reopened app forgot the playlist, said "All
+   *  songs" over its queue, and fell back to the whole library at the next
+   *  song. */
+  playSource?:     string;
   positionMs?:     number;
   isPlaying?:      boolean;
   crossfadeMs?:    number;
@@ -221,9 +230,9 @@ export interface BackupParts {
 const SETTINGS_KEYS = [
   "mptree_ui_size", "mptree_lang", "mptree_update_notices",
   "mptree_mix_others", "mptree_auto_collapse",
-  "mptree_logo_pos", "mptree_look",
+  "mptree_look", "mptree_pl_tiles", "mptree_songs_layout", "mptree_pl_layout",
 ];
-const SESSION_SETTINGS: (keyof Session)[] = ["filter", "playMode", "repeat", "crossfadeMs", "playbackSpeed", "eqEnabled", "eqBandLevels", "theme"];
+const SESSION_SETTINGS: (keyof Session)[] = ["filter", "playMode", "repeat", "repeatAll", "crossfadeMs", "playbackSpeed", "eqEnabled", "eqBandLevels", "theme"];
 
 function pickSession(from: Partial<Session>): Partial<Session> {
   const kept: Partial<Session> = {};
@@ -239,50 +248,6 @@ export async function collectSettings(): Promise<Record<string, string>> {
   }
   out[KEY_SESSION] = JSON.stringify(pickSession(await loadSession()));
   return out;
-}
-
-// ── Settings in the MPTree account ────────────────────────────────────────────
-// Signed in, the settings are the same on every phone, except a few that stay
-// with each phone: the language, the text size, the equalizer (it suits the
-// phone's own speaker or headphones) and the app icon.
-const DEVICE_ONLY = ["mptree_lang", "mptree_ui_size"];
-
-/** The settings the account keeps. */
-export async function collectShared(): Promise<Record<string, string>> {
-  const out = await collectSettings();
-  for (const key of DEVICE_ONLY) delete out[key];
-  try {
-    const session = JSON.parse(out[KEY_SESSION] ?? "{}") as Partial<Session>;
-    delete session.eqEnabled; delete session.eqBandLevels;
-    out[KEY_SESSION] = JSON.stringify(session);
-  } catch { /* keep as it is */ }
-  if (out.mptree_look) {
-    try { const look = JSON.parse(out.mptree_look); delete look.icon; out.mptree_look = JSON.stringify(look); } catch { /* keep */ }
-  }
-  return out;
-}
-
-/** Puts the account's settings in place, keeping what stays with the phone. */
-export async function restoreShared(settings: Record<string, string>): Promise<void> {
-  const next = { ...settings };
-  for (const key of DEVICE_ONLY) delete next[key];
-  if (next.mptree_look) {
-    try {
-      const look = JSON.parse(next.mptree_look);
-      const { value } = await Preferences.get({ key: "mptree_look" });
-      const icon = value ? JSON.parse(value).icon : undefined;
-      if (icon) look.icon = icon; else delete look.icon;
-      next.mptree_look = JSON.stringify(look);
-    } catch { /* keep */ }
-  }
-  if (next[KEY_SESSION]) {
-    try {
-      const session = JSON.parse(next[KEY_SESSION]) as Partial<Session>;
-      delete session.eqEnabled; delete session.eqBandLevels;
-      next[KEY_SESSION] = JSON.stringify(session);
-    } catch { /* keep */ }
-  }
-  await restoreSettings(next);
 }
 
 /** Writes restored settings. The app reloads afterwards to pick them up. */
@@ -545,9 +510,14 @@ export async function scanBackupFolder(absoluteFolderPath: string): Promise<void
 
 // ── Parse ─────────────────────────────────────────────────────────────────────
 
+/** A backup's JSON. A version newer than this app knows is left for the
+ *  caller to say so (it reads `version`); only something that is no backup at
+ *  all throws. It used to take version 1 only, so every backup made since
+ *  version 2 (with parts and settings) was turned away as not a backup. */
 export function parseBackup(json: string): BackupData {
   const raw = JSON.parse(json) as Record<string, unknown>;
-  if (typeof raw !== "object" || raw === null || raw["version"] !== 1) {
+  if (typeof raw !== "object" || raw === null || typeof raw["version"] !== "number" || (raw["version"] as number) < 1
+    || !Array.isArray(raw["playlists"])) {
     throw new Error("Unsupported backup version");
   }
   return raw as unknown as BackupData;
@@ -559,6 +529,10 @@ export async function importBackup(
   data: BackupData,
   pathRemap: Map<string, string> | undefined,
   current: { playlists: Playlist[]; meta: SongMetaStore; removedSongs: Song[]; cutTracks: Song[] },
+  /** Add the backup's playlists to the ones here (one with the same id is
+   *  replaced), instead of putting the backup's in place of all of them: a
+   *  restore of a few playlists leaves the rest alone. */
+  options: { mergePlaylists?: boolean } = {},
 ): Promise<{
   playlists:    Playlist[];
   meta:         SongMetaStore;
@@ -569,15 +543,17 @@ export async function importBackup(
   // Version 1 backups hold everything but settings.
   const parts: BackupParts = data.parts ?? { playlists: true, covers: true, details: true, bin: true, settings: false };
 
-  const playlists: Playlist[] = parts.playlists
-    ? (data.playlists ?? []).map(pl => ({
-        id:         pl.id,
-        name:       pl.name,
-        songIds:    pl.songs.map(s => remap(s.path)),
-        createdAt:  pl.createdAt,
-        coverPhoto: pl.coverPhoto,
-      }))
-    : current.playlists;
+  const fromBackup: Playlist[] = (data.playlists ?? []).map(pl => ({
+    id:         pl.id,
+    name:       pl.name,
+    songIds:    pl.songs.map(s => remap(s.path)),
+    createdAt:  pl.createdAt,
+    coverPhoto: pl.coverPhoto,
+  }));
+  const incoming = new Set(fromBackup.map(p => p.id));
+  const playlists: Playlist[] = !parts.playlists ? current.playlists
+    : options.mergePlaylists ? [...current.playlists.filter(p => !incoming.has(p.id)), ...fromBackup]
+    : fromBackup;
 
   // Song details are merged per song: what the backup says wins, and a song
   // it says nothing about keeps what it has. So restoring covers alone adds

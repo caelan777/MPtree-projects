@@ -51,12 +51,30 @@ export class SyncDesktop extends WebPlugin {
   driveDownload(o: { token: string; fileId: string; tid: string; size?: number }) {
     return call<{ size: number }>("sync_drive_download", o);
   }
+  /** A song from Discover: Rust fetches it into the temp file for tid, as it
+   *  does a song from Drive, and finishFile puts it in Music\MPTree. */
+  urlDownload(o: { url: string; tid: string }) {
+    return call<{ size: number }>("sync_url_download", o);
+  }
 }
 
 export const makeSyncDesktop = () => new SyncDesktop() as unknown as SyncPlugin;
 
 /** What a computer can answer of what the phone's System plugin is asked. */
 export const SystemDesktop: SystemPlugin = {
+  // Sharing a song: Windows has no share sheet MPTree can hand a file to, so
+  // shareFiles fails and App falls back to Capacitor's (the browser's) share.
+  prepareShare:  async ({ path }) => ({ path }),
+  shareFiles:    async () => { throw new Error("unavailable"); },
+  // A phone's navigation bar, wallpaper, widgets, review card and
+  // notification question: none of them is there on a computer.
+  setNavBar:         async () => {},
+  wallpaperColors:   async () => ({ colors: [] }),
+  askReview:         async () => ({ asked: false }),
+  setWidgetConfig:   async () => {},
+  pinWidget:         async () => ({ supported: false }),
+  takeNewSongs:      async () => ({ since: 0 }),
+  askNotifications:  async () => {},
   getDeviceInfo: async () => ({
     manufacturer: "Windows",
     model: await invoke<string>("host_name").catch(() => "Windows PC"),

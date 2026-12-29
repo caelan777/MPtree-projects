@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Preferences } from "@capacitor/preferences";
+import { cleanSetups, setupById, type StickerSetup } from "./stickers";
 
 // ─── LOOK ────────────────────────────────────────────────────────────────────
 // The Pro personalisation: which shade of dark and of light, what colour the
@@ -23,15 +24,39 @@ export type VinylSkin  = "classic" | "white" | "smoke" | "marble" | LanternRecor
 /** How the app itself wears flowers: not at all, or one of Aviela's ways. */
 export const FLOWER_KINDS = ["sprig", "garland", "mark", "bloom", "vine", "corners", "confetti", "lines", "daisies", "meadow"] as const;
 export type AvielaFlowers = typeof FLOWER_KINDS[number];
+const isAvielaFlowers = (v: string): v is AvielaFlowers => (FLOWER_KINDS as readonly string[]).includes(v);
 /** What Aviela draws on the app, or nothing. */
 export type Flowers    = "none" | AvielaFlowers;
 export type DarkShade  = "classic" | "graphite" | "lantern";
 /** "lantern" is only ever a header card: the green one on the Lantern page. */
 export type LightShade = "classic" | "paper" | "stone" | "pink" | "sage" | "lantern";
-export type AppIcon    = "classic" | "light" | "vinyl" | "stamp";
+export const APP_ICONS = ["classic", "light", "vinyl", "stamp", "aviela", "lantern"] as const;
+export type AppIcon    = typeof APP_ICONS[number];
 /** The header card follows the app ("default") or wears any shade of either
  *  mode, so a light card on a dark app is allowed. */
 export type CardShade  = "default" | `dark:${DarkShade}` | `light:${LightShade}`;
+/** How the phone's player shows what plays: the record, the cover large, or only
+ *  the words. On Windows it is always the record (Caelan, 26 Dec 2026). What
+ *  was picked on the phone is still kept here, because a backup carries one look
+ *  for both. */
+export const PLAYER_STYLES = ["record", "cover", "text"] as const;
+export type PlayerStyle = typeof PLAYER_STYLES[number];
+/** The timeline in the player, picked on the Player page. The line is free,
+ *  the others are Pro. */
+export const TIMELINES = ["line", "thick", "wave", "dots", "ruler", "thumb", "ring"] as const;
+export type TimelineKind = typeof TIMELINES[number];
+
+// ─── THE THREE WORLDS ────────────────────────────────────────────────────────
+// Aviela and Lantern are styles of their own: each brings everything, and
+// keeps what was last picked inside it (look.aviela, look.lantern). Everything
+// under the Custom heading of Personalise is the third: one world too, not a
+// pile of loose picks. Which of the three is on is `env`. While Aviela or
+// Lantern is on, what Custom was set to waits in `custom`, so coming back
+// brings it all back. Until test build 128 the style was worked out from the
+// colour and the record instead, so a Lantern record picked on its own turned
+// Lantern on.
+export type StyleEnv = "custom" | "aviela" | "lantern";
+export const STYLE_ENVS: readonly StyleEnv[] = ["custom", "aviela", "lantern"];
 
 /** The header cards Lantern comes with: its own dark green, green, black or white. */
 export const LANTERN_CARDS: readonly CardShade[] = ["dark:lantern", "light:lantern", "dark:classic", "light:classic"];
@@ -44,6 +69,20 @@ export const LANTERN_COLOURS: readonly AppColour[] = ["dark:classic", "light:cla
 /** The header cards Aviela comes with: white, pink or black. */
 export const AVIELA_CARDS: readonly CardShade[] = ["light:classic", "light:pink", "dark:classic"];
 
+/** Aviela's page. Its flowers stack the way Custom's do: `worn` is every
+ *  ready-made way that is on, and `own` whether the setup in `stickers` is on
+ *  with them. `flowers` is what a build from before reads: the first one worn,
+ *  or "custom" for the own setup alone. The same as on the phone. */
+export type AvielaLook = {
+  record: FlowerRecord; flowers: AvielaFlowers | "custom"; card: CardShade; stickers: string | null;
+  worn: AvielaFlowers[]; own: boolean;
+};
+/** Aviela's page with `flowers` written for builds from before. */
+export const avielaWith = (a: AvielaLook, change: Partial<AvielaLook>): AvielaLook => {
+  const n = { ...a, ...change };
+  return { ...n, flowers: n.worn[0] ?? (n.own ? "custom" : "sprig") };
+};
+
 export type Look = {
   vinylDark: VinylSkin;
   vinylLight: VinylSkin;
@@ -53,32 +92,85 @@ export type Look = {
   cardLight: CardShade;
   icon: AppIcon;
   flowers: Flowers;
+  /** More of Aviela's ready-made ways, worn along with `flowers`. Never holds
+   *  `flowers` itself, and empty while that is "none". A build from before
+   *  reads `flowers` alone, and shows the first one. See wornFlowers. */
+  moreFlowers: AvielaFlowers[];
   /** What was last picked on the Aviela page, so coming back to the style
    *  brings back the same record, the same flowers and the same header card. */
-  aviela: { record: FlowerRecord; flowers: AvielaFlowers; card: CardShade };
+  aviela: AvielaLook;
   /** And the same for the Lantern page: its record, its header card and the
    *  colour of the app under them. */
   lantern: { record: LanternRecord; card: CardShade; colour: AppColour };
   /** Tapping the record in the player turns it into a picture disc of the
    *  cover. Free, and remembered. */
   photoDisc: boolean;
+  /** How the player shows what plays (the Player page). */
+  playerStyle: PlayerStyle;
+  timeline: TimelineKind;
+  /** The sticker setup that is on (stickers.ts), or none. It can be worn with
+   *  the ready-made ways at once. */
+  stickers: string | null;
+  /** The setups the person saved under a name, Custom's and Aviela's apart. */
+  stickerSetups: StickerSetup[];
+  /** Which world is on: Custom, Aviela or Lantern. */
+  env: StyleEnv;
+  /** What Custom was set to, kept while another world is on. */
+  custom: CustomLook;
 };
 
+/** Custom's own picks: everything under the Custom heading, and the mode its
+ *  colours were in. */
+export type CustomLook = {
+  dark: DarkShade; light: LightShade; mode: "dark" | "light";
+  cardDark: CardShade; cardLight: CardShade;
+  vinylDark: VinylSkin; vinylLight: VinylSkin;
+  icon: AppIcon; playerStyle: PlayerStyle; timeline: TimelineKind;
+  flowers: Flowers; moreFlowers: AvielaFlowers[]; stickers: string | null;
+};
+export const DEFAULT_CUSTOM: CustomLook = {
+  dark: "classic", light: "classic", mode: "dark", cardDark: "default", cardLight: "default",
+  vinylDark: "marble", vinylLight: "classic", icon: "classic", playerStyle: "record", timeline: "line",
+  flowers: "none", moreFlowers: [], stickers: null,
+};
+/** Custom's picks as the look wears them now. */
+export const customOf = (l: Look, mode: "dark" | "light"): CustomLook => ({
+  dark: l.dark, light: l.light, mode, cardDark: l.cardDark, cardLight: l.cardLight,
+  vinylDark: l.vinylDark, vinylLight: l.vinylLight, icon: l.icon, playerStyle: l.playerStyle, timeline: l.timeline,
+  flowers: l.flowers, moreFlowers: l.moreFlowers, stickers: l.stickers,
+});
+
+/** Every one of Aviela's ready-made ways that is on, in the order put on. */
+export const wornFlowers = (l: { flowers: Flowers; moreFlowers?: readonly AvielaFlowers[] }): AvielaFlowers[] =>
+  l.flowers === "none" ? [] : [l.flowers, ...(l.moreFlowers ?? []).filter(k => k !== l.flowers)];
+/** The look's two fields for these ready-made ways: the first, and the rest. */
+export const flowersOf = (list: readonly AvielaFlowers[]): { flowers: Flowers; moreFlowers: AvielaFlowers[] } => {
+  const one = [...new Set(list)];
+  return { flowers: one[0] ?? "none", moreFlowers: one.slice(1) };
+};
+const flowerList = (v: unknown): AvielaFlowers[] =>
+  Array.isArray(v) ? v.filter((k): k is AvielaFlowers => typeof k === "string" && isAvielaFlowers(k)) : [];
+
 export const DEFAULT_LOOK: Look = {
-  vinylDark: "classic", vinylLight: "classic", dark: "classic", light: "classic",
-  cardDark: "default", cardLight: "default", icon: "classic", photoDisc: false,
-  flowers: "none", aviela: { record: "lily", flowers: "sprig", card: "light:classic" },
+  vinylDark: "marble", vinylLight: "classic", dark: "classic", light: "classic",
+  cardDark: "default", cardLight: "default", icon: "classic", photoDisc: true,
+  flowers: "none", moreFlowers: [], aviela: { record: "lily", flowers: "sprig", card: "light:classic", stickers: null, worn: ["sprig"], own: false },
   lantern: { record: "lantern", card: "dark:lantern", colour: "light:paper" },
+  playerStyle: "record", timeline: "line", stickers: null, stickerSetups: [],
+  env: "custom", custom: DEFAULT_CUSTOM,
 };
 
 /** What anyone gets without Pro. */
 export const FREE = { vinyl: "classic", dark: "classic", light: "classic", card: "default", icon: "classic" } as const;
 
-/** The records anyone may have: the black one, and the white one that goes
- *  with the White style, which is free as a whole. */
-export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white";
+/** The records anyone may have: the black one, the white one that goes with the
+ *  White style, which is free as a whole, and on Windows the marble one, which
+ *  is the record the turntable opens with. */
+export const isFreeVinyl = (v: VinylSkin): boolean => v === "classic" || v === "white" || v === "marble";
 
 const KEY = "mptree_look";
+const COVER_KEY = "mptree_cover_disc";
+const MARBLE_KEY = "mptree_marble_first";
 
 // The saved look, and while the Personalise sheet is open, a preview of what is
 // being tried. Without Pro anything can be tried; the preview is dropped when
@@ -126,10 +218,22 @@ export async function loadLook(): Promise<Look> {
         if (!(["classic", "white", "smoke", "marble"] as string[]).includes(look[k]) && !isFlowerRecord(look[k]) && !isLanternRecord(look[k])) look = { ...look, [k]: "classic" };
       }
       // Test build 38 had light on the card for Lantern; that is gone.
-      if (look.flowers !== "none" && !(FLOWER_KINDS as readonly string[]).includes(look.flowers)) look = { ...look, flowers: "none" };
+      if (look.flowers !== "none" && !isAvielaFlowers(look.flowers)) look = { ...look, flowers: "none" };
+      // The ones worn along with it. "none" there is everything off, as a
+      // build from before that took them off would have left it.
+      look = { ...look, ...flowersOf(look.flowers === "none" ? [] : [look.flowers, ...flowerList(look.moreFlowers)]) };
       // Test build 35 had two kinds that are gone, and no card of Aviela's own.
-      look = { ...look, aviela: { ...DEFAULT_LOOK.aviela, ...look.aviela } };
-      if (!isFlowerRecord(look.aviela.record) || !(FLOWER_KINDS as readonly string[]).includes(look.aviela.flowers) || !AVIELA_CARDS.includes(look.aviela.card)) look = { ...look, aviela: DEFAULT_LOOK.aviela };
+      {
+        // Only these three: test build 62 also kept flowers placed by hand.
+        const a = { ...DEFAULT_LOOK.aviela, ...look.aviela };
+        const ok = isFlowerRecord(a.record) && (isAvielaFlowers(a.flowers) || a.flowers === "custom") && AVIELA_CARDS.includes(a.card);
+        const stickers = typeof a.stickers === "string" ? a.stickers : null;
+        // Before there was one way at a time: that one, or the own setup alone.
+        const saved = look.aviela as Partial<AvielaLook>;
+        const worn = Array.isArray(saved.worn) ? flowerList(saved.worn) : isAvielaFlowers(a.flowers) ? [a.flowers] : [];
+        const own = typeof saved.own === "boolean" ? saved.own : a.flowers === "custom";
+        look = { ...look, aviela: ok ? avielaWith({ record: a.record, flowers: a.flowers, card: a.card, stickers, worn: [...new Set(worn)], own: own && !!stickers }, {}) : DEFAULT_LOOK.aviela };
+      }
       {
         const l = { ...DEFAULT_LOOK.lantern, ...look.lantern };
         const ok = isLanternRecord(l.record) && LANTERN_CARDS.includes(l.card);
@@ -139,6 +243,9 @@ export async function loadLook(): Promise<Look> {
         look = { ...look, lantern: ok ? { record: l.record, card: l.card, colour } : DEFAULT_LOOK.lantern };
       }
       delete (look as Partial<Record<"vinyl", unknown>>).vinyl;
+      // Test builds 113 and 114 had Liquid Glass; it is gone again.
+      delete (look as Partial<Record<"glass" | "glassLook", unknown>>).glass;
+      delete (look as Partial<Record<"glass" | "glassLook", unknown>>).glassLook;
       // Test builds 2 and 3 had plum and pink for dark mode, and there was an
       // AMOLED black until October 2026, and Lantern's own dark green until
       // later that month: black is the nearest to all of them.
@@ -147,13 +254,80 @@ export async function loadLook(): Promise<Look> {
         if (String(look[k]) === "dark:amoled") look = { ...look, [k]: "dark:classic" };
         if (/^dark:(purple|pink)$/.test(String(look[k]))) look = { ...look, [k]: "default" };
       }
+      if (!(APP_ICONS as readonly string[]).includes(look.icon)) look = { ...look, icon: "classic" };
+      if (!(PLAYER_STYLES as readonly string[]).includes(look.playerStyle)) look = { ...look, playerStyle: "record" };
+      if (!(TIMELINES as readonly string[]).includes(look.timeline)) look = { ...look, timeline: "line" };
+      look = { ...look, stickerSetups: cleanSetups(look.stickerSetups) };
+      if (look.stickers !== null && (typeof look.stickers !== "string" || !setupById(look.stickers, look.stickerSetups))) look = { ...look, stickers: null };
+      // Which world: kept, or for a look saved before test build 128 worked
+      // out the way it used to be (pink with flowers is Aviela, a Lantern
+      // record without them is Lantern).
+      {
+        let env: StyleEnv = (STYLE_ENVS as readonly string[]).includes(stored.env) ? stored.env : "custom";
+        if (stored.env === undefined) {
+          const aviela = look.light === "pink" && look.flowers !== "none";
+          const lantern = !aviela && look.flowers === "none" && (isLanternRecord(look.vinylDark) || isLanternRecord(look.vinylLight));
+          env = aviela ? "aviela" : lantern ? "lantern" : "custom";
+        }
+        const fromNow = env === "custom" ? customOf(look, "dark") : DEFAULT_CUSTOM;
+        look = { ...look, env, custom: cleanCustom(stored.custom, fromNow) };
+      }
       // The first test build had one card skin (glass, line...) for both modes.
       if (typeof look.cardDark !== "string" || !/^(default|dark:|light:)/.test(look.cardDark)) look = { ...look, cardDark: "default" };
       if (typeof look.cardLight !== "string" || !/^(default|dark:|light:)/.test(look.cardLight)) look = { ...look, cardLight: "default" };
     }
   } catch { /* a broken entry just means the default look */ }
+  // Since November 2026 a song's cover fills the record, for everyone once:
+  // before, the picture disc was off until the record was tapped.
+  try {
+    if (!(await Preferences.get({ key: COVER_KEY })).value) {
+      Preferences.set({ key: COVER_KEY, value: "1" }).catch(() => {});
+      if (!look.photoDisc) saveLook({ photoDisc: true });
+    }
+  } catch { /* stays as it was */ }
+  // The turntable opens with the marble record. Whoever still had the black
+  // one the app came with gets it once; a record that was picked stays.
+  try {
+    if (!(await Preferences.get({ key: MARBLE_KEY })).value) {
+      Preferences.set({ key: MARBLE_KEY, value: "1" }).catch(() => {});
+      const custom = look.custom.vinylDark === "classic" ? { ...look.custom, vinylDark: "marble" as const } : look.custom;
+      if (look.env === "custom" && look.vinylDark === "classic") saveLook({ vinylDark: "marble", custom });
+      else if (custom !== look.custom) saveLook({ custom });
+    }
+  } catch { /* stays as it was */ }
   emit();
   return look;
+}
+
+const VINYL_IDS = ["classic", "white", "smoke", "marble"];
+const isVinyl = (v: unknown): v is VinylSkin => typeof v === "string" && (VINYL_IDS.includes(v) || isFlowerRecord(v) || isLanternRecord(v));
+const isCard = (v: unknown): v is CardShade => typeof v === "string" && /^(default|dark:(classic|graphite|lantern)|light:(classic|paper|stone|pink|sage|lantern))$/.test(v);
+/** Custom's picks read back from storage; what is missing or broken comes
+ *  from `fallback`. */
+function cleanCustom(v: unknown, fallback: CustomLook): CustomLook {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const pickOf = <K extends keyof CustomLook>(k: K, ok: (x: unknown) => boolean): CustomLook[K] => (ok(o[k]) ? o[k] as CustomLook[K] : fallback[k]);
+  const flowers = pickOf("flowers", x => x === "none" || isAvielaFlowers(String(x)));
+  const more = Array.isArray(o.moreFlowers) ? flowerList(o.moreFlowers) : fallback.moreFlowers;
+  return {
+    dark: pickOf("dark", x => x === "classic" || x === "graphite"),
+    light: pickOf("light", x => typeof x === "string" && ["classic", "paper", "stone", "pink", "sage"].includes(x)),
+    mode: pickOf("mode", x => x === "dark" || x === "light"),
+    cardDark: pickOf("cardDark", isCard), cardLight: pickOf("cardLight", isCard),
+    vinylDark: pickOf("vinylDark", isVinyl), vinylLight: pickOf("vinylLight", isVinyl),
+    icon: pickOf("icon", x => (APP_ICONS as readonly unknown[]).includes(x)),
+    playerStyle: pickOf("playerStyle", x => (PLAYER_STYLES as readonly unknown[]).includes(x)),
+    timeline: pickOf("timeline", x => (TIMELINES as readonly unknown[]).includes(x)),
+    ...flowersOf(flowers === "none" ? [] : [flowers, ...more]),
+    stickers: pickOf("stickers", x => x === null || typeof x === "string"),
+  };
+}
+
+/** The records a swipe on the player's record goes through: the free
+ *  ones, and with Pro every record, Lantern's too unless it is shut. */
+export function swipeRecords(pro: boolean): VinylSkin[] {
+  if (!pro) return ["classic", "white", "marble"];
+  return ["classic", "white", "smoke", "marble", ...FLOWER_RECORDS, ...(lanternLockDays() > 0 ? [] : LANTERN_RECORDS)];
 }
 
 export function saveLook(patch: Partial<Look>): Look {
@@ -196,6 +370,13 @@ export function lookBack(): boolean {
   return back ? back() : false;
 }
 
+// In the wide window the menu stays in reach beside Personalise, so it can be
+// left for another page from outside it. It asks first when something was
+// changed and not applied; `then` runs once it may go. True when it asks.
+let leaving: ((then: () => void) => boolean) | null = null;
+export function setLookLeave(ask: ((then: () => void) => boolean) | null): void { leaving = ask; }
+export function askLookLeave(then: () => void): boolean { return leaving ? leaving(then) : false; }
+
 /** Whether what is on show differs from what was applied. */
 export function hasLookChanges(): boolean {
   return preview !== null && JSON.stringify(preview) !== JSON.stringify(look);
@@ -204,7 +385,8 @@ export function hasLookChanges(): boolean {
 /** Whether a look is made of free things only, so it can be kept without Pro. */
 export function isFreeLook(l: Look): boolean {
   return l.dark === FREE.dark && l.light === FREE.light && l.cardDark === FREE.card && l.cardLight === FREE.card
-    && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && l.flowers === "none";
+    && isFreeVinyl(l.vinylDark) && isFreeVinyl(l.vinylLight) && !wornFlowers(l).length && l.icon === FREE.icon
+    && l.timeline === "line" && l.stickers === null;
 }
 
 // ─── Lantern's question ──────────────────────────────────────────────────────
@@ -255,5 +437,8 @@ export function resetLook(): void {
   preview = null;
   // The white record is free, so it is not taken off either.
   const kept = (v: VinylSkin): VinylSkin => (isFreeVinyl(v) ? v : DEFAULT_LOOK.vinylDark);
-  saveLook({ ...DEFAULT_LOOK, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight), photoDisc: look.photoDisc });
+  // Saved sticker setups stay, only taken off.
+  saveLook({ ...DEFAULT_LOOK, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight), photoDisc: look.photoDisc,
+    stickerSetups: look.stickerSetups,
+    custom: { ...DEFAULT_CUSTOM, vinylDark: kept(look.vinylDark), vinylLight: kept(look.vinylLight) } });
 }

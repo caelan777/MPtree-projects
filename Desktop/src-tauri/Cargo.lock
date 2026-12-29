@@ -1871,10 +1871,11 @@ dependencies = [
 
 [[package]]
 name = "mptree-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
+ "flate2",
  "keyring",
  "lofty",
  "open",

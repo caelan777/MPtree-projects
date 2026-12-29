@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { T } from "../themes";
+import { fs, isWide, type T } from "../themes";
 import { t, phoneLang, LANGS, LANG_NAMES, type Lang, type LangPref } from "../i18n";
 import { InfoSheet } from "./InfoSheet";
 import { IC } from "./Icons";
@@ -34,6 +34,13 @@ const FLAGS: Record<Lang, ReactNode> = {
       <rect y="6" width="24" height="12" fill="#F1BF00" />
     </>
   ),
+  ru: (
+    <>
+      <rect width="24" height="8" fill="#fff" />
+      <rect y="8" width="24" height="8" fill="#0039A6" />
+      <rect y="16" width="24" height="8" fill="#D52B1E" />
+    </>
+  ),
 };
 
 const round = (T: T): React.CSSProperties => ({
@@ -62,24 +69,24 @@ export function LanguageSheet({ value, onPick, onClose, T }: {
     ...LANGS.map(l => ({ id: l, flag: l, label: LANG_NAMES[l] })),
   ];
   return (
-    <InfoSheet title={t("Language")} onClose={onClose} T={T}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <InfoSheet page title={t("Language")} onClose={onClose} T={T}>
+      <div style={{ display: "flex", flexDirection: "column", gap: isWide() ? 0 : 8 }}>
         {options.map(o => (
           <button
             key={o.id}
             onClick={() => onPick(o.id)}
             aria-pressed={value === o.id}
             style={{
-              display: "flex", alignItems: "center", gap: 12, width: "100%",
-              background: T.dim, borderRadius: 12, padding: "13px 16px", cursor: "pointer",
-              border: `1px solid ${value === o.id ? T.accent : "transparent"}`,
-              color: T.text, fontFamily: "inherit", fontSize: 15, textAlign: "left",
+              display: "flex", alignItems: "center", gap: isWide() ? 16 : 12, width: "100%",
+              ...(isWide() ? { background: "transparent", border: 0, borderBottom: `1px solid ${T.border}`, padding: "15px 0", cursor: "pointer" }
+                : { background: T.dim, borderRadius: 12, padding: "13px 16px", cursor: "pointer", border: `1px solid ${value === o.id ? T.accent : "transparent"}` }),
+              color: T.text, fontFamily: "inherit", fontSize: fs(15), textAlign: "left",
             }}
           >
             <Flag lang={o.flag} T={T} />
             <span style={{ flex: 1, minWidth: 0 }}>
               {o.label}
-              {o.sub && <span style={{ color: T.muted, fontSize: 13, marginLeft: 8 }}>{o.sub}</span>}
+              {o.sub && <span style={{ color: T.muted, fontSize: fs(13), marginLeft: 8 }}>{o.sub}</span>}
             </span>
             {value === o.id && IC.Check(T.text)}
           </button>

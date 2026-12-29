@@ -4,8 +4,7 @@
   "description": "What the MPTree window may ask of the system",
   "windows": [
     "main",
-    "bubble",
-    "dismiss"
+    "sleeve"
   ],
   "permissions": [
     "core:default",

@@ -1,11 +1,16 @@
-import { useState, useRef, memo } from "react";
-import { fullPage } from "../themes";
-import type { T } from "../themes";
-import { t } from "../i18n";
+import { useState, useRef, useLayoutEffect, memo } from "react";
+import { viewW, COLUMN_QUERY } from "../utils";
+import { TAB_MS, TAB_MOTION, TITLE_H, isWide, type T } from "../themes";
+import { t, tn } from "../i18n";
 import type { Song, PlayMode } from "../types";
 import { AlbumArt } from "./AlbumArt";
-import { SpinningDisc } from "./SpinningDisc";
+import { PlayerArt } from "./PlayerArt";
+import { Marquee } from "./Marquee";
+import { Timeline } from "./Timeline";
+import { useLook } from "../look";
 import { IC } from "./Icons";
+import { SongActionTiles, type SongActions } from "./MultiSelectBar";
+import { Words } from "../desktop/Words";
 
 /**
  * The blurred album-art wash behind the player.
@@ -46,6 +51,19 @@ const Backdrop = memo(function Backdrop({ photo, sheetBg }: { photo?: string; sh
   );
 });
 
+/** How far down "Next up" goes. A whole library can be the queue; past a few
+ *  hundred songs nobody is reading the list any more. */
+const MAX_UP_NEXT = 500;
+/** Rows are added as you scroll rather than all at once: 500 rows, each with
+ *  its own cover lookup, would make opening the list stutter. */
+const FIRST_ROWS = 40;
+const MORE_ROWS = 60;
+
+/** The pill at the top of a sheet that says it can be pulled. */
+function Handle({ T }: { T: T }) {
+  return <div style={{ width: 36, height: 4, background: T.dim, borderRadius: 2, margin: "10px auto 0", flexShrink: 0 }} />;
+}
+
 // ─── PLAYER EXPAND SHEET ─────────────────────────────────────────────────────
 
 type PlayerExpandSheetProps = {
@@ -60,8 +78,10 @@ type PlayerExpandSheetProps = {
   currentTime: number;
   duration: number;
   playMode: PlayMode;
-  /** Repeat the song that is on; separate from shuffle. */
+  /** Repeat the song that is on. */
   repeatOn: boolean;
+  /** Repeat the whole queue. The repeat button goes round off, all, one. */
+  repeatAll: boolean;
   isLiked: boolean;
   /** Current playback speed multiplier (1 = normal). */
   playbackSpeed: number;
@@ -69,6 +89,9 @@ type PlayerExpandSheetProps = {
   // Up Next
   upNextQueue?: Song[];
   playNextQueue?: string[];
+  /** What the queue was drawn from ("All songs", a playlist's name), shown
+   *  next to "Next up". Left out when there is nothing sensible to call it. */
+  sourceLabel?: string;
   getDispName?: (s: Song) => string;
   getDispArtist?: (s: Song) => string;
   getCustomPhoto?: (s: Song) => string | undefined;
@@ -83,19 +106,34 @@ type PlayerExpandSheetProps = {
   onToggleLike: () => void;
   onRemove: () => void;
   onShare: () => void;
-  onPlayNextReorder: (newQueue: string[]) => void;
-  onSkipCurrentUpNext: () => void;
+  /** "Skip" next to the next song: it goes to the end of the queue. */
+  onSkipUpNext: () => void;
+  /** A song in "Next up" moved by its handle: positions counted from the
+   *  first song after the one that is on. */
+  onQueueMove: (from: number, to: number) => void;
+  /** A tap on a song in "Next up": it plays now, and the queue stays. */
+  onPlayFromQueue: (song: Song) => void;
+  /** The size of a row in Songs, so "Next up" rows match it. */
+  rowSize?: { h: number; art: number; title: number; sub: number };
+  /** The "⋮" on a row in "Next up". */
+  onOpenSongMenu: (song: Song) => void;
   /** Lyrics saved for this song, if any. Their absence is what makes the Lyrics
    *  button offer to add some instead of showing an empty panel. */
   lyrics?: string;
-  /** Opens the sheet where lyrics are pasted or searched for. */
-  onAddLyrics: () => void;
-  /** Opens the same "⋮" action sheet the list rows use, for this track. The
-   *  chips below cover the common actions; the menu adds Play next and Add to
-   *  playlist, which have nowhere else to live once you are in the player. */
-  onOpenMenu: () => void;
+  /** Stores pasted lyrics for this song (null clears them). Pasting happens in
+   *  the card itself, where the record was, not on a page of its own. */
+  onSaveLyrics?: (lyrics: string | null) => void;
+  /** Opens a web search for this song's lyrics in the user's own browser. */
+  onSearchLyrics?: () => void;
+  /** What the "⋮" can do with this track. Its tiles open in the card, where the
+   *  record was, the way the lyrics do. Lyrics is handled in here. */
+  menuActions?: Omit<SongActions, "onEditLyrics">;
   /** A tap on the record of a song without a cover. */
   onNoCover?: () => void;
+  /** A tap on the record: change the song's photo. */
+  onChangePhoto?: () => void;
+  /** The small button on the record: opens the record skins. Tapping the
+   *  record itself still turns it between photo and record. */
   onClose: () => void;
   /** 0..1 while the mini-player drag is pulling the sheet up (null = normal). */
   dragProgress?: number | null;
@@ -103,35 +141,69 @@ type PlayerExpandSheetProps = {
   dragSettling?: boolean;
   /** Skip the enter keyframe (the drag already brought the sheet into place). */
   skipEnter?: boolean;
+  /** The mini player's card on the screen when it was tapped or pulled:
+   *  the big player grows out of it and shrinks back into it. */
+  fromRect?: { top: number; left: number; right: number; bottom: number } | null;
+  /** The close starts (its animation), so the mini player can come back with it. */
+  onCloseStart?: () => void;
+  /** The card starts to grow (the frame after it is drawn): the mini player
+   *  starts moving then too, so the two move as one from the first frame. */
+  onGrow?: () => void;
+  /** The open player pulled down by this many pixels (0 when let go): the
+   *  mini player, hidden on top of it, keeps to its top edge. */
+  onCloseDrag?: (dy: number) => void;
+  /** Where the sheet's top lies on the screen, measured as it opens. */
+  onCardTop?: (top: number) => void;
   T: T;
 };
 
 export function PlayerExpandSheet({
   song, dispName, dispArtist, customPhoto, backdropPhoto,
-  isPlaying, currentTime, duration, playMode, repeatOn, isLiked,
+  isPlaying, currentTime, duration, playMode, repeatOn, repeatAll, isLiked,
   playbackSpeed, onPlaybackSpeedChange,
-  upNextQueue, playNextQueue = [], getDispName, getDispArtist, getCustomPhoto,
+  rowSize = { h: 68, art: 48, title: 15, sub: 13 },
+  upNextQueue, playNextQueue = [], sourceLabel, getDispName, getDispArtist, getCustomPhoto,
   onTogglePlay, onSkip, onToggleShuffle, onToggleRepeat,
   onSeek, onSeekStart, onSeekEnd,
   onToggleLike, onRemove, onShare,
-  onPlayNextReorder, onSkipCurrentUpNext, lyrics, onAddLyrics, onOpenMenu, onClose, onNoCover,
+  onSkipUpNext, onQueueMove, onPlayFromQueue, onOpenSongMenu,
+  lyrics, onSaveLyrics, onSearchLyrics, menuActions, onClose, onNoCover, onChangePhoto,
   dragProgress = null, dragSettling = false, skipEnter = false,
+  fromRect = null, onCloseStart, onCardTop, onGrow, onCloseDrag,
   T,
 }: PlayerExpandSheetProps) {
   // The record gives way to the words, and back. Tied to the song, so moving to
   // the next track always lands you on the record rather than the last song’s
   // lyrics.
-  const [showLyrics, setShowLyrics] = useState(false);
-  const [lyricsFor, setLyricsFor] = useState(song.id);
-  const lyricsOpen = showLyrics && lyricsFor === song.id;
+  // The same goes for the menu and for pasting lyrics: all three take the
+  // record's place in the card, and only one at a time.
+  const [panelState, setPanelState] = useState<{ kind: "lyrics" | "paste" | "menu"; id: string } | null>(null);
+  const panel = panelState && panelState.id === song.id ? panelState.kind : null;
+  const lyricsOpen = panel === "lyrics" || panel === "paste";
   const hasLyrics = !!lyrics && lyrics.trim().length > 0;
+  const openPanel = (kind: "lyrics" | "paste" | "menu" | null) => setPanelState(kind ? { kind, id: song.id } : null);
 
-  const toggleLyrics = () => {
-    // Nothing to show is not a state worth entering. Offer to add some instead.
-    if (!hasLyrics) { onAddLyrics(); return; }
-    setLyricsFor(song.id);
-    setShowLyrics(!lyricsOpen);
-  };
+  // With no lyrics stored, the Lyrics button opens the paste box straight away.
+  const toggleLyrics = () => openPanel(lyricsOpen ? null : hasLyrics ? "lyrics" : "paste");
+  const toggleMenu = () => openPanel(panel === "menu" ? null : "menu");
+  const panelBody = (full: boolean) =>
+    panel === "menu" && menuActions ? (
+      <MenuPanel title={full ? dispName : undefined} artist={dispArtist} onDone={() => openPanel(null)} T={T}
+        actions={{ ...menuActions, onEditLyrics: () => openPanel(hasLyrics ? "lyrics" : "paste") }} />
+    ) : panel === "paste" ? (
+      <PastePanel key={song.id} full={full} current={lyrics} T={T}
+        onSearch={onSearchLyrics}
+        onCancel={() => openPanel(hasLyrics ? "lyrics" : null)}
+        onSave={l => { onSaveLyrics?.(l); openPanel(l ? "lyrics" : null); }} />
+    ) : (
+      <LyricsPanel text={lyrics ?? ""} title={full ? dispName : undefined} artist={full ? dispArtist : undefined} 
+        time={currentTime} speed={playbackSpeed} isPlaying={isPlaying} onSeek={ms => { onSeekStart(); onSeekEnd(ms); }} onEdit={() => openPanel("paste")} T={T} />
+    );
+
+  // Which timeline it has (Personalise, the Player page). The ring needs the
+  // record to go round; under the lyrics the line takes its place.
+  const look = useLook();
+  const timelineKind = look.timeline === "ring" && panel ? "line" : look.timeline;
 
   const fmt = (ms: number) => {
     const s = Math.floor(ms / 1000);
@@ -149,90 +221,35 @@ export function PlayerExpandSheet({
   };
   const speedLabel = `${playbackSpeed}×`;
 
-  /** The shuffle or the repeat button: coloured, with a dot under it, while on. */
+  /** The shuffle or the repeat button: coloured, with a dot under it, while
+   *  on. Repeat this song wears a small 1. */
   const modeButton = (mode: "shuffle" | "repeat") => {
-    const on = mode === "shuffle" ? playMode === "shuffle" : repeatOn;
+    const on = mode === "shuffle" ? playMode === "shuffle" : repeatOn || repeatAll;
     const tint = mode === "shuffle" ? T.violet : T.repeat;
+    const label = mode === "shuffle" ? t("Shuffle") : repeatOn ? t("Repeat this song") : repeatAll ? t("Repeat all") : t("Repeat");
     return (
       <button
         onClick={mode === "shuffle" ? onToggleShuffle : onToggleRepeat}
         aria-pressed={on}
-        aria-label={mode === "shuffle" ? t("Shuffle") : t("Repeat")}
+        aria-label={label}
         style={{ background: "transparent", border: "none", color: on ? tint : T.muted, cursor: "pointer", padding: 6, display: "flex", position: "relative" }}
       >
         {mode === "shuffle" ? <IC.Shuffle /> : <IC.Repeat />}
+        {mode === "repeat" && repeatOn && (
+          <span style={{ position: "absolute", top: 2, right: 0, minWidth: 13, height: 13, borderRadius: 7, background: tint, color: "#fff", fontSize: 9, fontWeight: 800, lineHeight: "13px", textAlign: "center" }}>1</span>
+        )}
         {on && <span style={{ position: "absolute", bottom: 1, left: "50%", transform: "translateX(-50%)", width: 4, height: 4, borderRadius: "50%", background: tint }} />}
       </button>
     );
   };
 
-  // ── touch-based drag-and-drop for pinned queue ────────────────────────────
-  // We track which index is being dragged and which slot we're hovering over.
-  const [dragIdx,     setDragIdx]     = useState<number | null>(null);
-  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
-
-  // ref to item elements so we can hit-test touch position
-  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
-
-  // touch start: record which item the user grabbed
-  const onTouchStartDrag = (i: number) => (e: React.TouchEvent) => {
-    e.preventDefault(); // prevent page scroll while dragging
-    e.stopPropagation();
-    setDragIdx(i);
-    setDragOverIdx(i);
-  };
-
-  // touch move: find which item the finger is over
-  const onTouchMoveDrag = (e: React.TouchEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const touch = e.touches[0];
-    for (let j = 0; j < itemRefs.current.length; j++) {
-      const el = itemRefs.current[j];
-      if (!el) continue;
-      const rect = el.getBoundingClientRect();
-      if (touch.clientY >= rect.top && touch.clientY <= rect.bottom) {
-        setDragOverIdx(j);
-        break;
-      }
-    }
-  };
-
-  // touch end: commit the reorder
-  const onTouchEndDrag = (e: React.TouchEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (dragIdx !== null && dragOverIdx !== null && dragIdx !== dragOverIdx) {
-      const newQ = [...playNextQueue];
-      const [moved] = newQ.splice(dragIdx, 1);
-      newQ.splice(dragOverIdx, 0, moved);
-      onPlayNextReorder(newQ);
-    }
-    setDragIdx(null);
-    setDragOverIdx(null);
-  };
-
-  const handleRemovePinned = (idx: number) => {
-    const newQ = [...playNextQueue];
-    newQ.splice(idx, 1);
-    onPlayNextReorder(newQ);
-  };
-
-  // ── resolve the "normal" next song (first non-pinned after current) ────────
-  const normalNext: Song | null = (() => {
-    if (!upNextQueue || upNextQueue.length === 0) return null;
-    const curIdx = upNextQueue.findIndex(s => s.id === song.id);
-    const rest = curIdx >= 0 ? upNextQueue.slice(curIdx + 1) : upNextQueue;
-    const pinnedSet = new Set(playNextQueue);
-    return rest.find(s => !pinnedSet.has(s.id)) ?? null;
-  })();
-
-  // resolve Song objects for the pinned queue
-  const pinnedSongs: (Song | null)[] = playNextQueue.map(id =>
-    upNextQueue?.find(s => s.id === id) ?? null
-  );
-
-  const showUpNext = pinnedSongs.length > 0 || normalNext !== null;
+  // ── The queue ─────────────────────────────────────────────────────────────
+  const queue = upNextQueue ?? [];
+  const curIdx = queue.findIndex(s => s.id === song.id);
+  const upcoming = curIdx >= 0 ? queue.slice(curIdx + 1) : [];
+  const listed = upcoming.slice(0, MAX_UP_NEXT - 1);
+  const nextSong = upcoming[0] ?? null;
+  const pinned = new Set(playNextQueue);
 
   const getName   = (s: Song) => getDispName   ? getDispName(s)   : s.title;
   const getArtist = (s: Song) => getDispArtist ? getDispArtist(s) : s.artist;
@@ -244,405 +261,799 @@ export function PlayerExpandSheet({
   // during the animation don't call onClose twice.
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
+
+  // ── The mini player, grown ────────────────────────────────────────────────
+  // The mini player IS the big player (Caelan, 21 Nov): the sheet starts as
+  // the mini player's own card, solid all the way, and grows from there to its
+  // full size, by a tap or under the finger; closing shrinks it back into the
+  // card. The big player's insides come up as it grows (a veil of the sheet's
+  // colour over them lifts), while the mini player's own fade on top of it
+  // (App.tsx, miniPhase). The card is cut out of the sheet with clip-path, so
+  // nothing in the player is moved or scaled. `grow` 0 is the card, 1 the sheet.
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [card, setCard] = useState<{ t: number; r: number; b: number; l: number } | null>(null);
+  const [armed, setArmed] = useState(false);
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    if (!fromRect || (skipEnter && dragProgress === null) || !el) return;
+    setCard({
+      // The rect is from the top of the window, the sheet from under the title bar.
+      t: Math.max(0, Math.round(fromRect.top - TITLE_H - el.offsetTop)),
+      r: Math.max(0, Math.round(window.innerWidth - fromRect.right)),
+      b: Math.max(0, Math.round(window.innerHeight - fromRect.bottom)),
+      l: Math.max(0, Math.round(fromRect.left)),
+    });
+    // Where the sheet's top will be: the mini player moves up to it (App).
+    onCardTop?.(el.offsetTop + TITLE_H);
+    // The card is drawn first, then it grows, one frame on.
+    const first = requestAnimationFrame(() => { onGrow?.(); setArmed(true); });
+    return () => cancelAnimationFrame(first);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const grow = dragProgress !== null ? dragProgress : closing || !armed ? 0 : 1;
+
   const animatedClose = () => {
     if (closingRef.current) return;
     closingRef.current = true;
     setClosing(true);
-    setTimeout(onClose, 240); // matches .pes-sheet-out duration
+    onCloseStart?.();
+    setTimeout(onClose, TAB_MS + 40); // just after the card shrinks, or .pes-sheet-out
   };
 
-  // ── Gesture-driven drag-down-to-close ─────────────────────────────────────
-  // Mirrors the drag-up open: grabbing the top zone (handle + header) drags
-  // the sheet down live; releasing past ~22% of the screen closes it, and
-  // anything less snaps back. `closeSnap` turns the transition on for the
-  // settle, off while the finger is down.
+  // ── The "Next up" page ────────────────────────────────────────────────────
+  // The full queue is a page of its own that comes up over the player when
+  // you keep pushing upwards, and goes back down when you pull it at its top.
+  const [upOpen, setUpOpen]   = useState(false);
+  /** Pixels the page is pulled by a finger: up from closed, down from open. */
+  const [upPull, setUpPull]   = useState(0);
+  const [upSnap, setUpSnap]   = useState(false);
+  const [rowsShown, setRowsShown] = useState(FIRST_ROWS);
+  const listRef = useRef<HTMLDivElement>(null);
+  const onListScroll = () => {
+    const el = listRef.current;
+    if (!el || rowsShown >= listed.length) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 900) setRowsShown(n => n + MORE_ROWS);
+  };
+  const openUpNext = () => {
+    setUpSnap(true); setUpOpen(true); setUpPull(0);
+    setTimeout(() => setUpSnap(false), TAB_MS + 20);
+  };
+  const closeUpNext = () => {
+    setUpSnap(true); setUpOpen(false); setUpPull(0);
+    setTimeout(() => setUpSnap(false), TAB_MS + 20);
+  };
+
+  // ── Drags ─────────────────────────────────────────────────────────────────
+  // On the player, pulling down closes it from anywhere (not only the top
+  // bar), and pushing up brings the "Next up" page. On that page, pulling
+  // down while its list is at the top sends it back. A drag decides its
+  // direction once, after the first few pixels, and then follows the finger.
   const [closeDragY, setCloseDragY] = useState(0);
   const [closeSnap, setCloseSnap]   = useState(false);
-  const closeDragStartRef = useRef<number | null>(null);
-  const startCloseDrag = (y: number) => { if (!closingRef.current) { closeDragStartRef.current = y; setCloseSnap(false); } };
-  const moveCloseDrag  = (y: number) => {
-    if (closeDragStartRef.current === null) return;
-    const dy = y - closeDragStartRef.current;
-    setCloseDragY(dy > 0 ? dy : 0);
+  const drag = useRef<{ y: number; x: number; t: number; mode: null | "close" | "up" | "back" | "none"; on: "player" | "page"; inList: boolean } | null>(null);
+  const playerRef = useRef<HTMLDivElement>(null);
+  const vh = () => window.innerHeight || 800;
+
+  const dragStart = (on: "player" | "page") => (e: React.TouchEvent) => {
+    if (closingRef.current) return;
+    const el = e.target as HTMLElement;
+    // The timeline, the lyrics and a row's handle have drags of their own.
+    if (el.closest("input, [data-own-drag]")) { drag.current = null; return; }
+    drag.current = { y: e.touches[0].clientY, x: e.touches[0].clientX, t: Date.now(), mode: null, on, inList: !!el.closest("[data-up-list]") };
+    setCloseSnap(false);
   };
-  const endCloseDrag = () => {
-    if (closeDragStartRef.current === null) return;
-    closeDragStartRef.current = null;
-    const vh = window.innerHeight || 800;
-    if (closeDragY > vh * 0.22) {
-      if (closingRef.current) return;
-      closingRef.current = true;
-      setCloseSnap(true);
-      setCloseDragY(vh);           // glide the rest of the way down
-      setTimeout(onClose, 260);
-    } else {
-      setCloseSnap(true);
-      setCloseDragY(0);            // snap back up
-      setTimeout(() => setCloseSnap(false), 280);
+  const dragMove = (e: React.TouchEvent) => {
+    const d = drag.current;
+    if (!d || dragIdx !== null) return;
+    const dy = e.touches[0].clientY - d.y;
+    const dx = e.touches[0].clientX - d.x;
+    if (d.mode === null) {
+      if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy)) { d.mode = "none"; return; }
+      if (d.on === "page") {
+        // The handle and the title pull the page down wherever the list is;
+        // only in the list itself does a downward drag scroll back first.
+        const atTop = !d.inList || (listRef.current?.scrollTop ?? 0) <= 0;
+        d.mode = dy > 0 && atTop ? "back" : "none";
+      } else {
+        const p = playerRef.current;
+        const atTop = !p || p.scrollTop <= 0;
+        const atBottom = !p || p.scrollTop + p.clientHeight >= p.scrollHeight - 2;
+        d.mode = dy > 0 && atTop ? "close" : dy < 0 && atBottom ? "up" : "none";
+      }
+    }
+    if (d.mode === "close") { setCloseDragY(Math.max(0, dy)); onCloseDrag?.(Math.max(0, dy)); }
+    else if (d.mode === "up") setUpPull(Math.max(0, -dy));
+    else if (d.mode === "back") setUpPull(Math.max(0, dy));
+  };
+  const dragEnd = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || !d.mode || d.mode === "none") return;
+    // A quick flick counts as much as a long drag.
+    const moved = d.mode === "close" ? closeDragY : upPull;
+    const flick = moved > 24 && moved / Math.max(1, Date.now() - d.t) > 0.35;
+    if (d.mode === "close") {
+      if (closeDragY > vh() * 0.12 || flick) {
+        if (closingRef.current) return;
+        closingRef.current = true;
+        onCloseStart?.();
+        if (card) {
+          // From where the finger let go back into the mini player's card,
+          // the same way a tap closes it (Caelan, 21 Nov).
+          setClosing(true);
+          setCloseDragY(0);
+        } else {
+          setCloseSnap(true);
+          setCloseDragY(vh());       // glide the rest of the way down
+        }
+        setTimeout(onClose, TAB_MS + 40); // just after, never mid-way
+      } else {
+        setCloseSnap(true);
+        setCloseDragY(0);            // snap back up
+        onCloseDrag?.(0);
+        setTimeout(() => setCloseSnap(false), TAB_MS + 20);
+      }
+    } else if (d.mode === "up") {
+      if (upPull > vh() * 0.08 || flick) openUpNext(); else closeUpNext();
+    } else if (d.mode === "back") {
+      if (upPull > vh() * 0.1 || flick) closeUpNext(); else openUpNext();
     }
   };
 
+  // ── Moving a song by its handle ───────────────────────────────────────────
+  // The handle alone starts a drag, so a row can still be scrolled past and
+  // tapped. While a drag is on, the list does not scroll under the finger.
+  const [dragIdx,     setDragIdx]     = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const onHandleTouchStart = (i: number) => (e: React.TouchEvent) => {
+    e.stopPropagation();
+    setDragIdx(i);
+    setDragOverIdx(i);
+  };
+  const onListTouchMove = (e: React.TouchEvent) => {
+    if (dragIdx === null) return;
+    e.stopPropagation();
+    const y = e.touches[0].clientY;
+    for (let j = 0; j < itemRefs.current.length; j++) {
+      const el = itemRefs.current[j];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (y >= r.top && y <= r.bottom) { setDragOverIdx(j); break; }
+    }
+  };
+  const onListTouchEnd = (e: React.TouchEvent) => {
+    if (dragIdx === null) return;
+    e.stopPropagation();
+    if (dragOverIdx !== null && dragIdx !== dragOverIdx) onQueueMove(dragIdx, dragOverIdx);
+    setDragIdx(null);
+    setDragOverIdx(null);
+  };
+
   const isDraggingOpen  = dragProgress !== null && !dragSettling;
-  const isDraggingClose = closeDragStartRef.current !== null;
+  const isDraggingClose = drag.current?.mode === "close";
   // Live transform: opening drag positions by progress; closing drag by pixels.
   const sheetTransform =
     dragProgress !== null ? `translateY(${Math.round((1 - dragProgress) * 100)}%)` :
     (closeDragY > 0 || closeSnap) ? `translateY(${Math.round(closeDragY)}px)` : undefined;
-  const overlayOpacity =
-    dragProgress !== null ? dragProgress :
-    closeDragY > 0 ? Math.max(0, 1 - closeDragY / ((window.innerHeight || 800) * 0.7)) : undefined;
+  // The dim over the list. Only the dim fades: the player itself never does
+  // (Caelan, 21 Nov: the mini player IS the big one, solid all the way).
+  const scrimOpacity =
+    dragProgress !== null ? dragProgress
+    : closing ? 0
+    : closeDragY > 0 ? Math.max(0, 1 - closeDragY / (vh() * 0.7))
+    : card && !armed ? 0
+    : 1;
+  // Where the "Next up" page stands: off the bottom when closed, pulled up by
+  // the finger, at the top when open, pulled down by the finger.
+  const upTransform = upOpen
+    ? `translateY(${Math.round(upPull)}px)`
+    : `translateY(calc(100% - ${Math.round(upPull)}px))`;
+  const upMoving = drag.current?.mode === "up" || drag.current?.mode === "back";
+
+  // The record at the size it always had. The player is as tall as what it
+  // holds, so nothing is stretched to fill a screen.
+  const winW = typeof window !== "undefined" ? viewW() : 375;
+  // Sideways on a phone the record goes left of the title and the controls,
+  // sized to the height there is, so the whole player fits on the screen.
+  const land = typeof window !== "undefined" && !!window.matchMedia?.(COLUMN_QUERY).matches;
+  // In a window it is also no taller than the window leaves room for (the
+  // small form MPTree takes on Windows), so the player fits without scrolling.
+  const discSize = land ? Math.max(140, Math.min(230, window.innerHeight - 150))
+    : Math.min(268, winW - 84, TITLE_H ? Math.max(150, window.innerHeight - 440) : 268);
+  // Height of the record and title together, so the lyrics can take exactly
+  // that room: opening them moves nothing else in the card.
+  const [topH, setTopH] = useState(0);
+  const measureTop = (el: HTMLDivElement | null) => {
+    if (el && !land && el.offsetHeight && el.offsetHeight !== topH) setTopH(el.offsetHeight);
+  };
+
+  /** One part of the bar under the player. The bar is drawn like a segmented
+   *  control: a rounded track, the parts inside it rounded on their outer
+   *  side only. */
+  const barPart = (key: string, label: string, on: boolean, onClick: () => void, body: React.ReactNode, at: "first" | "mid" | "last") => (
+    <button
+      key={key}
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={on || undefined}
+      style={{
+        flex: 1, minWidth: 0, height: 48,
+        borderRadius: at === "first" ? "24px 10px 10px 24px" : at === "last" ? "10px 24px 24px 10px" : 10,
+        background: on ? T.accent : T.dim,
+        color: on ? T.playBtnFg : T.text,
+        border: "none", cursor: "pointer", fontFamily: "inherit",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        transition: "background 0.15s, color 0.15s",
+      }}
+    >
+      {body}
+    </button>
+  );
+
+  /** A row on the "Next up" page. Square edged: only the song that is on is
+   *  drawn as a rounded tile, so it stands out from the flat list under it. */
+  const queueRow = (s: Song, i: number) => {
+    const name = getName(s);
+    const isDragging = dragIdx === i;
+    const isOver = dragIdx !== null && dragOverIdx === i && dragIdx !== i;
+    return (
+      <div
+        key={`${s.id}:${i}`}
+        ref={el => { itemRefs.current[i] = el; }}
+        onClick={() => { if (dragIdx === null) onPlayFromQueue(s); }}
+        style={{
+          display: "flex", alignItems: "center", gap: 12,
+          height: rowSize.h, padding: "0 8px 0 4px", cursor: "pointer",
+          opacity: isDragging ? 0.4 : 1,
+          boxShadow: isOver ? `inset 0 ${dragIdx! < i ? -2 : 2}px 0 ${T.accent}` : "none",
+          transition: "opacity 0.12s",
+        }}
+      >
+        <div
+          data-own-drag=""
+          onTouchStart={onHandleTouchStart(i)}
+          onClick={e => e.stopPropagation()}
+          aria-label={t("Drag to move")}
+          style={{ color: T.muted, display: "flex", flexShrink: 0, padding: "12px 8px 12px 12px", touchAction: "none", cursor: "grab" }}
+        >
+          <svg width="14" height="18" viewBox="0 0 14 18" fill="currentColor" aria-hidden="true">
+            <circle cx="3.5" cy="3" r="1.7"/><circle cx="10.5" cy="3" r="1.7"/>
+            <circle cx="3.5" cy="9" r="1.7"/><circle cx="10.5" cy="9" r="1.7"/>
+            <circle cx="3.5" cy="15" r="1.7"/><circle cx="10.5" cy="15" r="1.7"/>
+          </svg>
+        </div>
+        <AlbumArt title={name} size={rowSize.art} customPhoto={getPhoto(s)} songPath={s.uri} albumId={s.albumId} T={T} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: rowSize.title, fontWeight: 600, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {name}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+            {pinned.has(s.id) && (
+              <span style={{ fontSize: 9, fontWeight: 700, color: T.textSub, background: T.dim, borderRadius: 4, padding: "1px 5px", letterSpacing: "0.04em", flexShrink: 0 }}>
+                {t("NEXT")}
+              </span>
+            )}
+            <span style={{ fontSize: rowSize.sub, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {getArtist(s)}
+            </span>
+          </div>
+        </div>
+        <button
+          onClick={e => { e.stopPropagation(); onOpenSongMenu(s); }}
+          aria-label={t("More options for {name}", { name })}
+          style={{ background: "transparent", border: "none", color: T.muted, cursor: "pointer", padding: 8, display: "flex", flexShrink: 0 }}
+        >
+          <IC.Dots />
+        </button>
+      </div>
+    );
+  };
+
+  const countLine = upcoming.length === 0
+    ? t("Nothing lined up after this song.")
+    : tn(upcoming.length, "{n} song lined up.", "{n} songs lined up.");
 
   return (
     <div
-      className={closing ? "pes-overlay-out" : dragProgress !== null || skipEnter ? undefined : "pes-overlay-in"}
-      style={{ position: "fixed", inset: 0, background: T.overlayBg, zIndex: 400, display: "flex", alignItems: "flex-end", opacity: overlayOpacity, transition: isDraggingOpen || isDraggingClose ? "none" : "opacity 0.25s ease" }}
-      onClick={animatedClose}
+      style={{ position: "fixed", inset: 0, top: TITLE_H, zIndex: 400 }}
+      onClick={() => { if (upOpen) closeUpNext(); else animatedClose(); }}
     >
+      <div aria-hidden="true"
+        className={fromRect || closing || dragProgress !== null || skipEnter ? "pes-scrim" : "pes-scrim pes-overlay-in"}
+        style={{
+          position: "absolute", inset: 0, background: T.overlayBg, opacity: scrimOpacity,
+          transition: isDraggingOpen || isDraggingClose || (card && !armed) ? "none" : `opacity ${TAB_MS}ms linear`,
+        }} />
       <style>{`
         @keyframes pesSlideUp   { from { transform: translateY(100%); } to { transform: translateY(0); } }
         @keyframes pesSlideDown { from { transform: translateY(0); } to { transform: translateY(100%); } }
         @keyframes pesFadeIn    { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes pesFadeOut   { from { opacity: 1; } to { opacity: 0; } }
         /* Enter animations use fill-mode "backwards", NOT "both". With "both"
            the finished animation keeps asserting transform/opacity forever,
            which outranks the inline styles the drag-to-close writes — so a
            sheet opened by TAP could not be dragged back down. "backwards"
            hands control back once the animation ends. The exit animations do
            need "both" to hold their final state until unmount. */
-        .pes-overlay-in  { animation: pesFadeIn 0.22s ease backwards; }
-        .pes-overlay-out { animation: pesFadeOut 0.24s ease both; }
-        .pes-sheet-in    { animation: pesSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-        .pes-sheet-out   { animation: pesSlideDown 0.24s ease-in both; }
+        .pes-overlay-in  { animation: pesFadeIn ${TAB_MS}ms linear backwards; }
+        .pes-sheet-in    { animation: pesSlideUp ${TAB_MOTION} backwards; }
+        .pes-sheet-out   { animation: pesSlideDown ${TAB_MOTION} both; }
         @media (prefers-reduced-motion: reduce) {
-          .pes-overlay-in, .pes-overlay-out, .pes-sheet-in, .pes-sheet-out { animation: none; }
+          .pes-overlay-in, .pes-sheet-in, .pes-sheet-out { animation: none; }
+          .pes-grow, .pes-scrim { transition: none !important; }
         }
       `}</style>
+      {/* A sheet from the bottom, as tall as the player needs, with the list
+          dimmed above it. Never taller than the screen under the status bar
+          (the WebView runs edge to edge); on a short screen it scrolls. */}
       <div
-        className={closing ? "pes-sheet-out" : dragProgress !== null || skipEnter ? undefined : "pes-sheet-in"}
+        ref={sheetRef}
+        className={
+          card ? "pes-grow"
+          : closing ? "pes-sheet-out"
+          : dragProgress !== null || skipEnter || fromRect ? undefined
+          : "pes-sheet-in"}
         onClick={e => e.stopPropagation()}
         style={{
-          background: T.sheetBg,
-          borderRadius: "20px 20px 0 0",
-          width: "100%",
+          position: "absolute", left: 0, right: 0, bottom: 0,
+          maxHeight: "calc(100% - env(safe-area-inset-top, 0px) - 8px)",
           // Never wider than a phone: in a window too wide for that and too
           // narrow for the panel, it is a column in the middle.
-          maxWidth: 480, margin: "0 auto",
-          paddingBottom: 32,
-          maxHeight: "92vh",
-          ...fullPage(),
-          display: "flex",
-          flexDirection: "column",
-          overflowY: "auto",
-          position: "relative",
-          transform: sheetTransform,
-          transition: isDraggingOpen || isDraggingClose ? "none" : "transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)",
-          touchAction: closeDragY > 0 ? "none" : undefined,
+          ...(isWide() ? { maxWidth: 480, margin: "0 auto" } : null),
+          display: "flex", flexDirection: "column",
+          background: T.sheetBg,
+          borderRadius: "20px 20px 0 0",
+          overflow: "hidden",
+          // Out of the mini player's card (see `grow`); before the card is
+          // measured, the whole sheet is held to nothing so it never flashes.
+          ...(card ? {
+            // The whole sheet sits lower by what is left of the card's top, so
+            // the player inside moves up with the card's top edge (the mini
+            // player is that top); the clip cuts the card's sides and bottom.
+            clipPath: grow >= 1
+              ? "inset(0px 0px 0px 0px round 20px 20px 0px 0px)"
+              : `inset(0px ${Math.round(card.r * (1 - grow))}px ${Math.round((card.b + card.t) * (1 - grow))}px ${Math.round(card.l * (1 - grow))}px round ${Math.round(22 - 2 * grow)}px)`,
+          } : fromRect && !(skipEnter && dragProgress === null) ? { clipPath: "inset(100% 0px 0px 0px)" } : null),
+          transform: card && !(closeDragY > 0 || closeSnap) ? `translateY(${Math.round(card.t * (1 - grow))}px)` : sheetTransform,
+          // The card itself is drawn at once; only from there on does it move.
+          transition: isDraggingOpen || isDraggingClose || (card && !armed && dragProgress === null) ? "none"
+            // Closing is opening backwards, both as quick as a tab switch
+            // (Caelan, 21 Nov).
+            : card ? `clip-path ${TAB_MOTION}, transform ${TAB_MOTION}`
+            : `transform ${TAB_MOTION}`,
         }}
       >
         <Backdrop photo={backdropPhoto} sheetBg={T.sheetBg} />
+        {/* The veil: the sheet's colour over the player while it is still the
+            card, lifting as it grows, so the card is solid from the start. */}
+        {card && (
+          <div aria-hidden="true" style={{
+            position: "absolute", inset: 0, zIndex: 30, pointerEvents: "none", background: T.sheetBg,
+            opacity: dragProgress !== null ? Math.max(0, 1 - dragProgress * 2) : grow >= 1 ? 0 : 1,
+            transition: isDraggingOpen ? "none" : `opacity ${TAB_MS}ms linear`,
+          }} />
+        )}
 
-        <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column" }}>
-        {/* Top zone = the drag-down-to-close grab area (handle + header row). */}
+        {/* ── The player ─────────────────────────────────────────────────── */}
         <div
-          onTouchStart={e => startCloseDrag(e.touches[0].clientY)}
-          onTouchMove={e => moveCloseDrag(e.touches[0].clientY)}
-          onTouchEnd={endCloseDrag}
-          onTouchCancel={endCloseDrag}
-          style={{ flexShrink: 0 }}
+          ref={playerRef}
+          onTouchStart={dragStart("player")}
+          onTouchMove={dragMove}
+          onTouchEnd={dragEnd}
+          onTouchCancel={dragEnd}
+          style={{
+            position: "relative", zIndex: 1, flex: "0 1 auto", minHeight: 0,
+            display: "flex", flexDirection: "column",
+            overflowY: "auto", overscrollBehavior: "none",
+            paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", boxSizing: "border-box",
+          }}
         >
-        <div style={{ width: 36, height: 4, background: T.dim, borderRadius: 2, margin: "12px auto 0", flexShrink: 0 }} />
-
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 14px 0", flexShrink: 0 }}>
-          <button
-            onClick={onOpenMenu}
-            aria-label={t("More options for {name}", { name: dispName })}
-            style={{ background: "transparent", border: "none", color: T.muted, cursor: "pointer", padding: 8, display: "flex" }}>
-            <IC.Dots />
-          </button>
-          <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-            {/* Swaps the record for the words. With no lyrics stored it opens
-                the sheet to add some, rather than showing an empty panel. */}
-            <button
-              onClick={toggleLyrics}
-              aria-label={t("Lyrics")}
-              aria-pressed={lyricsOpen}
-              style={{
-                display: "inline-flex", alignItems: "center", gap: 5,
-                background: lyricsOpen ? T.dim : "transparent",
-                border: "none", borderRadius: 16, padding: "6px 10px",
-                color: lyricsOpen ? T.text : T.muted,
-                fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
-              }}
-            >
-              <IC.Lyrics />
-              <span>{t("Lyrics")}</span>
-            </button>
+          <Handle T={T} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 14px 0", flexShrink: 0 }}>
             <button onClick={animatedClose}
               aria-label={t("Close player")}
               style={{ background: "transparent", border: "none", color: T.muted, cursor: "pointer", padding: 8, display: "flex" }}>
               <IC.ChevronDown />
             </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+              {/* Swaps the record for the words. With no lyrics stored it opens
+                  the sheet to add some, rather than showing an empty panel. */}
+              <button
+                onClick={toggleLyrics}
+                aria-label={t("Lyrics")}
+                aria-pressed={lyricsOpen}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 5,
+                  background: lyricsOpen ? T.dim : "transparent",
+                  border: "none", borderRadius: 16, padding: "6px 10px",
+                  color: lyricsOpen ? T.text : T.muted,
+                  fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer",
+                }}
+              >
+                <IC.Lyrics />
+                <span>{t("Lyrics")}</span>
+              </button>
+              <button
+                onClick={toggleMenu}
+                aria-pressed={panel === "menu"}
+                aria-label={t("More options for {name}", { name: dispName })}
+                style={{
+                  background: panel === "menu" ? T.dim : "transparent", borderRadius: 20,
+                  border: "none", color: panel === "menu" ? T.text : T.muted, cursor: "pointer", padding: 8, display: "flex",
+                }}>
+                <IC.Dots />
+              </button>
+            </div>
           </div>
-        </div>
-        </div>
 
-        {/* Card matching the "hold song" look */}
-        <div style={{
-          background: T.card, borderRadius: 14, margin: "4px 16px 0", padding: "14px 14px 12px",
-          border: `1px solid ${T.accent}44`, boxShadow: "0 4px 20px rgba(0,0,0,0.18)",
-          flexShrink: 0,
-        }}>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, marginBottom: 16, marginTop: 6 }}>
-            {lyricsOpen ? (
-              <LyricsPanel
-                text={lyrics ?? ""}
-                // Also no taller than a short window leaves room for (the small form
-                // MPTree takes on Windows), so the player fits without scrolling.
-                size={Math.max(120, Math.min(268, window.innerWidth - 84, window.innerHeight - 410))}
-                onEdit={onAddLyrics}
-                T={T}
-              />
+          {/* The card, with the border it always had. */}
+          <div style={{
+            background: T.card, borderRadius: 14, margin: "4px 16px 0", padding: "14px 14px 12px",
+            border: `1px solid ${T.accent}44`, boxShadow: "0 4px 20px rgba(0,0,0,0.18)",
+            flexShrink: 0,
+            ...(land ? { display: "grid", gridTemplateColumns: `${discSize}px minmax(0, 1fr)`, columnGap: 22, alignItems: "center", alignContent: "center" } : null),
+          }}>
+            {/* Portrait: the words take the whole top of the card, record and
+                title both, at the height the record had, so the timeline and
+                the buttons stay exactly where they were. */}
+            {panel && !land ? (
+              <div data-own-drag="" style={{ marginBottom: 14, marginTop: 6, height: topH || discSize + 80 }}>
+                {panelBody(true)}
+              </div>
             ) : (
-              <SpinningDisc
-                size={Math.min(268, (typeof window !== "undefined" ? window.innerWidth : 375) - 84)}
-                spinning={isPlaying}
-                title={dispName}
-                customPhoto={customPhoto}
-                tappable
-                onNoCover={onNoCover}
-              />
-            )}
-            <div style={{ width: "100%", textAlign: "center", minWidth: 0 }}>
-              <div style={{ fontSize: 18, fontWeight: "700", color: T.accent, wordBreak: "break-word", lineHeight: 1.3 }}>
-                {dispName}
-              </div>
-              {song.isCut && (
-                <span style={{
-                  fontSize: 10, background: T.dim, color: T.textSub,
-                  borderRadius: 4, padding: "1px 5px", fontWeight: "700", display: "inline-block", marginTop: 6,
-                }}>CUT</span>
+            <div ref={measureTop} style={land ? { display: "contents" } : { display: "flex", flexDirection: "column", alignItems: "center", gap: 16, marginBottom: 14, marginTop: 6 }}>
+              {panel ? (
+                <div data-own-drag="" style={land ? { gridColumn: 1, gridRow: "1 / span 3" } : undefined}>
+                  <div style={{ width: discSize, height: discSize }}>
+                    {panelBody(false)}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ position: "relative", ...(land ? { gridColumn: 1, gridRow: "1 / span 3" } : null) }}>
+                  <PlayerArt
+                    size={discSize}
+                    spinning={isPlaying}
+                    title={dispName}
+                    customPhoto={customPhoto}
+                    onNoCover={onNoCover}
+                    onPhoto={onChangePhoto}
+                    ring={timelineKind === "ring" ? { currentTime, duration, onSeek, onSeekStart, onSeekEnd } : undefined}
+                    T={T}
+                  />
+                </div>
               )}
-              <div style={{ fontSize: 14, color: T.textSub, marginTop: 6, wordBreak: "break-word" }}>
-                {dispArtist || t("Unknown Artist")}
+              <div style={{ width: "100%", textAlign: "center", minWidth: 0, ...(land ? { gridColumn: 2, gridRow: 1, alignSelf: "end", marginBottom: 16 } : null) }}>
+                {/* One line each, moving when too long (Marquee): a name on
+                    two or three lines made the player grow and shrink from
+                    song to song (Caelan, 21 Nov). */}
+                <Marquee text={dispName} align="center" style={{ fontSize: 18, fontWeight: "700", color: T.accent, lineHeight: 1.3 }} />
+                {song.isCut && (
+                  <span style={{
+                    fontSize: 10, background: T.dim, color: T.textSub,
+                    borderRadius: 4, padding: "1px 5px", fontWeight: "700", display: "inline-block", marginTop: 6,
+                  }}>CUT</span>
+                )}
+                <Marquee text={dispArtist} align="center" style={{ fontSize: 14, color: T.textSub, marginTop: 6, lineHeight: 1.3 }} />
               </div>
             </div>
+            )}
+
+            {/* Timeline */}
+            <div style={{ marginBottom: 6, ...(land ? { gridColumn: 2, gridRow: 2 } : null) }}>
+              <Timeline kind={timelineKind} currentTime={currentTime} duration={duration} onSeek={onSeek} onSeekStart={onSeekStart} onSeekEnd={onSeekEnd} fmt={fmt} seed={song.id} T={T} />
+            </div>
+
+            {/* Transport */}
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: land ? 6 : 18, marginTop: 10, ...(land ? { gridColumn: 2, gridRow: 3, alignSelf: "start" } : null) }}>
+              {/* Shuffle and repeat used to be one button that went round
+                  off, shuffle, repeat: reaching repeat meant shuffling first.
+                  Each has its own now, at either end, with a dot when on. */}
+              {modeButton("shuffle")}
+              <button onClick={() => onSkip(-1)} aria-label={t("Previous")} style={{ background: "transparent", border: "none", color: T.text, cursor: "pointer", padding: 6, display: "flex" }}><IC.SkipB /></button>
+              <button
+                onClick={onTogglePlay}
+                aria-label={isPlaying ? t("Pause") : t("Play")}
+                style={{ background: T.playBtnBg, border: "none", color: T.playBtnFg, width: 56, height: 56, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+              >
+                {isPlaying ? <IC.Pause /> : <IC.Play />}
+              </button>
+              <button onClick={() => onSkip(1)} aria-label={t("Next")} style={{ background: "transparent", border: "none", color: T.text, cursor: "pointer", padding: 6, display: "flex" }}><IC.SkipF /></button>
+              {modeButton("repeat")}
+            </div>
           </div>
 
-          {/* Timeline */}
-          <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
-            <span style={{ fontSize: 11, color: T.muted, width: 34 }}>{fmt(currentTime)}</span>
-            <input
-              className="slider" type="range" min={0} max={duration || 100} value={currentTime}
-              onMouseDown={onSeekStart} onTouchStart={onSeekStart}
-              onChange={e => onSeek(Number(e.target.value))}
-              onMouseUp={e => onSeekEnd(Number((e.target as HTMLInputElement).value))}
-              onTouchEnd={e => onSeekEnd(Number((e.target as HTMLInputElement).value))}
-            />
-            <span style={{ fontSize: 11, color: T.muted, width: 34, textAlign: "right" }}>{fmt(duration)}</span>
+          <div style={{ height: 14, flexShrink: 0 }} />
+
+          {/* ── Speed, like, share, remove ────────────────────────────────
+              One bar instead of four chips. Edit and Cut live behind the
+              "⋮" at the top: they take you out of the player entirely. */}
+          <div style={{
+            display: "flex", gap: 4, margin: "0 16px", padding: 5, flexShrink: 0,
+            borderRadius: 29, background: T.card, border: `1px solid ${T.border}`,
+          }}>
+            {barPart("speed", t("Playback speed"), playbackSpeed !== 1, cycleSpeed,
+              <span style={{ fontSize: 15, fontWeight: 700 }}>{speedLabel}</span>, "first")}
+            {barPart("like", isLiked ? t("Unlike") : t("Like"), isLiked, onToggleLike,
+              <IC.Heart filled={isLiked} size={20} />, "mid")}
+            {barPart("share", t("Share"), false, onShare, <IC.Share />, "mid")}
+            {barPart("remove", t("Remove"), false, onRemove, <IC.Trash />, "last")}
           </div>
 
-          {/* Transport */}
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 18, marginTop: 10 }}>
-            {/* Shuffle and repeat used to be one button that went round
-                off, shuffle, repeat: reaching repeat meant shuffling first.
-                Each has its own now, at either end, with a dot when on. */}
-            {modeButton("shuffle")}
-            <button onClick={() => onSkip(-1)} style={{ background: "transparent", border: "none", color: T.text, cursor: "pointer", padding: 6, display: "flex" }}><IC.SkipB /></button>
+          {/* ── Up next: the one song, and a way to the rest ──────────────
+              The whole list is a page of its own: push up, or tap here. */}
+          <div style={{ height: 16, flexShrink: 0 }} />
+          <div style={{ margin: "0 16px", flexShrink: 0 }}>
             <button
-              onClick={onTogglePlay}
-              style={{ background: T.playBtnBg, border: "none", color: T.playBtnFg, width: 54, height: 54, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+              onClick={openUpNext}
+              style={{
+                display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%",
+                background: "transparent", border: "none", padding: "0 2px 8px", cursor: "pointer", fontFamily: "inherit",
+              }}
             >
-              {isPlaying ? <IC.Pause /> : <IC.Play />}
+              <span style={{ fontSize: 12, fontWeight: 700, color: T.muted, letterSpacing: "0.06em", textTransform: "uppercase" }}>
+                {t("Next up")}
+              </span>
+              <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, color: T.muted }}>
+                {tn(upcoming.length, "{n} song", "{n} songs")}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+              </span>
             </button>
-            <button onClick={() => onSkip(1)} style={{ background: "transparent", border: "none", color: T.text, cursor: "pointer", padding: 6, display: "flex" }}><IC.SkipF /></button>
-            {modeButton("repeat")}
+            {nextSong ? (
+              <div style={{
+                // The size of a row in Songs, so it reads as the next row of the list.
+                display: "flex", alignItems: "center", gap: 12, boxSizing: "border-box",
+                minHeight: rowSize.h, padding: "0 10px", borderRadius: 12,
+                background: T.card, border: `1px solid ${T.border}`,
+              }}>
+                <AlbumArt title={getName(nextSong)} size={rowSize.art} customPhoto={getPhoto(nextSong)} songPath={nextSong.uri} albumId={nextSong.albumId} T={T} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: rowSize.title, fontWeight: 600, color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {getName(nextSong)}
+                  </div>
+                  <div style={{ fontSize: rowSize.sub, color: T.textSub, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {getArtist(nextSong)}
+                  </div>
+                </div>
+                <button
+                  onClick={onSkipUpNext}
+                  title={t("Skip this song")}
+                  style={{
+                    background: "transparent", border: "none", color: T.muted,
+                    cursor: "pointer", padding: "4px 6px", display: "flex",
+                    alignItems: "center", gap: 4, flexShrink: 0,
+                    fontSize: 12, fontWeight: 600, fontFamily: "inherit",
+                  }}
+                >
+                  <IC.SkipF />
+                  {t("Skip")}
+                </button>
+              </div>
+            ) : (
+              <div style={{ fontSize: 13, color: T.muted, padding: "4px 2px" }}>{countLine}</div>
+            )}
           </div>
         </div>
 
-        {/* ── Action chips ─────────────────────────────────────────────────
-            Edit and Cut used to sit here too. They are one-off, deliberate
-            actions that take you out of the player entirely, so they belong
-            with the rest of the per-song actions behind the "⋮" above rather
-            than competing with Like and Share for a spot next to the
-            transport. ─────────────────────────────────────────────────────── */}
-        <div style={{ padding: "14px 16px 0", display: "flex", gap: 8, flexWrap: "wrap", flexShrink: 0 }}>
-          {/* The speed, moved here from the transport to make room for repeat. */}
-          <button className="chip" onClick={cycleSpeed} title={t("Playback speed")}
-            style={playbackSpeed !== 1 ? { border: `1px solid ${T.accent}`, color: T.text } : undefined}>
-            {speedLabel}
-          </button>
-          <button className="chip" onClick={onToggleLike}>
-            <IC.Heart filled={isLiked} size={15} />
-            {isLiked ? t("Unlike") : t("Like")}
-          </button>
-          <button className="chip" onClick={onShare}><IC.Share /> {t("Share")}</button>
-          <button className="chip red" onClick={onRemove}><IC.Trash /> {t("Remove")}</button>
-        </div>
+        {/* ── The "Next up" page: inside the sheet, so it is exactly as tall
+              as the player and comes up over it, not over the whole screen. */}
+        <div
+          onClick={e => e.stopPropagation()}
+          onTouchStart={dragStart("page")}
+          onTouchMove={dragMove}
+          onTouchEnd={dragEnd}
+          onTouchCancel={dragEnd}
+          aria-hidden={!upOpen}
+          style={{
+            position: "absolute", inset: 0, zIndex: 2,
+            background: T.sheetBg, borderRadius: "20px 20px 0 0",
+            boxShadow: upOpen || upPull > 0 ? "0 -8px 30px rgba(0,0,0,0.35)" : "none",
+            display: "flex", flexDirection: "column",
+            transform: upTransform,
+            transition: upMoving ? "none" : `transform ${TAB_MOTION}`,
+            visibility: upOpen || upPull > 0 || upSnap ? "visible" : "hidden",
+          }}
+        >
+          <div onClick={closeUpNext} style={{ cursor: "pointer", paddingBottom: 4, flexShrink: 0 }}><Handle T={T} /></div>
+          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, padding: "14px 20px 14px", flexShrink: 0 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 26, fontWeight: 800, color: T.text, lineHeight: 1.15 }}>{t("Next up")}</div>
+              <div style={{ fontSize: 14, color: T.textSub, marginTop: 4 }}>{countLine}</div>
+            </div>
+            {sourceLabel && (
+              <div style={{
+                display: "flex", alignItems: "center", gap: 7, minWidth: 0, maxWidth: "52%",
+                padding: "9px 14px", borderRadius: 20, background: T.dim, color: T.text,
+                fontSize: 13, fontWeight: 600, flexShrink: 1,
+              }}>
+                {playMode === "shuffle" ? <span style={{ display: "flex", color: T.violet, flexShrink: 0 }}><IC.Shuffle /></span> : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" style={{ flexShrink: 0 }} aria-hidden="true">
+                    <line x1="3" y1="6" x2="15" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><path d="M19 15V5l3 1"/><circle cx="17" cy="16" r="2"/>
+                  </svg>
+                )}
+                <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sourceLabel}</span>
+              </div>
+            )}
+          </div>
 
-        {/* ── Up Next panel ────────────────────────────────────────────────── */}
-        {showUpNext && (
-          <div style={{ margin: "16px 16px 0", flexShrink: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: "700", color: T.muted, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-                {t("Up Next")}
-              </span>
-              <span style={{ fontSize: 11, color: T.muted }}>
-                {pinnedSongs.filter(Boolean).length + (normalNext ? 1 : 0)} songs
-              </span>
+          <div
+            ref={listRef}
+            data-up-list=""
+            onScroll={onListScroll}
+            style={{
+              flex: 1, minHeight: 0, overscrollBehavior: "none",
+              overflowY: dragIdx !== null ? "hidden" : "auto", WebkitOverflowScrolling: "touch",
+              paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
+            }}
+          >
+            {/* The song that is on, at the head of the list: the one rounded
+                tile, with its bars moving while it plays. */}
+            <div style={{
+              display: "flex", alignItems: "center", gap: 12,
+              margin: "0 12px 6px", padding: "10px 14px", borderRadius: 18,
+              background: T.card, border: `1px solid ${T.border}`,
+            }}>
+              <AlbumArt title={dispName} size={rowSize.art} active playing={isPlaying} customPhoto={getPhoto(song)} songPath={song.uri} albumId={song.albumId} T={T} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: rowSize.title, fontWeight: 700, color: T.accent, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{dispName}</div>
+                <div style={{ fontSize: rowSize.sub, color: T.textSub, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{dispArtist}</div>
+              </div>
             </div>
 
-            {/* container: touch events for drag live here so move/end are always caught */}
             <div
-              onTouchMove={dragIdx !== null ? onTouchMoveDrag : undefined}
-              onTouchEnd={dragIdx !== null ? onTouchEndDrag : undefined}
-              style={{ display: "flex", flexDirection: "column", gap: 2 }}
+              onTouchMove={dragIdx !== null ? onListTouchMove : undefined}
+              onTouchEnd={dragIdx !== null ? onListTouchEnd : undefined}
+              onTouchCancel={dragIdx !== null ? onListTouchEnd : undefined}
+              style={{ padding: "0 4px" }}
             >
-              {/* ── Pinned / Play Next items ── */}
-              {pinnedSongs.map((s, i) => {
-                if (!s) return null;
-                const name   = getName(s);
-                const artist = getArtist(s);
-                const photo  = getPhoto(s);
-                const isDragging = dragIdx === i;
-                const isOver     = dragOverIdx === i && dragIdx !== null && dragIdx !== i;
-                return (
-                  <div
-                    key={s.id + i}
-                    ref={el => { itemRefs.current[i] = el; }}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 10,
-                      padding: "8px 10px",
-                      borderRadius: 10,
-                      background: isOver ? T.dim : T.card,
-                      border: `1px solid ${isOver ? T.accent : T.border}`,
-                      opacity: isDragging ? 0.4 : 1,
-                      transform: isOver ? "scale(1.02)" : "scale(1)",
-                      transition: "opacity 0.12s, transform 0.12s, border-color 0.12s",
-                      touchAction: "none", // critical: tells browser not to scroll
-                    }}
-                  >
-                    {/* drag handle — only this triggers the drag */}
-                    <div
-                      onTouchStart={onTouchStartDrag(i)}
-                      style={{ color: T.muted, display: "flex", flexShrink: 0, cursor: "grab", padding: "4px 2px" }}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                        <line x1="3" y1="7" x2="21" y2="7"/>
-                        <line x1="3" y1="12" x2="21" y2="12"/>
-                        <line x1="3" y1="17" x2="21" y2="17"/>
-                      </svg>
-                    </div>
-                    <AlbumArt title={name} size={36} active={false} customPhoto={photo} songPath={s.uri} albumId={s.albumId} T={T} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: "600", color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {name}
-                      </div>
-                      <div style={{ fontSize: 11, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {artist || t("Unknown Artist")}
-                      </div>
-                    </div>
-                    <span style={{
-                      fontSize: 9, fontWeight: "700", color: T.textSub,
-                      background: T.dim, borderRadius: 4, padding: "2px 6px",
-                      whiteSpace: "nowrap", flexShrink: 0, letterSpacing: "0.04em",
-                    }}>
-                      {t("NEXT")}
-                    </span>
-                    <button
-                      onClick={() => handleRemovePinned(i)}
-                      title={t("Remove from queue")}
-                      style={{ background: "transparent", border: "none", color: T.muted, cursor: "pointer", padding: 4, display: "flex", flexShrink: 0 }}
-                    >
-                      <IC.Close />
-                    </button>
-                  </div>
-                );
-              })}
-
-              {/* ── Normal next song ── */}
-              {normalNext && (() => {
-                const name   = getName(normalNext);
-                const artist = getArtist(normalNext);
-                const photo  = getPhoto(normalNext);
-                return (
-                  <div
-                    style={{
-                      display: "flex", alignItems: "center", gap: 10,
-                      padding: "8px 10px",
-                      borderRadius: 10,
-                      background: T.card,
-                      border: `1px solid ${T.border}`,
-                    }}
-                  >
-                    <AlbumArt title={name} size={36} active={false} customPhoto={photo} songPath={normalNext.uri} albumId={normalNext.albumId} T={T} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: "600", color: T.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {name}
-                      </div>
-                      <div style={{ fontSize: 11, color: T.textSub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {artist || t("Unknown Artist")}
-                      </div>
-                    </div>
-                    {/* Skip button with label */}
-                    <button
-                      onClick={onSkipCurrentUpNext}
-                      title={t("Skip this song")}
-                      style={{
-                        background: "transparent", border: "none", color: T.muted,
-                        cursor: "pointer", padding: "4px 6px", display: "flex",
-                        alignItems: "center", gap: 4, flexShrink: 0,
-                        fontSize: 12, fontWeight: "600",
-                      }}
-                    >
-                      <IC.SkipF />
-                      {t("Skip")}
-                    </button>
-                  </div>
-                );
-              })()}
+              {(upOpen || upPull > 0) && listed.slice(0, rowsShown).map(queueRow)}
             </div>
           </div>
-        )}
         </div>
       </div>
+
     </div>
   );
 }
 /**
- * The saved lyrics, in the record's place. Plain scrolling text: MPTree stores
- * whatever you pasted, so there are no timings to follow and pretending
- * otherwise would just be a panel that never moves.
+ * The saved lyrics, in the record's place: the same large words as in the wide
+ * window (desktop/Words.tsx), which follow the song when they have moments.
  */
-function LyricsPanel({ text, size, onEdit, T }: {
-  text: string; size: number; onEdit: () => void; T: T;
+function LyricsPanel({ text, title, artist, time, speed, isPlaying, onSeek, onEdit, T }: {
+  text: string; title?: string; artist?: string; time: number; speed: number; isPlaying: boolean; onSeek: (ms: number) => void; onEdit: () => void; T: T;
 }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => setRoom(r => (r && r.w === el.clientWidth && r.h === el.clientHeight ? r : { w: el.clientWidth, h: el.clientHeight }));
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  // With a title it is the portrait card (design L1): the song on one small
+  // line above the words, a hairline under it, no box of its own. Without, it
+  // is the square in landscape's record column.
+  const full = title !== undefined;
   return (
     <div style={{
-      width: size, height: size, flexShrink: 0,
-      borderRadius: 16, background: T.dim,
+      width: "100%", height: "100%",
+      borderRadius: full ? 0 : 16, background: full ? "transparent" : T.dim,
       display: "flex", flexDirection: "column",
       overflow: "hidden",
     }}>
       <div style={{
-        display: "flex", alignItems: "center", justifyContent: "space-between",
-        padding: "10px 14px 6px", flexShrink: 0,
+        display: "flex", alignItems: "baseline", gap: 8,
+        padding: full ? "0 2px 9px" : "10px 14px 6px", flexShrink: 0,
+        borderBottom: full ? `1px solid ${T.border}` : "none",
       }}>
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: T.muted }}>
-          {t("Lyrics")}
-        </span>
+        {full ? (
+          <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <span style={{ fontSize: 14.5, fontWeight: 700, color: T.accent }}>{title}</span>
+            {artist ? <span style={{ fontSize: 12.5, color: T.textSub, marginLeft: 8 }}>{artist}</span> : null}
+          </span>
+        ) : (
+          <span style={{ flex: 1, fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: T.muted }}>
+            {t("Lyrics")}
+          </span>
+        )}
         <button
           onClick={onEdit}
-          style={{ background: "transparent", border: "none", color: T.muted, fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", padding: 2 }}
+          style={{ background: "transparent", border: "none", color: T.muted, fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", padding: 2, flexShrink: 0 }}
         >
           {t("Edit")}
         </button>
       </div>
-      <div style={{
-        flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch",
-        padding: "0 16px 14px",
-        fontSize: 15, lineHeight: 1.75, color: T.text, whiteSpace: "pre-wrap",
-      }}>
-        {text.trim()}
+      <div ref={box} data-own-drag="" style={{ flex: 1, minHeight: 0, position: "relative", margin: full ? "4px 2px 0" : "0 14px 10px" }}>
+        {room && <Words T={T} place={{ x: 0, y: 0, ...room, size: Math.round(Math.max(19, Math.min(30, room.w / 15))) }} words={text} time={time} speed={speed} isPlaying={isPlaying} onSeek={onSeek} />}
+      </div>
+    </div>
+  );
+}
+
+/** The song on one small line, and a button on the right: the head of every
+ *  panel that takes the record's place in the portrait card. */
+function PanelHead({ title, artist, action, onAction, T }: {
+  title?: string; artist?: string; action: string; onAction: () => void; T: T;
+}) {
+  const full = title !== undefined;
+  return (
+    <div style={{
+      display: "flex", alignItems: "baseline", gap: 8, flexShrink: 0,
+      padding: full ? "0 2px 9px" : "10px 14px 6px",
+      borderBottom: full ? `1px solid ${T.border}` : "none",
+    }}>
+      <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {full ? (
+          <>
+            <span style={{ fontSize: 14.5, fontWeight: 700, color: T.accent }}>{title}</span>
+            {artist ? <span style={{ fontSize: 12.5, color: T.textSub, marginLeft: 8 }}>{artist}</span> : null}
+          </>
+        ) : null}
+      </span>
+      <button onClick={onAction}
+        style={{ background: "transparent", border: "none", color: T.muted, fontSize: 12, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", padding: 2, flexShrink: 0 }}>
+        {action}
+      </button>
+    </div>
+  );
+}
+
+/** The "⋮" menu, in the card: the same tiles as the menu on a list row. */
+function MenuPanel({ title, artist, actions, onDone, T }: {
+  title?: string; artist?: string; actions: SongActions; onDone: () => void; T: T;
+}) {
+  const full = title !== undefined;
+  return (
+    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", overflow: "hidden",
+      borderRadius: full ? 0 : 16, background: full ? "transparent" : T.dim }}>
+      <PanelHead title={title} artist={artist} action={t("Done")} onAction={onDone} T={T} />
+      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "16px 0 8px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+        <SongActionTiles a={actions} T={T} />
+      </div>
+    </div>
+  );
+}
+
+/** Pasting lyrics, in the card. MPTree does not fetch lyrics: Search opens the
+ *  user's own browser on a search, and they paste what they find here. */
+function PastePanel({ full, current, onSave, onSearch, onCancel, T }: {
+  full: boolean; current?: string; onSave: (lyrics: string | null) => void;
+  onSearch?: () => void; onCancel: () => void; T: T;
+}) {
+  const [text, setText] = useState(current ?? "");
+  const pill = (filled: boolean) => ({
+    display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
+    background: filled ? T.accent : "transparent", color: filled ? T.playBtnFg : T.text,
+    border: filled ? "none" : `1px solid ${T.chipBorder}`, borderRadius: 20, padding: "8px 14px",
+    fontSize: 13, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", flexShrink: 0,
+  } as const);
+  const clearing = !!current && !text.trim();
+  return (
+    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: 10,
+      ...(full ? null : { background: T.dim, borderRadius: 16, padding: 10, boxSizing: "border-box" as const }) }}>
+      <textarea
+        value={text}
+        onChange={e => setText(e.target.value)}
+        placeholder={t("Paste the lyrics here…")}
+        style={{
+          flex: 1, minHeight: 0, width: "100%", boxSizing: "border-box", resize: "none",
+          background: full ? T.dim : T.card, color: T.text, border: "none", borderRadius: 12,
+          padding: "12px 14px", fontSize: 15, lineHeight: 1.7, fontFamily: "inherit", outline: "none",
+        }}
+      />
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        {onSearch && <button onClick={onSearch} style={pill(false)}>{IC.Search(T.text)}{t("Search online")}</button>}
+        <span style={{ flex: 1 }} />
+        <button onClick={clearing ? () => onSave(null) : onCancel}
+          style={{ ...pill(false), border: "none", color: clearing ? "#e8445a" : T.muted }}>
+          {clearing ? t("Delete") : t("Cancel")}
+        </button>
+        <button onClick={() => { if (text.trim()) onSave(text); }} disabled={!text.trim()}
+          style={{ ...pill(true), opacity: text.trim() ? 1 : 0.45 }}>{t("Save")}</button>
       </div>
     </div>
   );
