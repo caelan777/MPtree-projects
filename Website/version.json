@@ -10,13 +10,13 @@
   ],
   "windows": {
     "_comment": "The Windows app reads this block instead of the top one (Desktop/src/updateCheck.ts).",
-    "latest": "0.1.3",
-    "date": "2026-10-14",
+    "latest": "0.1.6",
+    "date": "2026-12-29",
     "url": "https://mp-tree.net/windows",
     "notes": [
-      "Personalise: a style for the whole window, seen before you keep it.",
-      "Crop a cover to fit when you set one.",
-      "Shuffle and repeat each have their own button."
+      "A whole new look: one large record, with your songs along its edge.",
+      "Discover: free music to listen to and download.",
+      "Lyrics in large type, and your playlists as a crate of sleeves."
     ]
   }
 }
